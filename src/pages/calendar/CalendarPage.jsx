@@ -5,14 +5,19 @@ import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import {
   fetchEvents, CATEGORIES, catColor, monthGrid, monthLabel, dayLabel,
-  WEEKDAYS, addMonths, addDays, startOfWeek, iso, parseISO, sameDay, isToday,
+  WEEKDAYS, addMonths, addDays, iso, parseISO, sameDay, isToday,
   eventCoversDay, fmtTime, upcomingEvents, saveEvent, deleteEvent, downloadICS,
 } from '../../lib/calendar';
 import { templateToEvent } from '../../lib/eventTemplates';
 import { isDesktop } from '../../lib/email';
 import { useIsMobile } from '../../lib/useIsMobile';
+import { fetchStaff } from '../../lib/admin';
+import { fetchStaffOff, offOnDay, offLabel, twoWeeks, twoWeekLabel } from '../../lib/staffOff';
+import { buildCalendarDoc } from './calendarPdf';
+import DocPreviewModal from '../../components/DocPreviewModal';
 import CalendarMobile from './CalendarMobile';
 import EventWizard from './EventWizard';
+import StaffOffForm from './StaffOffForm';
 import EventProfile from './EventProfile';
 import TemplatePalette from './TemplatePalette';
 import ContextMenu from './ContextMenu';
@@ -32,11 +37,21 @@ export default function CalendarPage() {
   const [profile, setProfile]   = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [locationsOpen, setLocationsOpen] = useState(false);
+  /* Staff off: the entries, the staff list their names are read against, and
+     the form ({ date } to add, { entry } to edit). Shared by both calendars —
+     a person away is away from the church calendar and their own alike. */
+  const [offs, setOffs]         = useState([]);
+  const [staff, setStaff]       = useState([]);
+  const [offForm, setOffForm]   = useState(null);
+  const [preview, setPreview]   = useState(null);      // the printed sheet
 
   const load = useCallback(async () => {
-    setEvents(await fetchEvents(calendar));
+    const [evs, away] = await Promise.all([fetchEvents(calendar), fetchStaffOff()]);
+    setEvents(evs);
+    setOffs(away);
   }, [calendar]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { fetchStaff().then(rows => setStaff(rows.filter(s => s.active !== false))); }, []);
 
   // Deep link from global search → open the exact event's profile
   const deepLinked = useRef(false);
@@ -71,14 +86,23 @@ export default function CalendarPage() {
   const upcoming = useMemo(() => upcomingEvents(events), [events]);
   const next = upcoming[0];
 
+  /* The week view is two weeks, so it moves two weeks at a time. */
   function shift(dir) {
     if (view === 'Month') setCursor(c => addMonths(c, dir));
-    else if (view === 'Week') setCursor(c => addDays(c, dir * 7));
+    else if (view === 'Week') setCursor(c => addDays(c, dir * 14));
     else setCursor(c => addDays(c, dir));
   }
   const heading = view === 'Month' ? monthLabel(cursor)
-    : view === 'Week' ? `Week of ${startOfWeek(cursor).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+    : view === 'Week' ? twoWeekLabel(cursor)
     : dayLabel(cursor);
+
+  /* The view on screen, as a sheet to print or save. */
+  function openPrint() {
+    setPreview(buildCalendarDoc({
+      view, cursor, events, offs, staff,
+      calendarName: calendar === 'church' ? 'Church Calendar' : 'My Calendar',
+    }));
+  }
 
   /* Right-click an event → open/edit/delete without going through the profile. */
   const [menu, setMenu] = useState(null);        // { x, y, event }
@@ -130,8 +154,8 @@ export default function CalendarPage() {
     isDesktop() && { icon: P.grid, label: 'Open Calendar Widget', act: openWidget },
     { icon: P.location, label: 'Locations & Photos', act: () => setLocationsOpen(true) },
     { icon: P.planner, label: 'Service Planner',  act: () => alertDialog('Service Planner — coming soon.') },
-    { icon: P.clock,   label: 'Time Off Request', act: () => alertDialog('Time Off Request — coming soon.') },
-    { icon: P.print,   label: 'Print / Export',   act: () => alertDialog('Gantt PDF export — coming soon.') },
+    { icon: P.clock,   label: 'Staff Off',        act: () => setOffForm({ date: iso(cursor) }) },
+    { icon: P.print,   label: 'Print / Export',   act: openPrint },
     { icon: P.settings, label: 'Calendar Settings', act: () => alertDialog('Calendar settings — coming soon.') },
   ];
 
@@ -186,6 +210,9 @@ export default function CalendarPage() {
           <button className="cal-new" onClick={() => setWizard({ date: iso(cursor) })}>
             <Icon d={P.plus} size={15} />New Event
           </button>
+          <button className="cal-off" onClick={() => setOffForm({ date: iso(cursor) })}>
+            <Icon d={P.person} size={15} />Staff off
+          </button>
 
           <div className="cal-tools">
             <button className={`cal-gear ${toolsOpen ? 'on' : ''}`} title="Tools & settings" onClick={() => setToolsOpen(o => !o)}>
@@ -211,8 +238,8 @@ export default function CalendarPage() {
         {/* Main calendar */}
         <main className="cal-main">
           {view === 'Month' && <MonthView cursor={cursor} events={events} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />}
-          {view === 'Week'  && <WeekView cursor={cursor} events={events} onSlot={(d) => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />}
-          {view === 'Day'   && <DayView cursor={cursor} events={events} onSlot={() => setWizard({ date: iso(cursor) })} onEvent={setProfile} onMenu={openMenu} />}
+          {view === 'Week'  && <WeekView cursor={cursor} events={events} offs={offs} staff={staff} onSlot={(d) => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />}
+          {view === 'Day'   && <DayView cursor={cursor} events={events} offs={offs} staff={staff} onSlot={() => setWizard({ date: iso(cursor) })} onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />}
         </main>
 
         {/* Upcoming sidebar */}
@@ -274,6 +301,14 @@ export default function CalendarPage() {
           onClose={() => setProfile(null)}
           onEdit={ev => { setProfile(null); setWizard({ event: ev, date: ev.start_date }); }}
           onChanged={load} />
+      )}
+      {offForm && (
+        <StaffOffForm initialDate={offForm.date} entry={offForm.entry}
+          onClose={() => setOffForm(null)} onSaved={() => { setOffForm(null); load(); }} />
+      )}
+      {preview && (
+        <DocPreviewModal html={preview.html} filename={preview.filename} landscape={preview.landscape}
+          title={`Calendar — ${preview.heading}`} onClose={() => setPreview(null)} />
       )}
       {/* Renaming a location rewrites the events that used it, so reload after. */}
       {locationsOpen && (
@@ -360,40 +395,65 @@ function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
   );
 }
 
-/* ── Week view ── */
-function WeekView({ cursor, events, onSlot, onEvent, onMenu }) {
-  const start = startOfWeek(cursor);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+/* ── Week view: two weeks, one above the other ── */
+function WeekView({ cursor, events, offs, staff, onSlot, onEvent, onMenu, onOff }) {
   return (
     <div className="wv">
-      {days.map(d => {
-        const dayEvents = events.filter(ev => eventCoversDay(ev, d))
-          .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
-        return (
-          <div key={iso(d)} className="wv-col" data-drop-date={iso(d)} onClick={() => onSlot(d)}>
-            <div className={`wv-head ${isToday(d) ? 'today' : ''}`}>
-              <span className="wv-dow">{WEEKDAYS[d.getDay()]}</span>
-              <span className="wv-num">{d.getDate()}</span>
-            </div>
-            <div className="wv-events">
-              {dayEvents.map(ev => (
-                <button key={ev.id} className="wv-event" style={{ '--cc': catColor(ev.category) }}
-                  onClick={e => { e.stopPropagation(); onEvent(ev); }}
-                  onContextMenu={e => onMenu(e, ev)}>
-                  {ev.start_time && <span className="wv-event-time">{fmtTime(ev.start_time)}</span>}
-                  <span className="wv-event-title">{ev.title}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+      {twoWeeks(cursor).map((days, wi) => (
+        <div key={iso(days[0])} className="wv-week">
+          {days.map((d, di) => {
+            const dayEvents = events.filter(ev => eventCoversDay(ev, d))
+              .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+            return (
+              <div key={iso(d)} className="wv-col" data-drop-date={iso(d)} onClick={() => onSlot(d)}>
+                <div className={`wv-head ${isToday(d) ? 'today' : ''}`}>
+                  <span className="wv-dow">{WEEKDAYS[d.getDay()]}</span>
+                  <span className="wv-num">{d.getDate()}</span>
+                  {/* The month, on the first day shown and wherever it changes:
+                      fourteen bare numbers can span three. */}
+                  {((wi === 0 && di === 0) || d.getDate() === 1) && (
+                    <span className="wv-month">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                  )}
+                </div>
+                <div className="wv-events">
+                  {dayEvents.map(ev => (
+                    <button key={ev.id} className="wv-event" style={{ '--cc': catColor(ev.category) }}
+                      onClick={e => { e.stopPropagation(); onEvent(ev); }}
+                      onContextMenu={e => onMenu(e, ev)}>
+                      {ev.start_time && <span className="wv-event-time">{fmtTime(ev.start_time)}</span>}
+                      <span className="wv-event-title">{ev.title}</span>
+                    </button>
+                  ))}
+                </div>
+                <StaffOffLines offs={offs} day={d} staff={staff} onOff={onOff} />
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* Who is off that day, at the foot of it, in grey: a note, not an event. */
+function StaffOffLines({ offs, day, staff, onOff, className = 'wv-off' }) {
+  const list = offOnDay(offs, day);
+  if (!list.length) return null;
+  return (
+    <div className={className}>
+      {list.map(r => (
+        <button key={r.id} className="wv-off-item" title={r.reason || 'Edit'}
+          aria-label={r.reason ? `${offLabel(r, staff)}: ${r.reason}` : offLabel(r, staff)}
+          onClick={e => { e.stopPropagation(); onOff(r); }}>
+          {offLabel(r, staff)}
+        </button>
+      ))}
     </div>
   );
 }
 
 /* ── Day view (vertical hours) ── */
-function DayView({ cursor, events, onSlot, onEvent, onMenu }) {
+function DayView({ cursor, events, offs, staff, onSlot, onEvent, onMenu, onOff }) {
   const hours = Array.from({ length: 17 }, (_, i) => i + 6); // 6am–10pm
   const dayEvents = events.filter(ev => eventCoversDay(ev, cursor));
   const timed = dayEvents.filter(e => e.start_time);
@@ -433,6 +493,7 @@ function DayView({ cursor, events, onSlot, onEvent, onMenu }) {
           );
         })}
       </div>
+      <StaffOffLines offs={offs} day={cursor} staff={staff} onOff={onOff} className="dv-off" />
     </div>
   );
 }

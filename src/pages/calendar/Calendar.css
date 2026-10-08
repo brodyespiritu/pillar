@@ -53,6 +53,17 @@
 }
 .cal-new:hover { background: var(--accent-hover); }
 
+/* Staff off: beside New Event, quieter — a note on the day, not an event. */
+.cal-off {
+  display: flex; align-items: center; gap: 6px;
+  padding: 9px 14px; border-radius: var(--radius-sm);
+  background: none; border: 1px solid var(--border); color: var(--text-2);
+  font-size: 14px; font-weight: 600; white-space: nowrap;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
+}
+.cal-off:hover { border-color: var(--text-3); color: var(--text); background: var(--surface-2); }
+.cal-off svg { color: var(--text-3); }
+
 /* ── Body layout ── */
 .cal-body { flex: 1; display: flex; gap: 12px; padding: 12px 16px 16px; overflow: hidden; }
 
@@ -232,15 +243,26 @@ body.cal-dragging .dv-event { pointer-events: none; }
 .mw-bar-title { overflow: hidden; text-overflow: ellipsis; }
 .mw-more { font-size: 11px; font-weight: 600; color: var(--text-3); padding-left: 8px; align-self: center; }
 
-/* ── Week view ── */
-.wv { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); overflow-y: auto; }
-.wv-col { border-right: 1px solid var(--border); cursor: pointer; min-height: 100%; }
+/* ── Week view: two weeks, one above the other ──
+   Each week is its own scrolling block with its day headers pinned, so a busy
+   week scrolls without taking the other with it. A day is a column from its
+   header down to the staff-off note at its foot. */
+.wv { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.wv-week { flex: 1 1 50%; min-height: 0; display: grid; grid-template-columns: repeat(7, 1fr); overflow-y: auto; border-bottom: 1px solid var(--border); }
+.wv-week:last-child { border-bottom: none; }
+.wv-col { display: flex; flex-direction: column; border-right: 1px solid var(--border); cursor: pointer; min-height: 100%; }
 .wv-col:last-child { border-right: none; }
-.wv-head { padding: 12px; text-align: center; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+.wv-head { padding: 10px 8px; text-align: center; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .wv-dow { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-3); }
 .wv-num { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 15px; font-weight: 700; color: var(--text); border-radius: 50%; margin-top: 4px; }
+.wv-month { display: block; font-size: 11px; font-weight: 600; color: var(--text-3); margin-top: 2px; }
 .wv-head.today .wv-num { background: var(--accent); color: #fff; }
-.wv-events { padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.wv-events { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+/* Grey text, no fill: it is a note about the day. Clicking opens it to edit. */
+.wv-off { margin-top: auto; padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
+.wv-off-item { background: none; text-align: left; padding: 2px 0; font-size: 12.5px; font-weight: 500; color: var(--text-3); line-height: 1.3; }
+.wv-off-item:hover { color: var(--text-2); text-decoration: underline; }
+.dv-off { padding: 10px 16px 14px 82px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); }
 .wv-event {
   display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border-radius: 7px; text-align: left;
   background: color-mix(in srgb, var(--cc) 13%, transparent); border-left: 3px solid var(--cc);
@@ -285,6 +307,17 @@ body.cal-dragging .dv-event { pointer-events: none; }
 .cw-featured-text strong { display: block; font-size: 14px; color: var(--text); }
 .cw-featured-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .gf-hint { margin: 2px 0 6px 24px; font-size: 12.5px; color: var(--text-3); }
+
+/* ── Staff off form ── */
+.so-sheet { width: 480px; }
+/* Full day or part of it: the toolbar's segment control, as a question. */
+.so-seg { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; }
+.so-seg button {
+  flex: 1; padding: 9px 12px; border-radius: 6px; background: none;
+  font-size: 14px; font-weight: 600; color: var(--text-2); transition: background 0.12s, color 0.12s;
+}
+.so-seg button.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.so-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Event profile ── */
 .ep-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--cc) 6%, var(--surface)); }
