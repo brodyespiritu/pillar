@@ -2,14 +2,23 @@ import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { initials as initialsOf } from '../../lib/members';
 import { tapSelect, tapSaved, tapFailed } from '../../lib/haptics';
+/* Someone at a laptop with Pillar's Home on the screen — the screen swapped in
+   for the photo's own, at its angle, so it reads as the real thing. */
+import laptopPhoto from '../../assets/pin-laptop.jpg';
 import './PINPage.css';
 
 /*
  * The PIN screen.
  *
- * A sheet from the bottom, like everything else on the phone, with the lock as
- * the whole of the identity — no card heading, no instruction line. A keypad
- * under a padlock does not need to be told what it is for.
+ * On a phone, a sheet from the bottom, like everything else there, with the
+ * lock as the whole of the identity — no heading, no instruction line. A
+ * keypad under a padlock does not need to be told what it is for.
+ *
+ * On a computer, a page of its own in two halves: on the left a sign-in column
+ * — the lock, "Welcome back", the dots and the keypad, down its centre — and
+ * on the right a photograph of someone at a laptop with Pillar open. The
+ * phone-only and computer-only parts are both in the markup; PINPage.css shows
+ * the ones that belong.
  *
  * The lock is the two Material icons, with the closed one's shackle redrawn as
  * a stroked arc so it can move on its own: it presses down, and only then does
@@ -51,6 +60,7 @@ export default function PINPage({ overlay = false }) {
   const [phase, setPhase] = useState('locked');   // locked | pressing | open
 
   const initials = initialsOf(profile?.name || '');
+  const first = String(profile?.name || '').trim().split(/\s+/)[0] || 'there';
   const busy = phase !== 'locked';
 
   function pressKey(k) {
@@ -81,56 +91,70 @@ export default function PINPage({ overlay = false }) {
   return (
     <div className={`pin-wrap ${overlay ? 'overlay' : ''}`}>
       <div className={`pin-sheet ${phase}`}>
+        <div className="pin-col">
 
-        <div className="pin-lock" aria-hidden="true">
-          <svg viewBox="0 -960 960 960" width="96" height="96" className="pin-lock-svg">
-            {phase === 'open' ? (
-              <>
-                <path d={OPEN_BODY} />
-                <path d={KEYHOLE} />
-              </>
-            ) : (
-              <>
-                <path className="pin-shackle" d={SHACKLE} />
-                <path d={BODY} />
-                <path d={KEYHOLE} />
-              </>
-            )}
-          </svg>
-          {/* Whose lock it is, badged onto the corner the way the care tiles
-              badge their category. */}
-          <span className="pin-initials">{initials}</span>
+          <div className="pin-lock" aria-hidden="true">
+            <svg viewBox="0 -960 960 960" width="96" height="96" className="pin-lock-svg">
+              {phase === 'open' ? (
+                <>
+                  <path d={OPEN_BODY} />
+                  <path d={KEYHOLE} />
+                </>
+              ) : (
+                <>
+                  <path className="pin-shackle" d={SHACKLE} />
+                  <path d={BODY} />
+                  <path d={KEYHOLE} />
+                </>
+              )}
+            </svg>
+            {/* Whose lock it is, badged onto the corner the way the care tiles
+                badge their category. */}
+            <span className="pin-initials">{initials}</span>
+          </div>
+
+          <p className="pin-name">{profile?.name ?? 'Staff'}</p>
+          {/* Computer only: the column's heading and the line under it. */}
+          <h1 className="pin-hello">Welcome back, {first}</h1>
+          <p className="pin-lead">Enter your PIN to unlock Pillar.</p>
+
+          <div className={`pin-dots ${shake ? 'shake' : ''}`}>
+            {[0, 1, 2, 3].map(i => (
+              <span key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''} ${error ? 'error' : ''}`} />
+            ))}
+          </div>
+
+          <p className={`pin-error ${error ? 'on' : ''}`}>{error || ' '}</p>
+
+          <div className="pin-keypad">
+            {KEYS.map((row, r) => (
+              <div key={r} className="pin-row">
+                {row.map((k, i) => (
+                  <button
+                    key={i}
+                    className={`pin-key ${!k ? 'invisible' : ''} ${k === '⌫' ? 'back' : ''}`}
+                    onClick={() => pressKey(k)}
+                    disabled={!k || busy}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          <p className="pin-switch">
+            <span className="pin-notme">Not {first}? </span>
+            <button className="pin-signout" onClick={signOut}>Sign out</button>
+          </p>
         </div>
-
-        <p className="pin-name">{profile?.name ?? 'Staff'}</p>
-
-        <div className={`pin-dots ${shake ? 'shake' : ''}`}>
-          {[0, 1, 2, 3].map(i => (
-            <span key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''} ${error ? 'error' : ''}`} />
-          ))}
-        </div>
-
-        <p className={`pin-error ${error ? 'on' : ''}`}>{error || ' '}</p>
-
-        <div className="pin-keypad">
-          {KEYS.map((row, r) => (
-            <div key={r} className="pin-row">
-              {row.map((k, i) => (
-                <button
-                  key={i}
-                  className={`pin-key ${!k ? 'invisible' : ''} ${k === '⌫' ? 'back' : ''}`}
-                  onClick={() => pressKey(k)}
-                  disabled={!k || busy}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-
-        <button className="pin-signout" onClick={signOut}>Sign out</button>
+        <p className="pin-foot">Pillar for Bethesda Baptist Church</p>
       </div>
+
+      {/* Computer only: the right half. */}
+      <aside className="pin-art" aria-hidden="true">
+        <img src={laptopPhoto} alt="" />
+      </aside>
     </div>
   );
 }
