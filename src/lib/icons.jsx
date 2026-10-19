@@ -32,6 +32,8 @@ export const P = {
   pdf:       'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   check:     'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
   arrowUp:   'M7 14l5-5 5 5z',
+  /* A full arrow with a stem — the chat composer's Send. */
+  arrowUpward: 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',
   arrowDown: 'M7 10l5 5 5-5z',
   download:  'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
   sms:       'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z',

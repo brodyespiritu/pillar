@@ -42,7 +42,7 @@
 }
 
 /* Maintenance hides the draft; the marks go with it. */
-.sms-compose.paused .smh-bg,
+.sms-chat-box.paused .smh-bg,
 .sm-compose.paused .smh-bg { visibility: hidden; }
 
 /* ── The price line under the box ── */

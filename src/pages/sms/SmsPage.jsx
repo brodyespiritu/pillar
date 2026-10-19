@@ -25,9 +25,8 @@ import { pollOptions, pollChoice } from '../../lib/poll';
 import RsvpLink, { MenuEditor } from './RsvpLink';
 import DeaconMessages from './DeaconMessages';
 import { SmsMeterBox, SmsCostLine } from './SmsMeter';
-import { meterText } from '../../lib/smsMeter';
+import { meterText, money } from '../../lib/smsMeter';
 import { canSeeDeaconMessages } from '../../lib/deaconMessages';
-import SmsOverview from './SmsOverview';
 import PillMenu from './PillMenu';
 import { splitByHours, windowOpen, WINDOW_LABEL } from '../../lib/quietHours';
 import { REPEATS, repeatSummary } from '../../lib/recurrence';
@@ -41,23 +40,68 @@ import './Sms.css';
 
 /* Dinner is the one that changes behaviour: its replies are tallied. */
 const MESSAGE_TYPES = [
-  { key: 'Dinner',  icon: P.meal,  hint: 'Count the replies into a headcount' },
+  { key: 'Dinner',  label: 'Dinner invitation', icon: P.meal,  hint: 'Count the replies into a headcount' },
   /* A poll takes its options from the message text — "[1] Immediately" — so the
      wording people read and the answers we accept can never drift apart. */
-  { key: 'Poll',    icon: P.check, hint: 'Numbered options; replies record a choice' },
-  { key: 'General', icon: P.sms,   hint: 'An ordinary message' },
+  { key: 'Poll',    label: 'Poll',            icon: P.check, hint: 'Numbered options; replies record a choice' },
+  { key: 'General', label: 'General message', icon: P.sms,   hint: 'An ordinary message' },
 ];
 
-const TABS = [
-  { key: 'broadcast', name: 'Broadcast' },
-  { key: 'library',   name: 'Library' },
-  { key: 'contacts',  name: 'Contacts' },
-  { key: 'groups',    name: 'Groups' },
-  { key: 'responses', name: 'Responses' },
+/*
+ * The sections, listed down the sidebar under New text the way a chat app
+ * lists its places under New chat. Broadcast is the conversation itself,
+ * reached by New text and the history; Responses is not listed — a past send
+ * opens it, with that send's replies, from its "Answer in Responses" button.
+ */
+const SECTIONS = [
+  { key: 'library',  name: 'Library',  icon: P.book },
+  { key: 'contacts', name: 'Contacts', icon: P.person },
+  { key: 'groups',   name: 'Groups',   icon: P.users },
 ];
 
 /* Tabs that fill the window rather than sitting in a column of text. */
 const PANE_TABS = ['responses', 'deacons'];
+
+const sameText = b => String(b || '').replace(/\s+/g, ' ').trim();
+
+/*
+ * The history: every message sent from here (the library keeps one row per
+ * wording, with when it last went out), each with the replies it drew —
+ * grouped by groupCampaigns, the same walk the Responses tab uses, so a reply
+ * is never filed differently in the two places. Replies to a message the
+ * library never recorded still get an entry, so no answer goes unseen.
+ */
+function buildHistory(threads = [], library = [], contacts = []) {
+  const byPhone = new Map((contacts || []).map(c => [normPhone(c.phone), c.name]));
+  const nameFor = t => byPhone.get(t.key) || t.name || formatPhone(t.number);
+  const campaigns = groupCampaigns(threads || [], library || [], nameFor);
+  const byText = new Map(campaigns.filter(c => c.prompt).map(c => [sameText(c.prompt), c]));
+  const later = (a, b) => ((a || '') > (b || '') ? a : b) || '';
+  const items = [];
+  const seen = new Set();
+  for (const r of library || []) {
+    if (!r.last_sent_at) continue;                 // saved, never sent
+    const k = sameText(r.body);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    const c = byText.get(k);
+    items.push({
+      key: `m:${k}`, label: r.title || campaignLabel(r.body), body: r.body, type: r.message_type || 'General',
+      sentAt: r.last_sent_at, to: r.target_label, people: r.recipient_count,
+      replies: c?.replies || [], unread: c?.unread || 0, tally: c?.tally, showTally: !!c?.showTally,
+      at: later(r.last_sent_at, c?.lastAt),
+    });
+  }
+  for (const c of campaigns) {
+    if (!c.prompt || seen.has(sameText(c.prompt))) continue;
+    items.push({
+      key: c.key, label: c.label, body: c.prompt, type: c.showTally ? 'Dinner' : c.isPoll ? 'Poll' : 'General',
+      sentAt: null, to: null, people: null,
+      replies: c.replies, unread: c.unread, tally: c.tally, showTally: c.showTally, at: c.lastAt || '',
+    });
+  }
+  return items.sort((a, b) => b.at.localeCompare(a.at));
+}
 
 export default function SmsPage() {
   const { user, profile } = useAuth();
@@ -66,8 +110,8 @@ export default function SmsPage() {
   /* Care alerts are only readable by staff with Cares access — the same rule
      the database enforces (supabase/sms-deacon-visibility.sql). */
   const seeDeacons = canSeeDeaconMessages(profile);
-  const tabs = useMemo(
-    () => (seeDeacons ? [...TABS, { key: 'deacons', name: 'Deacons' }] : TABS),
+  const sections = useMemo(
+    () => (seeDeacons ? [...SECTIONS, { key: 'deacons', name: 'Deacons', icon: P.shield }] : SECTIONS),
     [seeDeacons],
   );
   const [contacts, setContacts] = useState({ rows: [], missing: false });
@@ -82,6 +126,12 @@ export default function SmsPage() {
   const [landlines, setLandlines] = useState(() => new Set());
   const [deacons, setDeacons] = useState(null);
   const [pollAnswers, setPollAnswers] = useState([]);
+  /* The sends made this session, shown as a conversation on Broadcast, and
+     which past send the history has open ('new' for none). Kept here rather
+     than in the composer so a trip to another section, or picking a message
+     from the Library, does not wipe them. */
+  const [chat, setChat] = useState([]);
+  const [view, setView] = useState('new');
 
   async function load() {
     const [c, g, m, l, s, th, ll, dd, pa] = await Promise.all([
@@ -93,7 +143,12 @@ export default function SmsPage() {
   }
   useEffect(() => { load(); }, []);
 
-  const useMessage = body => { setDraft(d => ({ body, n: d.n + 1 })); setTab('broadcast'); };
+  const useMessage = body => { setDraft(d => ({ body, n: d.n + 1 })); setView('new'); setTab('broadcast'); };
+
+  const history = useMemo(
+    () => buildHistory(threads.rows, library.rows, contacts.rows),
+    [threads.rows, library.rows, contacts.rows],
+  );
 
   const missing = contacts.missing && groups.missing;
 
@@ -114,52 +169,95 @@ export default function SmsPage() {
     );
   }
 
-  return (
-    <div className="sms-wrap">
-      <TopNav />
-      <main className={`sms-scroll ${PANE_TABS.includes(tab) ? 'pane' : ''}`}>
-        {/* A coloured band, with the composer sitting across its lower edge. */}
-        <div className={`sms-band ${tab === 'broadcast' ? 'tall' : ''}`}>
-          <div className="sms-band-inner">
-            <h1 className="sms-title">SMS</h1>
-            {/* Names only. The icons repeated what the words said, and the
-                counts are already on the sections below the composer. */}
-            {!missing && (
-              <nav className="sms-tabs">
-                {tabs.map(t => (
-                  <button key={t.key} className={`sms-tab ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
-                    {t.name}
-                  </button>
-                ))}
-              </nav>
-            )}
-          </div>
-        </div>
+  /* A fresh conversation, the way a chat app's New chat is. A draft in the box
+     is kept; only the thread above it is cleared. */
+  const newText = () => { setTab('broadcast'); setView('new'); setChat([]); };
+  const openPast = key => { setTab('broadcast'); setView(key); };
+  const pane = PANE_TABS.includes(tab);
 
-        <div className={`sms-container ${tab === 'broadcast' ? 'overlap' : ''} ${PANE_TABS.includes(tab) ? 'pane' : ''}`}>
-          {missing ? (
-            <div className="adm-placeholder">
-              <div className="adm-placeholder-icon"><Icon d={P.sms} size={28} /></div>
-              <h2>Set up SMS</h2>
-              <p>Run <strong>supabase/sms-schema.sql</strong> and <strong>supabase/broadcast-schema.sql</strong> to enable contacts, groups, and congregation texting.</p>
-            </div>
-          ) : (<>
-            {tab === 'broadcast' && (<>
+  return (
+    <div className="sms-wrap sms-light chat">
+      <TopNav />
+      <main className="sms-scroll chat">
+        {/*
+          * A chat app's shape: the sidebar down the left — New text, the
+          * sections, then the history of sends — and beside it whichever is
+          * open. The page itself does not scroll; the sidebar and the open
+          * section each scroll on their own, so the message box stays put.
+          */}
+        <div className="sms-chat-layout">
+          <aside className="sms-hist" aria-label="Texting">
+            <nav className="sms-side-nav" aria-label="Texting sections">
+              <button type="button" className={`sms-side-item ${tab === 'broadcast' && view === 'new' ? 'on' : ''}`}
+                onClick={newText} disabled={missing}>
+                <Icon d={P.edit} size={18} />New text
+              </button>
+              {sections.map(s => (
+                <button key={s.key} type="button" className={`sms-side-item ${tab === s.key ? 'on' : ''}`}
+                  aria-current={tab === s.key ? 'page' : undefined} onClick={() => setTab(s.key)} disabled={missing}>
+                  <Icon d={s.icon} size={18} />{s.name}
+                </button>
+              ))}
+            </nav>
+
+            <p className="sms-hist-h" id="sms-hist-h">Recents</p>
+            {history.length === 0 ? (
+              <p className="sms-hist-empty">Texts you send appear here, with their responses.</p>
+            ) : (
+              <ul className="sms-hist-list" aria-labelledby="sms-hist-h">
+                {history.map(h => {
+                  const on = tab === 'broadcast' && view === h.key;
+                  return (
+                    <li key={h.key}>
+                      <button type="button" className={`sms-hist-item ${on ? 'on' : ''}`}
+                        aria-current={on ? 'true' : undefined} title={h.body} onClick={() => openPast(h.key)}>
+                        <span className="sms-hist-label">{h.label}</span>
+                        {h.replies.length > 0 && (
+                          <span className="sms-hist-count"
+                            aria-label={`${h.replies.length} ${h.replies.length === 1 ? 'response' : 'responses'}`}>
+                            {h.replies.length}
+                          </span>
+                        )}
+                        {h.unread > 0 && <span className="sms-hist-dot" aria-label={`${h.unread} unread`} />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
+
+          <section className="sms-chat-main">
+            {missing ? (
+              <div className="sms-section">
+                <div className="sms-container">
+                  <div className="adm-placeholder">
+                    <div className="adm-placeholder-icon"><Icon d={P.sms} size={28} /></div>
+                    <h2>Set up SMS</h2>
+                    <p>Run <strong>supabase/sms-schema.sql</strong> and <strong>supabase/broadcast-schema.sql</strong> to enable contacts, groups, and congregation texting.</p>
+                  </div>
+                </div>
+              </div>
+            ) : tab === 'broadcast' ? (
               <Broadcast key={draft.n} owner={user?.id} initialBody={draft.body}
                          contacts={contacts.rows} groups={groups.rows} members={members}
-                         landlines={landlines} deacons={deacons} reload={load} />
-              <SmsOverview threads={threads} library={library} scheduled={scheduled}
-                           groups={groups.rows} members={members} contacts={contacts.rows}
-                           onOpen={setTab} />
-            </>)}
-            {tab === 'library'   && <Library library={library} scheduled={scheduled} onUse={useMessage} reload={load} />}
-            {tab === 'contacts'  && <Contacts owner={user?.id} contacts={contacts.rows} groups={groups.rows} members={members} reload={load} />}
-            {tab === 'groups'    && <Groups owner={user?.id} groups={groups.rows} members={members}
-                                 contacts={contacts.rows} deacons={deacons} reload={load} />}
-            {tab === 'responses' && <Responses threads={threads} contacts={contacts.rows}
-              library={library.rows} pollAnswers={pollAnswers} reload={load} />}
-            {tab === 'deacons' && seeDeacons && <DeaconMessages deacons={deacons || []} />}
-          </>)}
+                         landlines={landlines} deacons={deacons} reload={load}
+                         history={history} view={view} setView={setView}
+                         thread={chat} setThread={setChat} onOpen={setTab} />
+            ) : (
+              <div className={`sms-section ${pane ? 'pane' : ''}`}>
+                <div className={`sms-container ${pane ? 'pane' : ''}`}>
+                  {tab === 'library'   && <Library library={library} scheduled={scheduled} onUse={useMessage} reload={load} />}
+                  {tab === 'contacts'  && <Contacts owner={user?.id} contacts={contacts.rows} groups={groups.rows} members={members} reload={load} />}
+                  {tab === 'groups'    && <Groups owner={user?.id} groups={groups.rows} members={members}
+                                       contacts={contacts.rows} deacons={deacons} reload={load} />}
+                  {tab === 'responses' && <Responses threads={threads} contacts={contacts.rows}
+                    library={library.rows} pollAnswers={pollAnswers} reload={load} />}
+                  {tab === 'deacons' && seeDeacons && <DeaconMessages deacons={deacons || []} />}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       </main>
     </div>
@@ -167,13 +265,35 @@ export default function SmsPage() {
 }
 
 /* ═══════════ Broadcast ═══════════ */
-function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload }) {
+/*
+ * A conversation with the congregation, laid out like a chat app: the history
+ * of sends down the left, each with its responses, and on the right the
+ * conversation with the message box pinned to the bottom and the choices that
+ * shape a send — who it goes to, what kind of message, when — in a row under
+ * it. Each message sent becomes a bubble, answered by a bubble that "types"
+ * while the texts go out and then says how it went.
+ *
+ * Every rule of the old composer still holds: the same confirmation before
+ * anything goes, the same recipient rules as the server, the live price, the
+ * maintenance lock, the dinner link and the poll check.
+ */
+const wait = ms => new Promise(r => { setTimeout(r, ms); });
+const peopleWord = n => `${Number(n || 0).toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`;
+const whenLabel = d => d.toLocaleString('en-US',
+  { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+/* Long enough that the reply reads as an answer rather than a flicker, short
+   enough not to keep anyone waiting; a real send that takes longer simply
+   keeps the dots going until it is done. */
+const TYPING_MS = 1400;
+
+function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
+  history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
+  /* view: 'new' is this session's conversation; anything else is the key of a
+     past send picked from the history in the sidebar. */
   const [target, setTarget] = useState('all');   // 'all' | groupId
   const [body, setBody] = useState(initialBody);
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState(null);
   const [scheduling, setScheduling] = useState(false);   // modal open
-  const [scheduledFor, setScheduledFor] = useState(null); // confirmation banner
   /* Scheduled texting maintenance: the composer greys out, locks, and says until
      when. The send functions refuse during a window regardless — this is so
      nobody writes a whole message only to be told so when they press send. */
@@ -187,6 +307,8 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   const [menu, setMenu] = useState(null);        // null until "Create link" is pressed
   const [linking, setLinking] = useState(false);
   const [linkErr, setLinkErr] = useState('');
+  const field = useRef(null);
+  const end = useRef(null);
 
   /* Open the editor on whatever this dinner already has, not a blank slate. */
   async function openMenu() {
@@ -194,7 +316,6 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     const info = await fetchRsvpInfo(body);
     setMenu(info.menu.length ? info.menu : ['']);
   }
-
 
   async function saveLink() {
     if (linking) return;
@@ -225,109 +346,170 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
 
   /* The price as it is typed: segments, people, and where the next one starts. */
   const meter = useMemo(() => meterText(body, recipients.length), [body, recipients.length]);
+  const price = meter.segments && recipients.length ? money(meter.cost) : '';
+
+  /* The box grows with the message, one line to a dozen, then scrolls. The
+     marked-up backdrop is pinned to the textarea's box, so it follows. */
+  useLayoutEffect(() => {
+    const ta = field.current?.querySelector('textarea');
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`;
+  }, [body, thread.length]);
+
+  const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
+
+  /* The newest turn stays in view as the thread grows, and a past send opens
+     at its latest reply, the way a chat opens at the bottom. */
+  useEffect(() => {
+    if (picked ? false : !thread.length) return;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    end.current?.scrollIntoView({ behavior: still || picked ? 'auto' : 'smooth', block: 'end' });
+  }, [thread, picked]);
+
+  const patch = (id, change) => setThread(t => t.map(x => (x.id === id ? { ...x, ...change } : x)));
 
   async function send() {
-    if (paused || !body.trim() || !recipients.length) return;
-    if (!(await confirmDialog({ message: `Send this message to ${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}?` }))) return;
-    setSending(true); setResult(null); setScheduledFor(null);
-    const res = await sendBroadcast(recipients, body, undefined, undefined, targetSpec(target));
-    setResult(res);
+    if (sending || paused || !body.trim() || !recipients.length) return;
+    const n = recipients.length;
+    if (!(await confirmDialog({ message: `Send this message to ${peopleWord(n)}?` }))) return;
+
+    /* Everything the send needs, taken now: the box clears straight away, and
+       a change of audience mid-send must not change who this one goes to. */
+    const text = body.trim();
+    const label = targetLabel;
+    const kind = msgType;
+    const list = recipients;
+    const spec = targetSpec(target);
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setView('new');   // the send shows in this session's conversation, wherever the history was
+    setThread(t => [...t, { id, body: text, label, people: n, cost: price, status: 'sending' }]);
+    setBody('');
+    setSending(true);
+    let res;
+    try {
+      [res] = await Promise.all([sendBroadcast(list, text, undefined, undefined, spec), wait(TYPING_MS)]);
+    } catch (e) {
+      res = { sent: 0, failed: [{ error: e?.message || 'The texting service did not answer.' }] };
+    }
     setSending(false);
-    if (res.sent) {
-      await recordSend(owner, body.trim(), targetLabel, res.sent, null, msgType);
-      setBody('');
+
+    const r = sendSummary(res);
+    if (r.sent) {
+      patch(id, { status: r.notSent ? 'partial' : 'sent', sent: r.sent, notSent: r.notSent, skipped: r.skipped, reason: r.reason });
+      await recordSend(owner, text, label, r.sent, null, kind);
       reload?.();
+    } else {
+      patch(id, { status: 'failed', reason: r.reason, restored: true });
+      /* Nothing went out, so the words go back in the box — unless a new
+         message has been started there since. */
+      setBody(b => b || text);
     }
   }
 
   async function onScheduled({ sendAt, save, title, repeat }) {
     /* A scheduling sheet opened just before the window began must not slip one
-       through: the bar is inert during maintenance, but the sheet is not in it. */
+       through: the box is locked during maintenance, but the sheet is not in it. */
     if (paused) { setScheduling(false); return; }
-    const when = sendAt.toISOString();
+    const text = body.trim();
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const turn = { id, body: text, label: targetLabel, people: recipients.length, cost: price };
     const { error } = await scheduleBroadcast({
-      owner, body: body.trim(), target_label: targetLabel, recipients, send_at: when,
+      owner, body: text, target_label: targetLabel, recipients, send_at: sendAt.toISOString(),
       message_type: msgType,
       repeat_rule: repeat,
       /* Recorded so a repeating send rebuilds its list each time instead of
          texting the congregation as it stood the day it was scheduled. */
       target_key: target,
     });
+    setScheduling(false);
+    setView('new');
     if (error) {
-      setScheduling(false);
-      setResult({ sent: 0, failed: [{ error: /relation|does not exist/i.test(error.message || '') ? 'Run supabase/sms-library-schema.sql to enable scheduling.' : error.message }] });
+      const reason = /relation|does not exist/i.test(error.message || '')
+        ? 'Run supabase/sms-library-schema.sql to enable scheduling.' : error.message;
+      setThread(t => [...t, { ...turn, status: 'failed', reason }]);
       return;
     }
-    if (save) await saveToLibrary(owner, body.trim(), targetLabel, recipients.length, title || null);
-    setScheduling(false);
-    setScheduledFor(sendAt);
+    if (save) await saveToLibrary(owner, text, targetLabel, recipients.length, title || null);
+    setThread(t => [...t, { ...turn, status: 'scheduled', when: whenLabel(sendAt), repeats: repeatSummary(repeat, sendAt), saved: !!save }]);
     setBody('');
     reload?.();
   }
 
-  return (
-    <div className="sms-broadcast">
-      {/*
-        * One sheet: what you are writing, then a single bar of controls under
-        * it. Who it goes to and what kind of message it is are pills rather
-        * than labelled rows — the bar has room for two controls, and the send
-        * is the only round thing on the page.
-        */}
-      <div className={`sms-compose ${paused ? 'paused' : ''}`}>
-        <div className="sms-body-wrap">
-          <SmsMeterBox meter={meter} className="sms-body" rows={5} value={body}
-            onChange={setBody}
-            disabled={!!paused}
-            placeholder={paused ? '' : 'What do you want to say to the congregation?'}
-            ariaLabel="Message" />
-          {paused && <p className="sms-paused" role="status">{maintenanceLabel(paused)}</p>}
-        </div>
+  const started = thread.length > 0;
+  const canSend = !sending && !paused && !!body.trim() && recipients.length > 0;
 
-        {/* inert: every pill, the schedule button and Send stop taking clicks and
-            keyboard focus at once, rather than disabling each one by hand. */}
-        <div className="sms-bar" inert={paused ? true : undefined}>
-          <PillMenu
-            ariaLabel="Who to send to"
-            icon={P.users}
-            value={target}
-            onChange={setTarget}
-            options={[
-              /* The number each option would actually text, not the size of the list. */
-              { key: 'all', label: 'All congregation',
-                badge: planRecipients({ target: 'all', contacts, groups, members, landlines, deacons }).list.length },
-              ...groups.map(g => ({
-                key: g.id, label: g.name,
-                badge: planRecipients({ target: g.id, contacts, groups, members, landlines, deacons }).list.length,
-              })),
-            ]}
-          />
-          <PillMenu
-            ariaLabel="Message type"
-            icon={msgType === 'Dinner' ? P.meal : msgType === 'Poll' ? P.check : P.sms}
-            value={msgType}
-            onChange={setMsgType}
-            options={MESSAGE_TYPES.map(mt => ({ key: mt.key, label: mt.key }))}
-          />
-
-          <span className="sms-bar-gap" />
-
-          <button className="sms-round ghost" onClick={() => setScheduling(true)} title="Schedule for later"
-                  disabled={sending || !body.trim() || !recipients.length}>
-            <Icon d={P.clock} size={18} />
-          </button>
-          <button className="sms-round send" onClick={send} title={`Send to ${recipients.length}`}
-                  disabled={sending || !body.trim() || !recipients.length}>
-            <Icon d={P.send} size={18} />
-          </button>
-        </div>
+  const composer = (
+    <div className={`sms-chat-box ${paused ? 'paused' : ''}`}>
+      <button type="button" className="sms-chat-icon" onClick={() => onOpen?.('library')}
+        disabled={!!paused} aria-label="Use a saved message" title="Use a saved message">
+        <Icon d={P.plus} size={22} />
+      </button>
+      <div className="sms-chat-field" ref={field}>
+        <SmsMeterBox meter={meter} className="sms-chat-input" rows={1} value={body}
+          onChange={setBody}
+          disabled={!!paused}
+          placeholder={paused ? '' : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
+          ariaLabel="Message" />
+        {paused && <p className="sms-chat-paused" role="status">{maintenanceLabel(paused)}</p>}
       </div>
+      {price && (
+        <span className="sms-chat-chip"
+          title={`${meter.segments} segment${meter.segments === 1 ? '' : 's'} × ${peopleWord(recipients.length)}`}>
+          {price}
+        </span>
+      )}
+      <button type="button" className="sms-chat-send" onClick={send} disabled={!canSend}
+        aria-label={`Send to ${peopleWord(recipients.length)}`} title={`Send to ${peopleWord(recipients.length)}`}>
+        <Icon d={P.arrowUpward} size={20} />
+      </button>
+    </div>
+  );
 
-      <SmsCostLine meter={meter} people={recipients.length} />
-      <p className="sms-meta">
-        {recipients.length} recipient{recipients.length === 1 ? '' : 's'} · {targetLabel}
-        {' · '}Each person gets their own text, not a group thread.
-        {leftOut && ` Left out: ${leftOut}.`}
-      </p>
+  /* The choices, listed under the box the way a chat app lists its
+     suggestions: an icon and a line of grey text each, the menus opening from
+     them. inert locks them all at once during maintenance. */
+  const options = (
+    <div className="sms-opts" inert={paused ? true : undefined}>
+      <PillMenu
+        ariaLabel="Who to send to"
+        className="sms-opt"
+        icon={P.users}
+        prefix="Send to"
+        chevron={false}
+        formatBadge={peopleWord}
+        value={target}
+        onChange={setTarget}
+        options={[
+          /* The number each option would actually text, not the size of the list. */
+          { key: 'all', label: 'All congregation',
+            badge: planRecipients({ target: 'all', contacts, groups, members, landlines, deacons }).list.length },
+          ...groups.map(g => ({
+            key: g.id, label: g.name,
+            badge: planRecipients({ target: g.id, contacts, groups, members, landlines, deacons }).list.length,
+          })),
+        ]}
+      />
+      <PillMenu
+        ariaLabel="Message type"
+        className="sms-opt"
+        icon={msgType === 'Dinner' ? P.meal : msgType === 'Poll' ? P.check : P.sms}
+        chevron={false}
+        value={msgType}
+        onChange={setMsgType}
+        options={MESSAGE_TYPES.map(mt => ({ key: mt.key, label: mt.label }))}
+      />
+      <button type="button" className="pill sms-opt" onClick={() => setScheduling(true)}
+        disabled={sending || !body.trim() || !recipients.length}
+        title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
+        <Icon d={P.clock} size={18} />Schedule for later
+      </button>
+    </div>
+  );
+
+  const extras = (
+    <>
+      <SmsCostLine meter={meter} people={recipients.length} warningsOnly />
 
       {/* What a poll will actually accept, read back from the wording. Written
           here so a numbered list that does not parse is caught before it goes
@@ -355,23 +537,39 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           </p>
         </div>
       )}
+    </>
+  );
 
-      {result && (() => {
-        const r = sendSummary(result);
-        return (
-          <div className={`sms-result ${r.notSent || !r.sent ? 'warn' : 'ok'}`}>
-            <Icon d={r.notSent || !r.sent ? P.shield : P.check} size={15} />
-            {r.sent} sent{r.notSent ? ` · ${r.notSent} not sent` : ''}{r.skipped ? ` · ${r.skipped} skipped` : ''}
-            {r.reason && <span className="sms-result-err">{r.reason}</span>}
-          </div>
-        );
-      })()}
-      {scheduledFor && (
-        <div className="sms-result ok">
-          <Icon d={P.clock} size={15} />
-          Scheduled for {scheduledFor.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+  /* The conversation, and under it the box at the foot of the page, with
+     anything the message needs said about it (a poll's answers, a dinner's
+     link, a costly character) just above the box. */
+  return (
+    <>
+        <div className="sms-feed">
+          {picked ? (
+            /* Sent again as the same kind of message, so a dinner's replies are
+               still counted and a poll's answers still recorded. */
+            <PastSend item={picked} onReuse={it => { setBody(it.body); setMsgType(it.type || 'General'); setView('new'); }}
+              onResponses={() => onOpen?.('responses')} endRef={end} />
+          ) : started ? (
+            <div className="sms-thread" aria-live="polite">
+              {thread.map(t => <Turn key={t.id} turn={t} />)}
+              <div ref={end} />
+            </div>
+          ) : (
+            <div className="sms-chat-start">
+              <h1 className="sms-chat-title">What should we send today?</h1>
+            </div>
+          )}
         </div>
-      )}
+        <div className="sms-chat-dock">
+          <div className="sms-chat-col">
+            {extras}
+            {composer}
+            {options}
+            {leftOut && <p className="sms-chat-note">Left out: {leftOut}.</p>}
+          </div>
+        </div>
 
       {scheduling && (
         <ScheduleModal
@@ -382,7 +580,107 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           onConfirm={onScheduled}
         />
       )}
+    </>
+  );
+}
 
+/*
+ * A past send, opened from the history: the message as it went out, then the
+ * replies it drew, oldest first so it reads down like the conversation it was.
+ * Answering someone happens on the Responses tab, which has the whole thread
+ * with each person; this is the overview, one button away from it.
+ */
+const replyTime = iso => (iso ? new Date(iso).toLocaleString('en-US',
+  { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+
+function PastSend({ item, onReuse, onResponses, endRef }) {
+  const replies = [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const meta = [
+    item.to ? `To ${item.to}` : null,
+    item.people ? peopleWord(item.people) : null,
+    item.sentAt ? `last sent ${replyTime(item.sentAt)}` : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className="sms-thread">
+      <div className="sms-turn">
+        <div className="sms-out">
+          <div className="sms-out-bubble">{item.body}</div>
+          {meta && <p className="sms-turn-meta">{meta}</p>}
+          <button type="button" className="sms-reuse" onClick={() => onReuse(item)}>
+            <Icon d={P.edit} size={14} />Send this again
+          </button>
+        </div>
+
+        {item.showTally && item.tally && (
+          <p className="sms-past-tally"><b>{item.tally.total}</b> coming so far</p>
+        )}
+
+        {replies.length === 0 ? (
+          <p className="sms-past-empty">No responses yet.</p>
+        ) : replies.map((r, i) => (
+          <div key={r.id || `${r.created_at}-${i}`} className="sms-in reply">
+            <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
+            <div className="sms-in-col">
+              <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
+              <div className="sms-in-bubble">{r.body}</div>
+            </div>
+          </div>
+        ))}
+
+        {replies.length > 0 && (
+          <button type="button" className="sms-past-open" onClick={onResponses}>
+            Answer in Responses<Icon d={P.arrowRight} size={15} />
+          </button>
+        )}
+      </div>
+      <div ref={endRef} />
+    </div>
+  );
+}
+
+/* One send: the message, then the answer to it — typing while the texts go
+   out, then what happened. */
+function Turn({ turn: t }) {
+  return (
+    <div className="sms-turn">
+      <div className="sms-out">
+        <div className="sms-out-bubble">{t.body}</div>
+        <p className="sms-turn-meta">To {t.label} · {peopleWord(t.people)}{t.cost ? ` · ${t.cost}` : ''}</p>
+      </div>
+      <div className="sms-in">
+        <span className="sms-in-ava" aria-hidden="true"><Icon d={P.sms} size={16} /></span>
+        <div className="sms-in-col">
+          {t.status === 'sending' ? (<>
+            <div className="sms-in-bubble typing">
+              <span className="sms-dots" aria-hidden="true"><i /><i /><i /></span>
+            </div>
+            <p className="sms-turn-meta">Sending to {peopleWord(t.people)}</p>
+          </>) : (
+            <div className={`sms-in-bubble ${t.status}`}>
+              {t.status === 'sent' && (<>
+                <span className="sms-in-head"><Icon d={P.check} size={16} />Sent to {peopleWord(t.sent)}.</span>
+                {t.skipped > 0 && <span>{t.skipped} skipped.</span>}
+              </>)}
+              {t.status === 'partial' && (<>
+                <span className="sms-in-head"><Icon d={P.check} size={16} />Sent to {peopleWord(t.sent)}.</span>
+                <span>{t.notSent} {t.notSent === 1 ? 'text was' : 'texts were'} not sent{t.reason ? `: ${t.reason}` : '.'}</span>
+              </>)}
+              {t.status === 'failed' && (<>
+                <span className="sms-in-head"><Icon d={P.shield} size={16} />Nothing was sent.</span>
+                {t.reason && <span>{t.reason}</span>}
+                {t.restored && <span>Your message is back in the box.</span>}
+              </>)}
+              {t.status === 'scheduled' && (<>
+                <span className="sms-in-head"><Icon d={P.clock} size={16} />Scheduled for {t.when}.</span>
+                <span>
+                  It goes to {peopleWord(t.people)}{t.repeats ? `, ${t.repeats.charAt(0).toLowerCase()}${t.repeats.slice(1)}` : ''}.
+                  {t.saved ? ' Saved to the Library.' : ''}
+                </span>
+              </>)}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

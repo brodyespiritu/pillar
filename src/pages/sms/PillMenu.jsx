@@ -50,7 +50,13 @@ export function placeMenu(r, vh) {
   };
 }
 
-export default function PillMenu({ icon, value, options, onChange, ariaLabel, placeholder = '', className = '', menuClass = '' }) {
+/*
+ * `prefix` names the control on its face ("Send to") and `formatBadge` words
+ * the chosen option's badge there ("517 people"); the open list keeps the bare
+ * numbers, where the column of them is the point. `chevron={false}` drops the
+ * arrow for a control drawn as a plain line of text.
+ */
+export default function PillMenu({ icon, value, options, onChange, ariaLabel, placeholder = '', className = '', menuClass = '', prefix = '', formatBadge = null, chevron = true }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const box = useRef(null);
@@ -106,9 +112,10 @@ export default function PillMenu({ icon, value, options, onChange, ariaLabel, pl
       <button type="button" className={`pill ${open ? 'open' : ''} ${className}`} aria-label={ariaLabel}
         aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {icon && <Icon d={icon} size={15} />}
+        {prefix && <span className="pill-prefix">{prefix}</span>}
         {current ? current.label : placeholder}
-        {current?.badge != null && <em>{current.badge}</em>}
-        <Icon d={P.chevron} size={14} className="pill-chev" />
+        {current?.badge != null && <em>{formatBadge ? formatBadge(current.badge) : current.badge}</em>}
+        {chevron && <Icon d={P.chevron} size={14} className="pill-chev" />}
       </button>
 
       {open && pos && createPortal(

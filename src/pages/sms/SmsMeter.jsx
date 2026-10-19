@@ -46,17 +46,22 @@ export function SmsMeterBox({ meter, value, onChange, className, rows, disabled,
   );
 }
 
-/* What sending this will cost, and the cheapest way to make it cost less. */
-export function SmsCostLine({ meter, people, compact = false }) {
+/*
+ * What sending this will cost, and the cheapest way to make it cost less.
+ * `warningsOnly` drops the price line for a composer that shows the price
+ * itself, keeping just the advice; with nothing to advise it renders nothing.
+ */
+export function SmsCostLine({ meter, people, compact = false, warningsOnly = false }) {
   if (!meter.segments || !people) return null;
   const s = n => (n === 1 ? '' : 's');
   const over = meter.overBy > 0;
   const trimSaves = over ? (meter.segments - 2) * meter.nextCost : 0;
   const next = meter.segments === 1 ? 'before this becomes 2 segments' : `left in segment ${meter.segments}`;
+  if (warningsOnly && !over && !meter.costly.length && !meter.fixedCount) return null;
 
   return (
     <div className={`smc ${compact ? 'compact' : ''}`} aria-live="polite">
-      <p className="smc-main">
+      {!warningsOnly && <p className="smc-main">
         <b>{money(meter.cost)}</b> to send
         <span className="smc-sep"> · </span>
         {meter.segments} segment{s(meter.segments)} × {people.toLocaleString('en-US')} {people === 1 ? 'person' : 'people'}
@@ -67,7 +72,7 @@ export function SmsCostLine({ meter, people, compact = false }) {
             {meter.segments === 1 || !over ? ` (next adds ${money(meter.nextCost)})` : ''}
           </>
         )}
-      </p>
+      </p>}
       {over && (
         <p className="smc-warn over">
           <span className="smc-swatch over" />

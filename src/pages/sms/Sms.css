@@ -1,18 +1,10 @@
 /*
- * The dark reaches the very top of the window, not just the top of the scroll
- * area — the nav floats in it rather than sitting on a pale strip above it.
- * The scroll area carries the page colour so only the band stays dark.
+ * The RSVP forms page shares this shell and keeps its dark band: the dark
+ * reaches the very top of the window there, so the nav floats in it. The SMS
+ * page itself is light (.sms-light, below).
  */
 .sms-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #2C3A4B; }
 .sms-scroll { flex: 1; overflow-y: auto; background: var(--bg); }
-/*
- * Only the composer straddles the band. Every other tab opens with plain text
- * and panels, which on a dark ground would be unreadable — so the overlap, and
- * the extra height in the band that makes room for it, belong to Broadcast
- * alone. Half the composer's settled height is a known number, so the seam
- * lands mid-box without measuring anything at runtime.
- */
-:root { --compose-half: 110px; }
 /*
  * The page fills the window, the way the guests conversations screen does.
  * Blocks that are read — the composer, the lists — still cap themselves, so a
@@ -22,102 +14,292 @@
 .sms-container { max-width: none; margin: 26px auto 0; padding: 0 clamp(20px, 3vw, 44px) 64px; position: relative; z-index: 1; }
 .sms-container > * { width: 100%; max-width: 1440px; margin-inline: auto; }
 .sms-container.pane > * { max-width: none; }
-.sms-container.overlap { margin-top: calc(var(--compose-half) * -1); }
 
-/* The coloured band behind the top of the page, matching the home dashboard. */
-/*
- * A dark blue-grey band. The composer is white and sits across its lower edge,
- * so the contrast is the point — everything above the seam is on dark and has
- * to be light enough to read against it.
- */
+/* The dark blue-grey band at the top of the RSVP forms page. */
 .sms-band {
   background: linear-gradient(180deg, #2C3A4B 0%, #38485B 100%);
   padding: 34px 32px 26px;
 }
-.sms-band.tall { padding-bottom: 132px; }
 .sms-band-inner { max-width: 1120px; margin: 0 auto; text-align: center; }
 .sms-title { font-size: 26px; font-weight: 700; color: #FFFFFF; letter-spacing: -0.5px; line-height: 1.2; }
 
-/* Tabs (underline, like Guests) */
-/* No rule under the tabs — the band's own edge is the divider, and a second
-   line inside it only added weight. The active tab keeps its underline. */
-.sms-tabs { display: flex; justify-content: center; gap: 2px; margin: 22px 0 0; }
-.sms-tab {
-  padding: 11px 14px; background: none;
-  font-size: 14.5px; font-weight: 600; color: rgba(255,255,255,0.72);
-  border-bottom: 2px solid transparent;
-  transition: color 0.12s, border-color 0.12s;
-}
-.sms-tab:hover { color: #FFFFFF; }
-/* On a dark band the accent blue is unreadable; white carries the selection. */
-.sms-tab.on { color: #FFFFFF; border-bottom-color: #FFFFFF; }
 
-/* ── Broadcast ── */
-/* One column. The message box is its own preview, so there is nothing to
-   set beside it; the cap keeps lines at a readable length instead. */
-.sms-broadcast { max-width: 660px; margin: 0 auto; }
-.sms-compose {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 22px; overflow: visible;
-  box-shadow: 0 14px 38px rgba(20,28,38,0.28);
+/* ── The page around the chat ── */
+/*
+ * Light all the way up, like a chat app: a tinted sidebar down the left and
+ * the open section in white beside it. (.sms-wrap's dark ground stays for the
+ * RSVP forms page, which still uses the band.)
+ */
+.sms-wrap.sms-light { --hist-w: 272px; background: var(--bg); }
+@media (max-width: 1100px) { .sms-wrap.sms-light { --hist-w: 230px; } }
+.sms-scroll.chat { background: var(--surface); }
+/*
+ * The sidebar's colour runs the full height of the window: the strip behind
+ * the floating nav is painted to match it, edge and all, so the sidebar reads
+ * as one column from the very top.
+ */
+.sms-wrap.sms-light.chat {
+  background: linear-gradient(to right,
+    var(--bg) 0 calc(var(--hist-w) - 1px),
+    var(--border) calc(var(--hist-w) - 1px) var(--hist-w),
+    var(--surface) var(--hist-w));
+}
+/*
+ * And the floating nav slides over, as the page opens, to sit centred above
+ * the open section rather than the window. Its width is trimmed by the
+ * sidebar's — but never below what its links need (--nav-min), so on a
+ * narrower window it stops short of centred and keeps 16px from the right
+ * edge rather than crushing its own menu. Only this page's copy is moved; its
+ * right-hand gutter and its search box are trimmed here for the same reason.
+ */
+.sms-wrap.sms-light.chat {
+  --nav-min: 1140px;
+  --nav-w: min(1340px, max(calc(100% - var(--hist-w) - 32px), min(var(--nav-min), calc(100% - 32px))));
+}
+.sms-wrap.sms-light.chat > .tn-nav {
+  width: var(--nav-w);
+  left: min(calc(var(--hist-w) / 2), calc(50% - 16px - var(--nav-w) / 2));
+  animation: sms-nav-over 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.sms-wrap.sms-light.chat > .tn-nav .tn-right { margin-right: 8px; }
+.sms-wrap.sms-light.chat > .tn-nav .tn-search { width: 184px; }
+@keyframes sms-nav-over { from { left: 0; width: calc(100% - 32px); } }
+@media (prefers-reduced-motion: reduce) {
+  .sms-wrap.sms-light.chat > .tn-nav { animation: none; }
 }
 
-/* The message. No box of its own — the sheet is the box. */
-.sms-body {
-  display: block; width: 100%; padding: 20px 22px 6px; border: none; background: none;
-  color: var(--text); font-family: inherit; font-size: 16px; line-height: 1.6;
-  resize: none; min-height: 132px;
-}
-.sms-body:focus { outline: none; }
-.sms-body::placeholder { color: var(--text-3); }
 
-/* One bar of controls, and the only round thing on the page is Send. */
-.sms-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 12px; }
+/* ── Broadcast: a conversation with the congregation ── */
+/*
+ * A chat app's shape: the sidebar down the left, the open section on the
+ * right — on Broadcast, the conversation with the message box pinned to its
+ * foot. The page itself does not scroll; the sidebar and the section each
+ * scroll on their own, so the box is always at the bottom, centred in the
+ * space beside the sidebar.
+ */
+.sms-scroll.chat { display: flex; flex-direction: column; overflow: hidden; }
+.sms-chat-layout { flex: 1; min-height: 0; display: flex; }
+
+/* The sidebar: New text and the sections, then every send with its responses. */
+.sms-hist {
+  flex: 0 0 var(--hist-w, 272px); min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  padding: 16px 12px 20px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); border-right: 1px solid var(--border);
+}
+.sms-side-nav { display: flex; flex-direction: column; gap: 1px; }
+.sms-side-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 12px;
+  border: none; border-radius: 10px; background: none; text-align: left;
+  font-size: 14.5px; font-weight: 500; color: var(--text);
+}
+.sms-side-item svg { color: var(--text-2); flex-shrink: 0; }
+.sms-side-item:hover:not(:disabled) { background: var(--surface-2); }
+.sms-side-item.on { background: #E6EDF7; font-weight: 600; }
+.sms-side-item.on svg { color: var(--text); }
+.sms-side-item:disabled { opacity: 0.45; }
+.sms-hist-h { margin: 18px 12px 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.sms-hist-empty { margin: 4px 12px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.sms-hist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.sms-hist-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 0 12px;
+  border: none; border-radius: 10px; background: none; text-align: left;
+  font-size: 14px; color: var(--text);
+}
+.sms-hist-item:hover { background: var(--surface-2); }
+.sms-hist-item.on { background: #E6EDF7; font-weight: 600; }
+.sms-hist-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sms-hist-count { flex-shrink: 0; font-size: 12px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sms-hist-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+/* The open section. Broadcast: the thread, then the box at the foot. */
+.sms-chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Every other section scrolls in this column; Responses and Deacons are
+   workspaces whose own columns scroll, so theirs is a flex column. */
+.sms-section { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sms-section.pane { display: flex; flex-direction: column; }
+.sms-feed {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; padding: 0 clamp(16px, 3vw, 44px);
+}
+.sms-chat-col { width: 100%; max-width: 720px; margin: 0 auto; }
+/* Nothing sent yet: the question, in the middle of the empty conversation. */
+.sms-chat-start { margin: auto; padding: 24px 0 4vh; }
+.sms-chat-title {
+  margin: 0; text-align: center; text-wrap: balance;
+  font-size: clamp(24px, 2.4vw, 28px); font-weight: 500; letter-spacing: -0.015em; color: var(--text);
+}
 
 /*
- * Scheduled maintenance. The sheet greys, its controls fade and stop taking
- * clicks (the bar is `inert`), and the notice sits exactly where the placeholder
- * does — the same padding, size and line height as .sms-body — so it reads as
- * the box saying so, not a banner bolted on. A draft typed before the window is
- * kept, only hidden, and reappears when the window closes.
+ * The bar, drawn the way a chat app draws its own: one white pill with the
+ * faintest edge and a wide, soft shadow — + on the left, the message, the
+ * live price in grey where the app has its mode chip, and the round blue Send.
  */
-.sms-body-wrap { position: relative; }
-.sms-compose.paused { background: var(--surface-2); box-shadow: none; }
-.sms-compose.paused .sms-body {
-  cursor: not-allowed;
-  /* Safari paints a disabled field's text with -webkit-text-fill-color, which
-     ignores color — both are needed to hide a draft. */
-  color: transparent; -webkit-text-fill-color: transparent;
+.sms-chat-box {
+  display: flex; align-items: flex-end; gap: 2px; min-height: 54px; padding: 6px 7px 6px 6px;
+  background: var(--surface); border: 1px solid #E6E8EC; border-radius: 28px;
+  box-shadow: 0 6px 28px rgba(15,23,42,0.07);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.sms-compose.paused .sms-bar { opacity: 0.4; }
-.sms-paused {
-  position: absolute; top: 0; left: 0; right: 0; margin: 0;
-  padding: 20px 22px 6px;
-  font-size: 16px; line-height: 1.6; font-weight: 600; color: var(--text-2);
-  pointer-events: none;
+.sms-chat-box:focus-within { border-color: #D3D8E0; box-shadow: 0 8px 32px rgba(15,23,42,0.09); }
+.sms-chat-field { position: relative; flex: 1; min-width: 0; }
+/* Both layers of the marked-up box take this class, so they lay out alike. */
+.sms-chat-input {
+  display: block; width: 100%; min-height: 42px; max-height: 260px; margin: 0; padding: 10px 6px;
+  border: none; background: none; resize: none;
+  font-family: inherit; font-size: 16px; line-height: 22px; color: var(--text);
 }
-.sms-bar-gap { flex: 1; }
-
-/* The pill controls now live with the component, in PillMenu.css. */
-
-.sms-round {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 42px; height: 42px; border-radius: 50%; border: none;
+.sms-chat-input:focus { outline: none; }
+.sms-chat-icon,
+.sms-chat-send {
+  flex-shrink: 0; width: 42px; height: 42px; border: none; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
 }
-.sms-round.ghost { background: var(--surface-2); color: var(--text-2); }
-.sms-round.ghost:hover:not(:disabled) { color: var(--text); }
-.sms-round.send { background: var(--accent); color: #fff; }
-.sms-round.send:hover:not(:disabled) { background: var(--accent-hover); }
-.sms-round:disabled { opacity: 0.4; }
+.sms-chat-icon { background: none; color: var(--text); }
+.sms-chat-icon:hover:not(:disabled) { background: var(--surface-2); }
+.sms-chat-icon:disabled { opacity: 0.4; }
+.sms-chat-send { background: var(--accent); color: #FFFFFF; transition: background 0.12s, transform 0.12s; }
+.sms-chat-send:hover:not(:disabled) { background: var(--accent-hover); }
+.sms-chat-send:active:not(:disabled) { transform: scale(0.94); }
+.sms-chat-send:disabled { opacity: 0.4; }
+.sms-chat-chip {
+  flex-shrink: 0; height: 42px; display: inline-flex; align-items: center; padding: 0 12px;
+  font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums;
+}
 
-.sms-meta { margin: 12px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--text-3); }
-.sms-dinner { margin-top: 14px; padding: 0 4px; }
+/*
+ * Scheduled maintenance: the box greys, its draft hides, and the notice sits
+ * exactly where the placeholder would — the same padding, size and line height
+ * as the field — so it reads as the box saying so.
+ */
+.sms-chat-box.paused { background: var(--surface-2); box-shadow: none; }
+.sms-chat-box.paused .sms-chat-input {
+  cursor: not-allowed; color: transparent; -webkit-text-fill-color: transparent;
+}
+.sms-chat-paused {
+  position: absolute; inset: 0; margin: 0; padding: 10px 6px; pointer-events: none;
+  font-size: 16px; line-height: 22px; font-weight: 600; color: var(--text-2);
+}
 
-.sms-result { display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; }
-.sms-result.ok { background: var(--green-soft); color: var(--green); }
-.sms-result.warn { background: var(--yellow-soft); color: var(--yellow); }
-.sms-result-err { font-weight: 400; font-size: 12.5px; }
-.sms-send-row { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
+/*
+ * The choices under the bar, listed the way a chat app lists its suggestions:
+ * a dark outline-weight icon and a line of grey text each, no borders, no
+ * arrows, lined up under the bar's + sign.
+ */
+.sms-opts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 18px 0 0; padding-left: 4px; }
+.sms-opts .pill.sms-opt {
+  min-height: 46px; padding: 0 14px; gap: 6px; border: none; border-radius: 12px; background: none;
+  font-size: 15.5px; font-weight: 400; color: var(--text-2);
+}
+/* The words sit a normal space apart; only the icon keeps its distance. */
+.sms-opts .pill.sms-opt > svg { width: 18px; height: 18px; margin-right: 8px; color: var(--text); }
+.sms-opts .pill.sms-opt:hover:not(:disabled),
+.sms-opts .pill.sms-opt.open { background: var(--surface-2); color: var(--text); }
+.sms-opts .pill.sms-opt:disabled { opacity: 0.5; cursor: default; }
+.sms-opts .pill-prefix { font-weight: 400; }
+.sms-opts .pill.sms-opt em { font-weight: 400; color: var(--text-2); }
+.sms-opts .pill.sms-opt em::before { content: '·'; margin: 0 6px 0 2px; }
+
+/* What the message needs said about it sits just above the bar. */
+.sms-chat-dock .smc { margin: 0 8px 12px; }
+.sms-dinner { margin: 0 8px 14px; }
+.sms-chat-dock .sms-poll { margin: 0 0 14px; }
+.sms-chat-note { margin: 4px 18px 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+
+/* ── The thread ── */
+.sms-thread {
+  flex: 1; width: 100%; max-width: 720px; margin: 0 auto; padding: 28px 0 32px;
+  display: flex; flex-direction: column; gap: 30px;
+}
+.sms-turn { display: flex; flex-direction: column; gap: 14px; }
+.sms-turn-meta { margin: 0; padding: 0 6px; font-size: 12.5px; color: var(--text-2); }
+
+/* What was sent, on the right. */
+.sms-out { align-self: flex-end; max-width: min(78%, 560px); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sms-out-bubble {
+  padding: 12px 18px; border-radius: 22px 22px 6px 22px;
+  background: var(--accent); color: #FFFFFF;
+  font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+  animation: sms-pop 0.24s ease-out both;
+}
+
+/* And the answer, on the left: typing while the texts go out, then the result. */
+.sms-in { display: flex; align-items: flex-start; gap: 10px; max-width: min(78%, 560px); }
+.sms-in-ava {
+  flex-shrink: 0; width: 32px; height: 32px; margin-top: 4px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.sms-in-col { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.sms-in-bubble {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 18px;
+  border-radius: 22px 22px 22px 6px; background: var(--surface-2); color: var(--text);
+  font-size: 15px; line-height: 1.5; overflow-wrap: anywhere;
+  animation: sms-pop 0.24s ease-out 0.12s both;
+}
+.sms-in-head { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.sms-in-bubble.sent .sms-in-head svg,
+.sms-in-bubble.partial .sms-in-head svg { color: var(--green); }
+.sms-in-bubble.partial { background: var(--yellow-soft); }
+.sms-in-bubble.failed { background: var(--red-soft); }
+.sms-in-bubble.failed .sms-in-head svg { color: var(--red); }
+.sms-in-bubble.scheduled .sms-in-head svg { color: var(--accent); }
+
+/* The three dots. */
+.sms-in-bubble.typing { padding: 15px 18px; }
+.sms-dots { display: inline-flex; align-items: center; gap: 5px; height: 12px; }
+.sms-dots i {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--text-2);
+  animation: sms-dot 1.2s ease-in-out infinite;
+}
+.sms-dots i:nth-child(2) { animation-delay: 0.16s; }
+.sms-dots i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes sms-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-5px); opacity: 1; }
+}
+@keyframes sms-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The box at the foot of the conversation, centred beside the history. It
+   holds its own scroll when a dinner menu or a poll check makes it tall. */
+.sms-chat-dock {
+  flex-shrink: 0; max-height: 62vh; overflow-y: auto;
+  padding: 10px clamp(16px, 3vw, 44px) 18px;
+  background: var(--surface);
+}
+
+/* A past send, opened from the history. */
+.sms-reuse {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; margin-right: -2px;
+  border: none; border-radius: 8px; background: none;
+  font-size: 12.5px; font-weight: 600; color: var(--accent);
+}
+.sms-reuse:hover { background: var(--accent-soft); }
+.sms-past-tally {
+  align-self: flex-start; margin: 0; padding: 8px 14px; border-radius: 999px;
+  background: var(--green-soft); color: var(--text); font-size: 13.5px;
+}
+.sms-past-tally b { color: var(--green); font-variant-numeric: tabular-nums; }
+.sms-past-empty { margin: 0; font-size: 13.5px; color: var(--text-2); }
+.sms-in.reply .sms-in-bubble { animation: none; }
+.sms-in-ava.person { background: var(--surface-2); color: var(--text-2); font-size: 11.5px; font-weight: 700; }
+.sms-reply-who { padding: 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.sms-reply-who span { font-weight: 400; color: var(--text-2); }
+.sms-past-open {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-left: 42px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+.sms-past-open:hover { border-color: var(--text-3); }
+
+
+
+@media (prefers-reduced-motion: reduce) {
+  .sms-out-bubble, .sms-in-bubble { animation: none; }
+  .sms-dots i { animation: none; opacity: 0.7; }
+}
 
 /* ── Schedule modal ── */
 .sms-sched-summary { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
@@ -262,32 +444,29 @@
  * containing block behind once its 220ms is up.
  */
 
-/* This tab is a workspace: it fills the window and each column scrolls itself.
-   body is overflow:hidden;height:100vh (global.css) and .sms-scroll is the
-   app's only scroll container, so this stays `auto` — with `hidden` a short
-   window crushes the columns and there is no way to reach them. */
-.sms-scroll.pane { display: flex; flex-direction: column; overflow-y: auto; }
-.sms-scroll.pane > .sms-band { flex-shrink: 0; }
+/* This tab is a workspace: it fills its section and each column scrolls itself.
+   .sms-section.pane is the flex column it sits in, and keeps overflow-y: auto
+   — with `hidden` a short window crushes the columns and there is no way to
+   reach them. */
 /*
  * flex-shrink must be 1. With `flex: 1 0 auto` the container takes its content's
  * height, so .rsp-cols is never height-bounded, no column ever scrolls itself,
  * and the whole page scrolls instead — measured at 2,830px tall for a list that
  * should have fitted 794px. Shrinking is what hands the columns a real height.
  * Being crushed is already prevented by .rsp-cols's 420px floor, and reaching
- * them on a short window by .sms-scroll.pane's overflow-y: auto.
+ * them on a short window by .sms-section's overflow-y: auto.
  */
 /*
  * And full width. Every other tab is a reading column capped at 1120px, but
  * this one is a workspace — three panes side by side — and the cap left a third
  * of a wide monitor as empty margin while the conversation pane was squeezed to
- * 414px. The band above keeps its own 1120px, so the tabs do not move when you
- * switch; only the panel below widens. The conversation stays readable at any
+ * 414px. The conversation stays readable at any
  * width because .cv-scroll caps its own reading column at 900px and centres it.
  */
 /*
  * margin-inline MUST be 0, not the base rule's `auto`.
  *
- * .sms-scroll.pane makes this a flex item, and auto margins on a flex item's
+ * .sms-section.pane makes this a flex item, and auto margins on a flex item's
  * cross axis beat the default align-self: stretch — so with `margin: 26px auto`
  * it stops filling the row, shrink-wraps to its content and centres. Measured
  * 584px inside a 1500px window. max-width: none alone looks correct in the
@@ -745,22 +924,6 @@
 @media (max-width: 620px) {
   .sms-container { padding-left: 18px; padding-right: 18px; }
   .sms-band { padding: 26px 18px 22px; }
-  .sms-band.tall { padding-bottom: 124px; }
-
-  /*
-   * Five tabs do not fit across a phone. Rather than shrink them below a
-   * readable size, the row scrolls — and it starts at the left edge so the
-   * first tab is not half off-screen the way centring left it.
-   */
-  .sms-band-inner { overflow: hidden; }
-  .sms-tabs {
-    justify-content: flex-start;
-    overflow-x: auto; scrollbar-width: none;
-    margin-left: -18px; margin-right: -18px; padding: 0 18px;
-    scroll-padding-inline: 18px;
-  }
-  .sms-tabs::-webkit-scrollbar { display: none; }
-  .sms-tab { flex-shrink: 0; }
 }
 
 /* Approval — telling somebody they are on the text list. */
