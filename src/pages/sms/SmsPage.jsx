@@ -309,6 +309,13 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   const [linkErr, setLinkErr] = useState('');
   const field = useRef(null);
   const end = useRef(null);
+  /* Answering one person from a past send: who and what, while the box is in
+     reply mode; the answers on their way out, shown in place until the
+     reload brings them back from the log; and the right-click menu on a reply. */
+  const [replyTo, setReplyTo] = useState(null);
+  const [pending, setPending] = useState([]);
+  const [ctx, setCtx] = useState(null);         // the right-click menu: { x, y, reply }
+  const ctxRef = useRef(null);
 
   /* Open the editor on whatever this dinner already has, not a blank slate. */
   async function openMenu() {
@@ -345,8 +352,10 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     : (groups.find(g => g.id === target)?.name || 'Group');
 
   /* The price as it is typed: segments, people, and where the next one starts. */
-  const meter = useMemo(() => meterText(body, recipients.length), [body, recipients.length]);
-  const price = meter.segments && recipients.length ? money(meter.cost) : '';
+  /* A reply goes to one person, so it is priced for one. */
+  const people = replyTo ? 1 : recipients.length;
+  const meter = useMemo(() => meterText(body, people), [body, people]);
+  const price = meter.segments && people ? money(meter.cost) : '';
 
   /* The box grows with the message, one line to a dozen, then scrolls. The
      marked-up backdrop is pinned to the textarea's box, so it follows. */
@@ -355,9 +364,94 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`;
-  }, [body, thread.length]);
+  }, [body, thread.length, replyTo]);
 
   const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
+
+  /* Leaving a past send leaves its reply behind, and closes any menu. */
+  useEffect(() => { setReplyTo(null); setCtx(null); }, [view]);
+
+  /*
+   * Opening a past send reads its replies, so they are marked read — the job
+   * the Responses tab did when a message was picked there — and the history's
+   * unread dot clears. Once per opening; the reload that follows brings the
+   * same send back with nothing left unread, so it does not repeat.
+   */
+  useEffect(() => {
+    if (!picked) return;
+    const ids = picked.replies.filter(r => !r.read_at && r.id).map(r => r.id);
+    if (ids.length) markRead(ids).then(() => reload?.());
+  }, [view]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* The right-click menu closes the way any menu does: a click elsewhere,
+     Escape, or the page moving under it. Its first item takes focus, so it
+     works from the keyboard too. */
+  useEffect(() => {
+    if (!ctx) return undefined;
+    ctxRef.current?.querySelector('button:not(:disabled)')?.focus();
+    const away = e => { if (!ctxRef.current?.contains(e.target)) setCtx(null); };
+    const esc = e => { if (e.key === 'Escape') setCtx(null); };
+    const close = () => setCtx(null);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [ctx]);
+
+  /* Reply to one response: the box takes the message as a quote above what is
+     typed, and the text goes to that one person as an ordinary text. */
+  function startReply(r) {
+    const number = r.thread?.number || r.to_number || '';
+    setCtx(null);
+    setReplyTo({
+      id: r.id, body: r.body, number,
+      who: r.who || formatPhone(number),
+      /* Never a formatted phone as a name: fetchThreads takes a thread's name
+         from the first non-empty to_name it sees. */
+      name: /^[\d\s()+.-]*$/.test(r.who || '') ? '' : r.who,
+      campaign: picked?.body || undefined,
+      /* A website reservation is given a deliberately impossible number. */
+      webOnly: normPhone(number).startsWith('0'),
+    });
+    requestAnimationFrame(() => field.current?.querySelector('textarea')?.focus());
+  }
+
+  async function sendReply() {
+    const r = replyTo;
+    const text = body.trim();
+    if (!r || !text || paused || sending || r.webOnly) return;
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setPending(p => [...p, { key, toId: r.id, body: text, status: 'sending' }]);
+    setBody('');
+    setReplyTo(null);
+    setSending(true);
+    let res;
+    try {
+      /* The same send the Responses tab used: logged as a Reply, filed under
+         this message, so it is never mistaken for a new broadcast. */
+      res = await sendText({ number: r.number, name: r.name, body: text, status: 'Reply', campaign: r.campaign });
+    } catch (e) {
+      res = { sent: 0, failed: [{ error: e?.message || 'The texting service did not answer.' }] };
+    }
+    setSending(false);
+    if (res?.sent) {
+      await reload?.();
+      setPending(p => p.filter(x => x.key !== key));
+    } else {
+      const error = res?.failed?.[0]?.error || 'Could not send that message.';
+      setPending(p => p.map(x => (x.key === key ? { ...x, status: 'failed', error } : x)));
+      /* Nothing went out, so the words and the reply come back to the box —
+         unless something new has been started there since. */
+      setBody(b => b || text);
+      setReplyTo(cur => cur || r);
+    }
+  }
 
   /* The newest turn stays in view as the thread grows, and a past send opens
      at its latest reply, the way a chat opens at the bottom. */
@@ -437,10 +531,27 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   }
 
   const started = thread.length > 0;
-  const canSend = !sending && !paused && !!body.trim() && recipients.length > 0;
+  const canSend = replyTo
+    ? !sending && !paused && !!body.trim() && !replyTo.webOnly
+    : !sending && !paused && !!body.trim() && recipients.length > 0;
+  const sendTo = replyTo ? replyTo.who : peopleWord(recipients.length);
 
   const composer = (
-    <div className={`sms-chat-box ${paused ? 'paused' : ''}`}>
+    <div className={`sms-chat-box ${paused ? 'paused' : ''} ${replyTo ? 'replying' : ''}`}>
+      {/* Replying: the message being answered, above what is typed. */}
+      {replyTo && (
+        <div className="sms-chat-quote">
+          <span className="sms-chat-quote-text">
+            <b>Replying to {replyTo.who}</b>
+            <span>{replyTo.body}</span>
+          </span>
+          <button type="button" className="sms-chat-quote-x" onClick={() => setReplyTo(null)} aria-label="Cancel the reply">
+            <Icon d={P.close} size={16} />
+          </button>
+        </div>
+      )}
+      <div className="sms-chat-row"
+        onKeyDown={e => { if (e.key === 'Escape' && replyTo) { e.preventDefault(); setReplyTo(null); } }}>
       <button type="button" className="sms-chat-icon" onClick={() => onOpen?.('library')}
         disabled={!!paused} aria-label="Use a saved message" title="Use a saved message">
         <Icon d={P.plus} size={22} />
@@ -449,20 +560,22 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         <SmsMeterBox meter={meter} className="sms-chat-input" rows={1} value={body}
           onChange={setBody}
           disabled={!!paused}
-          placeholder={paused ? '' : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
+          placeholder={paused ? '' : replyTo ? `Reply to ${replyTo.who}` : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
           ariaLabel="Message" />
         {paused && <p className="sms-chat-paused" role="status">{maintenanceLabel(paused)}</p>}
       </div>
       {price && (
         <span className="sms-chat-chip"
-          title={`${meter.segments} segment${meter.segments === 1 ? '' : 's'} × ${peopleWord(recipients.length)}`}>
+          title={`${meter.segments} segment${meter.segments === 1 ? '' : 's'} × ${peopleWord(people)}`}>
           {price}
         </span>
       )}
-      <button type="button" className="sms-chat-send" onClick={send} disabled={!canSend}
-        aria-label={`Send to ${peopleWord(recipients.length)}`} title={`Send to ${peopleWord(recipients.length)}`}>
+      <button type="button" className="sms-chat-send" onClick={replyTo ? sendReply : send} disabled={!canSend}
+        aria-label={`Send to ${sendTo}`}
+        title={replyTo?.webOnly ? 'This reply came from the website form; there is no number to text.' : `Send to ${sendTo}`}>
         <Icon d={P.arrowUpward} size={20} />
       </button>
+      </div>
     </div>
   );
 
@@ -550,7 +663,8 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
             /* Sent again as the same kind of message, so a dinner's replies are
                still counted and a poll's answers still recorded. */
             <PastSend item={picked} onReuse={it => { setBody(it.body); setMsgType(it.type || 'General'); setView('new'); }}
-              onResponses={() => onOpen?.('responses')} endRef={end} />
+              pending={pending} replyingTo={replyTo?.id}
+              onMenu={(e, r, at) => { e.preventDefault(); setCtx({ ...at, reply: r }); }} endRef={end} />
           ) : started ? (
             <div className="sms-thread" aria-live="polite">
               {thread.map(t => <Turn key={t.id} turn={t} />)}
@@ -564,12 +678,35 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         </div>
         <div className="sms-chat-dock">
           <div className="sms-chat-col">
-            {extras}
+            {replyTo ? <SmsCostLine meter={meter} people={1} warningsOnly /> : extras}
             {composer}
-            {options}
-            {leftOut && <p className="sms-chat-note">Left out: {leftOut}.</p>}
+            {replyTo ? (
+              <p className="sms-chat-note">
+                {replyTo.webOnly
+                  ? 'This reply came from the website form, so there is no number to text.'
+                  : `Only ${replyTo.who} gets this, as an ordinary text.`}
+              </p>
+            ) : (<>
+              {options}
+              {leftOut && <p className="sms-chat-note">Left out: {leftOut}.</p>}
+            </>)}
           </div>
         </div>
+
+      {ctx && (
+        <div ref={ctxRef} className="sms-ctx" role="menu" aria-label="Response"
+          style={{ left: Math.min(ctx.x, window.innerWidth - 212), top: Math.min(ctx.y, window.innerHeight - 110) }}>
+          <button type="button" role="menuitem" onClick={() => startReply(ctx.reply)}>
+            <Icon d={P.reply} size={17} />Reply
+          </button>
+          <button type="button" role="menuitem" onClick={() => {
+            navigator.clipboard?.writeText(ctx.reply.body || '').catch(() => {});
+            setCtx(null);
+          }}>
+            <Icon d={P.doc} size={17} />Copy text
+          </button>
+        </div>
+      )}
 
       {scheduling && (
         <ScheduleModal
@@ -586,14 +723,42 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
 
 /*
  * A past send, opened from the history: the message as it went out, then the
- * replies it drew, oldest first so it reads down like the conversation it was.
- * Answering someone happens on the Responses tab, which has the whole thread
- * with each person; this is the overview, one button away from it.
+ * replies it drew, oldest first so it reads down like the conversation it was,
+ * and the dinner headcount under the last of them. Right-click a reply (or
+ * focus it and press the menu key) to answer that one person from the box
+ * below. An answer shows the way a phone shows a threaded reply: the message
+ * it answers outlined in blue above it, the answer filled in beneath. The
+ * person gets an ordinary text.
  */
 const replyTime = iso => (iso ? new Date(iso).toLocaleString('en-US',
   { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
-function PastSend({ item, onReuse, onResponses, endRef }) {
+/* Our answers to one reply: the staff replies in that person's thread after
+   it and before they next wrote, whether sent from here or anywhere else. */
+function answersTo(r) {
+  const msgs = r.thread?.messages || [];
+  const i = msgs.findIndex(m => m.id === r.id);
+  if (i < 0) return [];
+  const out = [];
+  for (let j = i + 1; j < msgs.length; j++) {
+    const m = msgs[j];
+    if ((m.direction || 'out') === 'in') break;
+    if (m.status === 'Reply') out.push(m);
+  }
+  return out;
+}
+
+function Answer({ quote, body, meta, failed = false }) {
+  return (
+    <div className={`sms-out answer ${failed ? 'failed' : ''}`}>
+      <div className="sms-quote">{quote}</div>
+      <div className="sms-out-bubble">{body}</div>
+      {meta && <p className="sms-turn-meta">{meta}</p>}
+    </div>
+  );
+}
+
+function PastSend({ item, onReuse, pending = [], replyingTo = null, onMenu, endRef }) {
   const replies = [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
   const meta = [
     item.to ? `To ${item.to}` : null,
@@ -611,26 +776,42 @@ function PastSend({ item, onReuse, onResponses, endRef }) {
           </button>
         </div>
 
-        {item.showTally && item.tally && (
-          <p className="sms-past-tally"><b>{item.tally.total}</b> coming so far</p>
-        )}
-
         {replies.length === 0 ? (
           <p className="sms-past-empty">No responses yet.</p>
         ) : replies.map((r, i) => (
-          <div key={r.id || `${r.created_at}-${i}`} className="sms-in reply">
-            <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
-            <div className="sms-in-col">
-              <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
-              <div className="sms-in-bubble">{r.body}</div>
+          <div key={r.id || `${r.created_at}-${i}`} className="sms-reply-group">
+            <div className="sms-in reply">
+              <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
+              <div className="sms-in-col">
+                <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
+                <div className={`sms-in-bubble ${replyingTo && replyingTo === r.id ? 'answering' : ''}`}
+                  tabIndex={0} aria-haspopup="menu"
+                  title="Right-click to reply"
+                  onContextMenu={e => onMenu(e, r, { x: e.clientX, y: e.clientY })}
+                  onKeyDown={e => {
+                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                      const b = e.currentTarget.getBoundingClientRect();
+                      onMenu(e, r, { x: b.left + 12, y: b.bottom + 6 });
+                    }
+                  }}>
+                  {r.body}
+                </div>
+              </div>
             </div>
+            {answersTo(r).map(a => (
+              <Answer key={a.id} quote={r.body} body={a.body}
+                meta={`To ${r.who || 'them'} · ${replyTime(a.created_at)}`} />
+            ))}
+            {pending.filter(p => p.toId === r.id).map(p => (
+              <Answer key={p.key} quote={r.body} body={p.body} failed={p.status === 'failed'}
+                meta={p.status === 'failed' ? `Not sent: ${p.error}` : 'Sending'} />
+            ))}
           </div>
         ))}
 
-        {replies.length > 0 && (
-          <button type="button" className="sms-past-open" onClick={onResponses}>
-            Answer in Responses<Icon d={P.arrowRight} size={15} />
-          </button>
+        {/* The headcount under the last reply, where the count is complete. */}
+        {item.showTally && item.tally && (
+          <p className="sms-past-tally"><b>{item.tally.total}</b> coming so far</p>
         )}
       </div>
       <div ref={endRef} />

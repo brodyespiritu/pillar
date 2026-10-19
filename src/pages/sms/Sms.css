@@ -135,11 +135,29 @@
  * live price in grey where the app has its mode chip, and the round blue Send.
  */
 .sms-chat-box {
-  display: flex; align-items: flex-end; gap: 2px; min-height: 54px; padding: 6px 7px 6px 6px;
+  display: flex; flex-direction: column; min-height: 54px; padding: 6px 7px 6px 6px;
   background: var(--surface); border: 1px solid #E6E8EC; border-radius: 28px;
   box-shadow: 0 6px 28px rgba(15,23,42,0.07);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s, border-radius 0.15s;
 }
+.sms-chat-row { display: flex; align-items: flex-end; gap: 2px; }
+/* Replying: the bar grows a little to hold the message being answered. */
+.sms-chat-box.replying { border-radius: 24px; padding-top: 8px; }
+.sms-chat-quote {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0 2px 4px 8px; padding: 10px 6px 10px 14px;
+  border-radius: 16px; background: var(--surface-2);
+}
+.sms-chat-quote-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; line-height: 1.45; }
+.sms-chat-quote-text b { font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.sms-chat-quote-text span {
+  color: var(--text-2); overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.sms-chat-quote-x {
+  flex-shrink: 0; width: 30px; height: 30px; border: none; border-radius: 50%; background: none;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-2);
+}
+.sms-chat-quote-x:hover { background: var(--border); color: var(--text); }
 .sms-chat-box:focus-within { border-color: #D3D8E0; box-shadow: 0 8px 32px rgba(15,23,42,0.09); }
 .sms-chat-field { position: relative; flex: 1; min-width: 0; }
 /* Both layers of the marked-up box take this class, so they lay out alike. */
@@ -287,12 +305,43 @@
 .sms-in-ava.person { background: var(--surface-2); color: var(--text-2); font-size: 11.5px; font-weight: 700; }
 .sms-reply-who { padding: 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text); }
 .sms-reply-who span { font-weight: 400; color: var(--text-2); }
-.sms-past-open {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-left: 42px;
-  padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
-  font-size: 13px; font-weight: 600; color: var(--text);
+/* Under the last reply, lined up with the reply bubbles. */
+.sms-past-tally { margin-left: 42px; }
+
+/* A reply and our answers to it. */
+.sms-reply-group { display: flex; flex-direction: column; gap: 10px; }
+.sms-in.reply .sms-in-bubble { cursor: context-menu; }
+.sms-in.reply .sms-in-bubble:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sms-in-bubble.answering { box-shadow: 0 0 0 2px var(--accent); }
+/*
+ * An answer, drawn the way a phone draws a threaded reply: the message it
+ * answers in an outlined blue bubble, unfilled, and the answer filled beneath.
+ */
+.sms-out.answer { gap: 4px; }
+.sms-quote {
+  max-width: 100%; padding: 7px 14px; border: 1.5px solid var(--accent); border-radius: 18px;
+  background: transparent; color: var(--text-2); font-size: 13.5px; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
 }
-.sms-past-open:hover { border-color: var(--text-3); }
+.sms-out.answer.failed .sms-out-bubble { background: var(--surface-2); color: var(--text); }
+.sms-out.answer.failed .sms-turn-meta { color: var(--red); }
+
+/* The right-click menu on a reply. */
+.sms-ctx {
+  position: fixed; z-index: 950; min-width: 196px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(11,53,88,0.18);
+  display: flex; flex-direction: column;
+}
+.sms-ctx button {
+  display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px;
+  border: none; border-radius: 9px; background: none; text-align: left;
+  font-size: 14px; font-weight: 500; color: var(--text);
+}
+.sms-ctx button svg { color: var(--text-2); }
+.sms-ctx button:hover:not(:disabled), .sms-ctx button:focus-visible { background: var(--surface-2); outline: none; }
+.sms-ctx button:disabled { opacity: 0.45; }
 
 
 
