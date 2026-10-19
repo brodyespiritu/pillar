@@ -2,7 +2,7 @@
    care list's (.mc in CaresPage.css): radius-lg, generous padding, one soft
    border; colour lives in the small status chips, not in rules or stripes. */
 
-.ct-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
+.ct-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--surface); }
 .ct-scroll { flex: 1; overflow-y: auto; }
 .ct-container { max-width: 1120px; margin: 0 auto; padding: 32px 32px 72px; display: flex; flex-direction: column; gap: 22px; }
 

@@ -1,5 +1,5 @@
 /* ═══ Service Planner — full-screen workspace ═══ */
-.sp-wrap { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 40; }
+.sp-wrap { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--surface); z-index: 40; }
 
 /* Toolbar */
 .sp-topbar {

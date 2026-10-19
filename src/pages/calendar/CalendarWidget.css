@@ -1,6 +1,6 @@
 /* Compact calendar for the desktop widget window (~380x560). */
 
-.cw { display: flex; flex-direction: column; height: 100vh; background: var(--bg); overflow: hidden; }
+.cw { display: flex; flex-direction: column; height: 100vh; background: var(--surface); overflow: hidden; }
 
 .cw-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;

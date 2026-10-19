@@ -2,7 +2,7 @@
 .ee-overlay {
   position: fixed; inset: 0; z-index: 600;
   display: flex; flex-direction: column;
-  background: var(--bg);
+  background: var(--surface);
 }
 
 /* Top bar */

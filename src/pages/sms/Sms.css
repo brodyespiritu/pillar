@@ -4,7 +4,7 @@
  * page itself is light (.sms-light, below).
  */
 .sms-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #2C3A4B; }
-.sms-scroll { flex: 1; overflow-y: auto; background: var(--bg); }
+.sms-scroll { flex: 1; overflow-y: auto; background: var(--surface); }
 /*
  * The page fills the window, the way the guests conversations screen does.
  * Blocks that are read — the composer, the lists — still cap themselves, so a
