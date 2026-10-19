@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { initials as initialsOf } from '../../lib/members';
 import { tapSelect, tapSaved, tapFailed } from '../../lib/haptics';
@@ -16,7 +16,8 @@ import './PINPage.css';
  *
  * On a computer, a page of its own in two halves: on the left a sign-in column
  * — the lock, "Welcome back", the dots and the keypad, down its centre — and
- * on the right a photograph of someone at a laptop with Pillar open. The
+ * on the right a photograph of someone at a laptop with Pillar open, with
+ * the name and a line about what it is for set over it. The
  * phone-only and computer-only parts are both in the markup; PINPage.css shows
  * the ones that belong.
  *
@@ -59,6 +60,11 @@ export default function PINPage({ overlay = false }) {
   const [shake, setShake] = useState(false);
   const [phase, setPhase] = useState('locked');   // locked | pressing | open
 
+  /* The key last typed on a keyboard, lit on the keypad for a moment so the
+     press shows where a tap would have. */
+  const [lit, setLit] = useState('');
+  const litTimer = useRef(null);
+
   const initials = initialsOf(profile?.name || '');
   const first = String(profile?.name || '').trim().split(/\s+/)[0] || 'there';
   const busy = phase !== 'locked';
@@ -72,6 +78,34 @@ export default function PINPage({ overlay = false }) {
     setPin(next);
     if (next.length === 4) checkPin(next);
   }
+
+  /*
+   * The keyboard works the keypad: the number keys (and the number pad) type a
+   * digit, Backspace or Delete takes one off. Listened for before anything
+   * else on the page, and kept from it — when Pillar locks while someone is
+   * mid-sentence in a box, the PIN must not land in that box underneath.
+   * Shortcuts with Cmd, Ctrl or Alt are left alone.
+   */
+  const pressRef = useRef(pressKey);
+  pressRef.current = pressKey;
+  useEffect(() => {
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+    const onKey = e => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = /^[0-9]$/.test(e.key) ? e.key
+        : (e.key === 'Backspace' || e.key === 'Delete') ? '⌫' : null;
+      if (!k) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat && k !== '⌫') return;
+      pressRef.current(k);
+      setLit(k);
+      clearTimeout(litTimer.current);
+      litTimer.current = setTimeout(() => setLit(''), 140);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); clearTimeout(litTimer.current); };
+  }, []);
 
   async function checkPin(entered) {
     /* Hold the screen open long enough for the lock to finish. */
@@ -116,7 +150,7 @@ export default function PINPage({ overlay = false }) {
           <p className="pin-name">{profile?.name ?? 'Staff'}</p>
           {/* Computer only: the column's heading and the line under it. */}
           <h1 className="pin-hello">Welcome back, {first}</h1>
-          <p className="pin-lead">Enter your PIN to unlock Pillar.</p>
+          <p className="pin-lead">Type or tap your PIN to unlock Pillar.</p>
 
           <div className={`pin-dots ${shake ? 'shake' : ''}`}>
             {[0, 1, 2, 3].map(i => (
@@ -132,7 +166,7 @@ export default function PINPage({ overlay = false }) {
                 {row.map((k, i) => (
                   <button
                     key={i}
-                    className={`pin-key ${!k ? 'invisible' : ''} ${k === '⌫' ? 'back' : ''}`}
+                    className={`pin-key ${!k ? 'invisible' : ''} ${k === '⌫' ? 'back' : ''} ${k && lit === k ? 'lit' : ''}`}
                     onClick={() => pressKey(k)}
                     disabled={!k || busy}
                   >
@@ -154,6 +188,20 @@ export default function PINPage({ overlay = false }) {
       {/* Computer only: the right half. */}
       <aside className="pin-art" aria-hidden="true">
         <img src={laptopPhoto} alt="" />
+        <span className="pin-art-brand">
+          <svg viewBox="0 0 62 48" width="36" height="28">
+            <rect x="8"  y="5" width="15" height="38" rx="7.5" transform="rotate(18 15.5 24)" fill="currentColor" />
+            <rect x="29" y="5" width="15" height="38" rx="7.5" transform="rotate(18 36.5 24)" fill="currentColor" />
+          </svg>
+          pillar
+        </span>
+        <span className="pin-art-copy">
+          <span className="pin-art-big">Care for <em>every</em> member.<br />Welcome <em>every</em> guest.</span>
+          <span className="pin-art-chips">
+            <span className="pin-art-chip">Care, guests and texting in one place</span>
+            <span className="pin-art-chip">Bethesda Baptist Church</span>
+          </span>
+        </span>
       </aside>
     </div>
   );
