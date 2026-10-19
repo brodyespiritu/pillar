@@ -7,7 +7,7 @@ import {
   fetchContacts, addContact, addContacts, updateContact, deleteContact,
   fetchGroups, addGroup, deleteGroup,
   fetchMemberships, setContactGroups, importFromPillar,
-  sendBroadcast, smsSegments, fetchLandlines, fetchDeaconDirectory, planRecipients, leftOutText,
+  sendBroadcast, smsSegments, fetchLandlines, fetchDeaconDirectory, planRecipients,
   targetSpec, reachedPhones, sendSummary, isDeaconsGroup, fetchPollAnswers,
   fetchLibrary, deleteLibraryItem, recordSend, saveToLibrary, createRsvpLink, fetchRsvpInfo,
   silentRecipients, REMINDER_TEXT, REMIND_STATUS,
@@ -242,7 +242,7 @@ export default function SmsPage() {
               <Broadcast key={draft.n} owner={user?.id} initialBody={draft.body}
                          contacts={contacts.rows} groups={groups.rows} members={members}
                          landlines={landlines} deacons={deacons} reload={load}
-                         history={history} view={view} setView={setView}
+                         threads={threads.rows} history={history} view={view} setView={setView}
                          thread={chat} setThread={setChat} onOpen={setTab} />
             ) : (
               <div className={`sms-section ${pane ? 'pane' : ''}`}>
@@ -287,7 +287,7 @@ const whenLabel = d => d.toLocaleString('en-US',
 const TYPING_MS = 1400;
 
 function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
-  history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
+  threads = [], history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
   /* view: 'new' is this session's conversation; anything else is the key of a
      past send picked from the history in the sidebar. */
   const [target, setTarget] = useState('all');   // 'all' | groupId
@@ -313,6 +313,9 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
      reply mode; the answers on their way out, shown in place until the
      reload brings them back from the log; and the right-click menu on a reply. */
   const [replyTo, setReplyTo] = useState(null);
+  /* Reminding who has not answered the latest dinner: the box holds the
+     reminder, ready to edit, and keeps whatever draft was there to put back. */
+  const [remindPlan, setRemindPlan] = useState(null);   // { who, held, covered, prompt, title, draft }
   const [pending, setPending] = useState([]);
   const [ctx, setCtx] = useState(null);         // the right-click menu: { x, y, reply }
   const ctxRef = useRef(null);
@@ -341,19 +344,36 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
    * the New group), no landlines, one text per phone, and for the Deacons group
    * only numbers belonging to a deacon in the member directory.
    */
-  const { list: recipients, left } = useMemo(
+  const { list: recipients } = useMemo(
     () => planRecipients({ target, contacts, groups, members, landlines, deacons }),
     [target, contacts, groups, members, landlines, deacons],
   );
-  const leftOut = leftOutText(left);
+
+  /*
+   * Reminding who has not answered the latest dinner invitation — offered
+   * under the type when the type is Dinner. The same review sheet the
+   * Responses tab used: the list and the wording first, family members who
+   * already answered left out, texting hours kept, a confirmation before
+   * anything goes.
+   */
+  const reminder = useDinnerReminder({ threads, paused, reload });
+  const lastDinner = useMemo(
+    () => history.filter(h => h.type === 'Dinner' && h.sentAt)
+      .sort((a, b) => b.sentAt.localeCompare(a.sentAt))[0] || null,
+    [history],
+  );
+  const waiting = useMemo(
+    () => (lastDinner ? silentRecipients(lastDinner.body, threads).length : 0),
+    [lastDinner, threads],
+  );
 
   const targetLabel = target === 'all'
     ? 'All congregation'
     : (groups.find(g => g.id === target)?.name || 'Group');
 
   /* The price as it is typed: segments, people, and where the next one starts. */
-  /* A reply goes to one person, so it is priced for one. */
-  const people = replyTo ? 1 : recipients.length;
+  /* A reply goes to one person, a reminder to those who have not answered. */
+  const people = replyTo ? 1 : remindPlan ? remindPlan.who.length : recipients.length;
   const meter = useMemo(() => meterText(body, people), [body, people]);
   const price = meter.segments && people ? money(meter.cost) : '';
 
@@ -368,8 +388,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
 
   const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
 
-  /* Leaving a past send leaves its reply behind, and closes any menu. */
-  useEffect(() => { setReplyTo(null); setCtx(null); }, [view]);
+  /* Leaving a past send leaves its reply behind, and closes any menu; opening
+     one ends a reminder in progress and puts the draft back. */
+  useEffect(() => {
+    setReplyTo(null); setCtx(null);
+    if (view !== 'new') endRemind();
+  }, [view]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /*
    * Opening a past send reads its replies, so they are marked read — the job
@@ -420,6 +444,64 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
       webOnly: normPhone(number).startsWith('0'),
     });
     requestAnimationFrame(() => field.current?.querySelector('textarea')?.focus());
+  }
+
+  /*
+   * Remind who has not answered the latest dinner, from the box: it takes the
+   * reminder wording, ready to edit, and the line under it says who will get
+   * it and who is left out. The same people the Responses tab would have
+   * chosen — family already answered, texting hours, STOP — and the same
+   * confirmation every send has.
+   */
+  async function startRemind() {
+    if (!lastDinner || reminder.checking || paused) return;
+    const plan = await reminder.prepare({ key: lastDinner.key, label: lastDinner.label, prompt: lastDinner.body });
+    setReplyTo(null);
+    setView('new');
+    setRemindPlan({ ...plan, draft: body });
+    setBody(REMINDER_TEXT);
+    requestAnimationFrame(() => field.current?.querySelector('textarea')?.focus());
+  }
+  function endRemind() {
+    if (!remindPlan) return;
+    setBody(remindPlan.draft || '');
+    setRemindPlan(null);
+  }
+
+  async function sendRemind() {
+    const plan = remindPlan;
+    const text = body.trim();
+    if (!plan || !text || paused || sending || !plan.who.length) return;
+    const n = plan.who.length;
+    if (!(await confirmDialog({ message: `Send this reminder to ${peopleWord(n)}?` }))) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setView('new');
+    setThread(t => [...t, {
+      id, body: text, people: n, cost: price, status: 'sending',
+      meta: `Reminder to ${peopleWord(n)} who haven’t answered${price ? ` · ${price}` : ''}`,
+    }]);
+    setBody(plan.draft || '');
+    setRemindPlan(null);
+    setSending(true);
+    let out;
+    try {
+      [out] = await Promise.all([reminder.deliver(plan, text), wait(TYPING_MS)]);
+    } catch (e) {
+      out = { res: { sent: 0, failed: [{ error: e?.message || 'The texting service did not answer.' }] }, ok: [], held: [] };
+    }
+    setSending(false);
+    const r = sendSummary(out.res);
+    if (r.sent) {
+      patch(id, { status: r.notSent ? 'partial' : 'sent', sent: r.sent, notSent: r.notSent, skipped: r.skipped, reason: r.reason });
+      reload?.();
+    } else {
+      patch(id, {
+        status: 'failed',
+        reason: !out.ok?.length && out.held?.length
+          ? `It is outside ${WINDOW_LABEL} where they live, so nobody could be texted.`
+          : r.reason,
+      });
+    }
   }
 
   async function sendReply() {
@@ -533,11 +615,13 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   const started = thread.length > 0;
   const canSend = replyTo
     ? !sending && !paused && !!body.trim() && !replyTo.webOnly
-    : !sending && !paused && !!body.trim() && recipients.length > 0;
-  const sendTo = replyTo ? replyTo.who : peopleWord(recipients.length);
+    : remindPlan
+      ? !sending && !paused && !!body.trim() && remindPlan.who.length > 0
+      : !sending && !paused && !!body.trim() && recipients.length > 0;
+  const sendTo = replyTo ? replyTo.who : peopleWord(people);
 
   const composer = (
-    <div className={`sms-chat-box ${paused ? 'paused' : ''} ${replyTo ? 'replying' : ''}`}>
+    <div className={`sms-chat-box ${paused ? 'paused' : ''} ${replyTo || remindPlan ? 'replying' : ''}`}>
       {/* Replying: the message being answered, above what is typed. */}
       {replyTo && (
         <div className="sms-chat-quote">
@@ -550,8 +634,23 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           </button>
         </div>
       )}
+      {/* Reminding: which message, above the reminder's wording. */}
+      {remindPlan && (
+        <div className="sms-chat-quote">
+          <span className="sms-chat-quote-text">
+            <b>Reminding who hasn’t answered</b>
+            <span>{remindPlan.title}</span>
+          </span>
+          <button type="button" className="sms-chat-quote-x" onClick={endRemind} aria-label="Cancel the reminder">
+            <Icon d={P.close} size={16} />
+          </button>
+        </div>
+      )}
       <div className="sms-chat-row"
-        onKeyDown={e => { if (e.key === 'Escape' && replyTo) { e.preventDefault(); setReplyTo(null); } }}>
+        onKeyDown={e => {
+          if (e.key !== 'Escape') return;
+          if (replyTo) { e.preventDefault(); setReplyTo(null); } else if (remindPlan) { e.preventDefault(); endRemind(); }
+        }}>
       <button type="button" className="sms-chat-icon" onClick={() => onOpen?.('library')}
         disabled={!!paused} aria-label="Use a saved message" title="Use a saved message">
         <Icon d={P.plus} size={22} />
@@ -560,7 +659,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         <SmsMeterBox meter={meter} className="sms-chat-input" rows={1} value={body}
           onChange={setBody}
           disabled={!!paused}
-          placeholder={paused ? '' : replyTo ? `Reply to ${replyTo.who}` : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
+          placeholder={paused ? '' : replyTo ? `Reply to ${replyTo.who}` : remindPlan ? 'The reminder' : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
           ariaLabel="Message" />
         {paused && <p className="sms-chat-paused" role="status">{maintenanceLabel(paused)}</p>}
       </div>
@@ -570,7 +669,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           {price}
         </span>
       )}
-      <button type="button" className="sms-chat-send" onClick={replyTo ? sendReply : send} disabled={!canSend}
+      <button type="button" className="sms-chat-send" onClick={replyTo ? sendReply : remindPlan ? sendRemind : send} disabled={!canSend}
         aria-label={`Send to ${sendTo}`}
         title={replyTo?.webOnly ? 'This reply came from the website form; there is no number to text.' : `Send to ${sendTo}`}>
         <Icon d={P.arrowUpward} size={20} />
@@ -612,6 +711,18 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         onChange={setMsgType}
         options={MESSAGE_TYPES.map(mt => ({ key: mt.key, label: mt.label }))}
       />
+      {msgType === 'Dinner' && lastDinner && (
+        <button type="button" className="pill sms-opt"
+          onClick={startRemind}
+          disabled={!!paused || !reminder.canRemind || reminder.checking}
+          title={paused ? maintenanceLabel(paused)
+            : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}`
+            : `Text everyone who hasn't answered "${lastDinner.label}"`}>
+          <Icon d={P.announce} size={18} />
+          {reminder.checking ? 'Checking…' : 'Remind who hasn’t answered'}
+          <em>{waiting === 1 ? '1 person' : `${waiting} people`}</em>
+        </button>
+      )}
       <button type="button" className="pill sms-opt" onClick={() => setScheduling(true)}
         disabled={sending || !body.trim() || !recipients.length}
         title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
@@ -646,7 +757,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           <p className="sms-type-hint">
             {link
               ? 'The website is updated. Same link every week — it always shows the current dinner.'
-              : 'Replies are counted into a headcount on the Responses tab.'}
+              : 'Replies are counted into a headcount, shown with the text in Recents.'}
           </p>
         </div>
       )}
@@ -678,7 +789,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         </div>
         <div className="sms-chat-dock">
           <div className="sms-chat-col">
-            {replyTo ? <SmsCostLine meter={meter} people={1} warningsOnly /> : extras}
+            {replyTo || remindPlan ? <SmsCostLine meter={meter} people={people} warningsOnly /> : extras}
             {composer}
             {replyTo ? (
               <p className="sms-chat-note">
@@ -686,10 +797,18 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
                   ? 'This reply came from the website form, so there is no number to text.'
                   : `Only ${replyTo.who} gets this, as an ordinary text.`}
               </p>
-            ) : (<>
-              {options}
-              {leftOut && <p className="sms-chat-note">Left out: {leftOut}.</p>}
-            </>)}
+            ) : remindPlan ? (
+              <p className="sms-chat-note">
+                {remindPlan.who.length === 0
+                  ? (remindPlan.held.length
+                    ? `It is outside ${WINDOW_LABEL} where all ${remindPlan.held.length} of them live, so nobody can be texted right now.`
+                    : 'Everyone who got it has already answered.')
+                  : `${peopleWord(remindPlan.who.length)} will get this.`}
+                {remindPlan.covered > 0 && ` ${remindPlan.covered} already covered by someone in their family.`}
+                {remindPlan.who.length > 0 && remindPlan.held.length > 0 && ` ${remindPlan.held.length} outside ${WINDOW_LABEL} where they live.`}
+                {' '}Anyone who replied, including a no, or texted STOP is left out.
+              </p>
+            ) : options}
           </div>
         </div>
 
@@ -826,7 +945,7 @@ function Turn({ turn: t }) {
     <div className="sms-turn">
       <div className="sms-out">
         <div className="sms-out-bubble">{t.body}</div>
-        <p className="sms-turn-meta">To {t.label} · {peopleWord(t.people)}{t.cost ? ` · ${t.cost}` : ''}</p>
+        <p className="sms-turn-meta">{t.meta || `To ${t.label} · ${peopleWord(t.people)}${t.cost ? ` · ${t.cost}` : ''}`}</p>
       </div>
       <div className="sms-in">
         <span className="sms-in-ava" aria-hidden="true"><Icon d={P.sms} size={16} /></span>
@@ -1328,6 +1447,220 @@ function ContactModal({ owner, contact, groups, members, onClose, onSaved }) {
   );
 }
 
+/* ═══════════ Reminding who hasn't answered a dinner ═══════════ */
+/*
+ * Chasing the people who never answered. Nothing is sent by the control that
+ * starts it — that opens the list and the wording first, and only the Send in
+ * the sheet actually texts anybody. One hook and one sheet, used by the
+ * composer's Remind row and the Responses tab alike, so the two can never
+ * disagree about who gets a reminder: the same family check, the same texting
+ * hours, the same confirmation.
+ */
+function useDinnerReminder({ threads = [], paused, reload }) {
+  const [remind, setRemind] = useState(null);
+  const [reminding, setReminding] = useState(false);
+  const [checking, setChecking] = useState(false);   // reading the directory before the sheet opens
+
+  /*
+   * Whether it is a decent hour to text anyone. Re-read every minute so the
+   * button closes itself at five rather than staying live on a page that has
+   * been open all afternoon.
+   */
+  const [canRemind, setCanRemind] = useState(() => windowOpen());
+  useEffect(() => {
+    const t = setInterval(() => setCanRemind(windowOpen()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  /*
+   * The member directory, read once and only when somebody actually reminds —
+   * it is over a thousand rows and nothing else here needs it.
+   */
+  const familyRef = useRef(null);
+  async function familyMap() {
+    if (familyRef.current) return familyRef.current;
+    const { rows } = await fetchChurchMembers();
+    const map = new Map();
+    for (const r of rows || []) {
+      const phone = normPhone(r.phone);
+      const fam = r.family_id || r.family_name;
+      if (phone && fam) map.set(phone, String(fam));
+    }
+    familyRef.current = map;
+    return map;
+  }
+
+  /* Who a reminder about this message would reach right now. */
+  async function prepare(c) {
+    setChecking(true);
+    /*
+     * A directory that will not load means no family filtering — never a button
+     * stuck on "Checking…" and a reminder nobody can send. A failed read throws
+     * and a dead connection simply never answers, so both are handled: the read
+     * is raced against a deadline.
+     */
+    let fam = null;
+    try {
+      fam = await Promise.race([
+        familyMap(),
+        new Promise(res => setTimeout(() => res(null), 6000)),
+      ]);
+    } catch (e) { console.error('member directory unavailable:', e); }
+
+    const everyone = silentRecipients(c.prompt, threads);
+    const silent = fam ? silentRecipients(c.prompt, threads, fam) : everyone;
+    const { ok, held } = splitByHours(silent);
+    setChecking(false);
+    return { title: c.label, prompt: c.prompt, who: ok, held, covered: everyone.length - silent.length };
+  }
+
+  async function openRemind(c) {
+    if (checking) return;
+    const plan = await prepare(c);
+    setRemind({ ...plan, text: REMINDER_TEXT, sent: null, error: '' });
+  }
+
+  /*
+   * Send a reminder to the people a plan found. Hours are re-checked at the
+   * moment of sending, not just when the plan was made — it only takes leaving
+   * this on screen over the evening line to turn a legal send into an illegal
+   * one. Filed as a reminder of the original message, so a late headcount
+   * still counts toward that dinner.
+   */
+  async function deliver(plan, text) {
+    const { ok, held } = splitByHours(plan.who);
+    if (!ok.length) return { res: { sent: 0, failed: [] }, ok, held };
+    const res = await sendBroadcast(ok, text, REMIND_STATUS, plan.prompt);
+    return { res, ok, held };
+  }
+
+  async function sendReminder() {
+    const text = String(remind?.text ?? '').trim();
+    if (paused || reminding || !remind?.who?.length || !text) return;
+
+    const { ok, held } = splitByHours(remind.who);
+    if (!ok.length) {
+      setRemind(r => ({ ...r, who: [], held: [...r.held, ...held] }));
+      return;
+    }
+
+    if (!(await confirmDialog({
+      title: `Text ${ok.length} ${ok.length === 1 ? 'person' : 'people'}?`,
+      message: `"${text}"`,
+      confirmLabel: `Send to ${ok.length}`,
+    }))) return;
+
+    setReminding(true);
+    const { res } = await deliver(remind, text);
+    setReminding(false);
+    const sum = sendSummary(res);
+    setRemind(r => ({ ...r, sent: sum.sent, notSent: sum.notSent + sum.skipped, error: sum.reason }));
+    reload?.();
+  }
+
+  return { remind, setRemind, reminding, checking, canRemind, openRemind, sendReminder, prepare, deliver };
+}
+
+function RemindSheet({ reminder, paused }) {
+  const { remind, setRemind, reminding, sendReminder } = reminder;
+  if (!remind) return null;
+  return (
+    <div className="modal-overlay" onClick={() => setRemind(null)}>
+      {/*
+        * A review screen, read top to bottom: how many, what they will get,
+        * who is being left out, then the action. The message is shown as a
+        * message; the exclusions are a list, not three coloured notices of
+        * the same weight.
+        */}
+      <div className="modal sheet rsp-remind" onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>Remind who hasn&rsquo;t answered</h2>
+          <button className="modal-x" onClick={() => setRemind(null)}><Icon d={P.close} size={20} /></button>
+        </div>
+
+        {remind.sent !== null ? (
+          <div className="modal-body">
+            {/* The tick only for a send that reached someone. It used to show
+                for "0 reminders sent" as well, which read as success. */}
+            <div className="rsp-remind-done">
+              <span className={`rsp-remind-tick ${remind.sent ? '' : 'none'}`}>
+                <Icon d={remind.sent ? P.check : P.shield} size={26} />
+              </span>
+              <p className="rsp-remind-num">{remind.sent}</p>
+              <p className="rsp-remind-cap">
+                {!remind.sent ? 'Nothing was sent' : remind.sent === 1 ? 'reminder sent' : 'reminders sent'}
+                {remind.sent > 0 && remind.notSent > 0 && ` · ${remind.notSent} not sent`}
+              </p>
+              {remind.error && <p className="rsp-remind-err">{remind.error}</p>}
+            </div>
+          </div>
+        ) : remind.who.length === 0 ? (
+          <div className="modal-body">
+            <p className="rsp-remind-none">
+              {remind.held.length
+                ? `It is outside ${WINDOW_LABEL} where all ${remind.held.length} of them live, so nobody can be texted right now.`
+                : 'Everyone who got this has already answered.'}
+            </p>
+          </div>
+        ) : (<>
+          <div className="modal-body">
+            <p className="rsp-remind-num">{remind.who.length}</p>
+            <p className="rsp-remind-cap">
+              {remind.who.length === 1 ? 'person will be texted' : 'people will be texted'}
+            </p>
+
+            {/* The bubble is the field — tap it and type, no edit mode. */}
+            <textarea
+              className="rsp-remind-msg"
+              value={remind.text}
+              onChange={e => setRemind(r => ({ ...r, text: e.target.value }))}
+              ref={el => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; } }}
+              aria-label="Reminder message"
+            />
+            <div className="rsp-remind-msg-meta">
+              {remind.text.trim() !== REMINDER_TEXT && (
+                <button type="button" className="rsp-remind-reset"
+                  onClick={() => setRemind(r => ({ ...r, text: REMINDER_TEXT }))}>
+                  Reset
+                </button>
+              )}
+              <span className={smsSegments(remind.text).segments > 1 ? 'warn' : ''}>
+                {smsSegments(remind.text).len} characters ·{' '}
+                {smsSegments(remind.text).segments} segment{smsSegments(remind.text).segments === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {(remind.covered > 0 || remind.held.length > 0) && (
+              <ul className="rsp-remind-skip">
+                {remind.covered > 0 && (
+                  <li><b>{remind.covered}</b> already covered by someone in their family</li>
+                )}
+                {remind.held.length > 0 && (
+                  <li><b>{remind.held.length}</b> outside {WINDOW_LABEL} where they live</li>
+                )}
+              </ul>
+            )}
+
+            <p className="rsp-remind-note">
+              Anyone who replied &mdash; including a no &mdash; and anyone who has texted STOP
+              is never included.
+            </p>
+          </div>
+
+          <div className="rsp-remind-foot">
+            {paused && <p className="maintenance-note" role="status">{maintenanceLabel(paused)}</p>}
+            <button className="rsp-act" onClick={() => setRemind(null)}>Cancel</button>
+            <button className="btn-primary" onClick={sendReminder}
+              disabled={!!paused || reminding || !remind.text.trim()}>
+              {reminding ? 'Sending…' : `Send to ${remind.who.length}`}
+            </button>
+          </div>
+        </>)}
+      </div>
+    </div>
+  );
+}
+
 /* ═══════════ Responses ═══════════ */
 /*
  * Replies grouped by the message they answer, not by phone number. A number
@@ -1383,99 +1716,10 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
   const [linkMenu, setLinkMenu] = useState(['']);
   const [saving2, setSaving2] = useState(false);
 
-  /*
-   * Chasing the people who never answered. Nothing is sent from the button on
-   * the card — it opens the list and the wording first, and only the Send in
-   * that dialog actually texts anybody.
-   */
-  const [remind, setRemind] = useState(null);
-  const [reminding, setReminding] = useState(false);
-
-  /*
-   * Whether it is a decent hour to text anyone. Re-read every minute so the
-   * button closes itself at five rather than staying live on a page that has
-   * been open all afternoon.
-   */
-  const [canRemind, setCanRemind] = useState(() => windowOpen());
-  useEffect(() => {
-    const t = setInterval(() => setCanRemind(windowOpen()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-
-  /*
-   * The member directory, read once and only when somebody actually reminds —
-   * it is over a thousand rows and nothing else on this tab needs it.
-   */
-  const familyRef = useRef(null);
-  async function familyMap() {
-    if (familyRef.current) return familyRef.current;
-    const { rows } = await fetchChurchMembers();
-    const map = new Map();
-    for (const r of rows || []) {
-      const phone = normPhone(r.phone);
-      const fam = r.family_id || r.family_name;
-      if (phone && fam) map.set(phone, String(fam));
-    }
-    familyRef.current = map;
-    return map;
-  }
-
-  async function openRemind(c) {
-    if (linking) return;
-    setLinking(c.key);
-    /*
-     * A directory that will not load means no family filtering — never a button
-     * stuck on "Checking…" and a reminder nobody can send. A failed read throws
-     * and a dead connection simply never answers, so both are handled: the read
-     * is raced against a deadline.
-     */
-    let fam = null;
-    try {
-      fam = await Promise.race([
-        familyMap(),
-        new Promise(res => setTimeout(() => res(null), 6000)),
-      ]);
-    } catch (e) { console.error('member directory unavailable:', e); }
-
-    const everyone = silentRecipients(c.prompt, threads.rows);
-    const silent = fam ? silentRecipients(c.prompt, threads.rows, fam) : everyone;
-    const { ok, held } = splitByHours(silent);
-    setLinking(null);
-    setRemind({
-      title: c.label, prompt: c.prompt, who: ok, held,
-      covered: everyone.length - silent.length,
-      text: REMINDER_TEXT, sent: null, error: '',
-    });
-  }
-
-  async function sendReminder() {
-    const text = String(remind?.text ?? '').trim();
-    if (paused || reminding || !remind?.who?.length || !text) return;
-
-    /*
-     * Re-checked at the moment of sending, not just when the dialog opened —
-     * it only takes leaving this on screen over five o'clock to turn a legal
-     * send into an illegal one.
-     */
-    const { ok, held } = splitByHours(remind.who);
-    if (!ok.length) {
-      setRemind(r => ({ ...r, who: [], held: [...r.held, ...held] }));
-      return;
-    }
-
-    if (!(await confirmDialog({
-      title: `Text ${ok.length} ${ok.length === 1 ? 'person' : 'people'}?`,
-      message: `"${text}"`,
-      confirmLabel: `Send to ${ok.length}`,
-    }))) return;
-
-    setReminding(true);
-    const res = await sendBroadcast(ok, text, REMIND_STATUS, remind.prompt);
-    setReminding(false);
-    const sum = sendSummary(res);
-    setRemind(r => ({ ...r, sent: sum.sent, notSent: sum.notSent + sum.skipped, error: sum.reason }));
-    reload();
-  }
+  /* Chasing the people who never answered — shared with the composer's
+     Remind row, so the two can never disagree about who gets a reminder. */
+  const reminder = useDinnerReminder({ threads: threads.rows, paused, reload });
+  const { checking, canRemind, openRemind } = reminder;
 
   /*
    * The link carries the menu, so the menu is asked for first — the same
@@ -1985,11 +2229,11 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
                     {linking ? 'Opening…' : picked.showTally ? 'Reservation link' : 'Count as dinner'}
                   </button>
                   <button className="rsp-act" onClick={() => openRemind(picked)}
-                    disabled={!!paused || !canRemind || !!linking || !picked.prompt}
+                    disabled={!!paused || !canRemind || !!linking || checking || !picked.prompt}
                     title={paused ? maintenanceLabel(paused)
                          : !picked.prompt ? 'There is no original message to chase'
                          : canRemind ? '' : `Texts can only go out between ${WINDOW_LABEL}`}>
-                    {linking ? 'Checking…' : 'Remind'}
+                    {checking ? 'Checking…' : 'Remind'}
                   </button>
                 </div>
               </div>
@@ -2065,101 +2309,7 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
         </div>
       )}
 
-      {remind && (
-        <div className="modal-overlay" onClick={() => setRemind(null)}>
-          {/*
-            * A review screen, read top to bottom: how many, what they will get,
-            * who is being left out, then the action. The message is shown as a
-            * message; the exclusions are a list, not three coloured notices of
-            * the same weight.
-            */}
-          <div className="modal sheet rsp-remind" onClick={e => e.stopPropagation()}>
-            <div className="modal-head">
-              <h2>Remind who hasn&rsquo;t answered</h2>
-              <button className="modal-x" onClick={() => setRemind(null)}><Icon d={P.close} size={20} /></button>
-            </div>
-
-            {remind.sent !== null ? (
-              <div className="modal-body">
-                {/* The tick only for a send that reached someone. It used to show
-                    for "0 reminders sent" as well, which read as success. */}
-                <div className="rsp-remind-done">
-                  <span className={`rsp-remind-tick ${remind.sent ? '' : 'none'}`}>
-                    <Icon d={remind.sent ? P.check : P.shield} size={26} />
-                  </span>
-                  <p className="rsp-remind-num">{remind.sent}</p>
-                  <p className="rsp-remind-cap">
-                    {!remind.sent ? 'Nothing was sent' : remind.sent === 1 ? 'reminder sent' : 'reminders sent'}
-                    {remind.sent > 0 && remind.notSent > 0 && ` · ${remind.notSent} not sent`}
-                  </p>
-                  {remind.error && <p className="rsp-remind-err">{remind.error}</p>}
-                </div>
-              </div>
-            ) : remind.who.length === 0 ? (
-              <div className="modal-body">
-                <p className="rsp-remind-none">
-                  {remind.held.length
-                    ? `It is outside ${WINDOW_LABEL} where all ${remind.held.length} of them live, so nobody can be texted right now.`
-                    : 'Everyone who got this has already answered.'}
-                </p>
-              </div>
-            ) : (<>
-              <div className="modal-body">
-                <p className="rsp-remind-num">{remind.who.length}</p>
-                <p className="rsp-remind-cap">
-                  {remind.who.length === 1 ? 'person will be texted' : 'people will be texted'}
-                </p>
-
-                {/* The bubble is the field — tap it and type, no edit mode. */}
-                <textarea
-                  className="rsp-remind-msg"
-                  value={remind.text}
-                  onChange={e => setRemind(r => ({ ...r, text: e.target.value }))}
-                  ref={el => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; } }}
-                  aria-label="Reminder message"
-                />
-                <div className="rsp-remind-msg-meta">
-                  {remind.text.trim() !== REMINDER_TEXT && (
-                    <button type="button" className="rsp-remind-reset"
-                      onClick={() => setRemind(r => ({ ...r, text: REMINDER_TEXT }))}>
-                      Reset
-                    </button>
-                  )}
-                  <span className={smsSegments(remind.text).segments > 1 ? 'warn' : ''}>
-                    {smsSegments(remind.text).len} characters ·{' '}
-                    {smsSegments(remind.text).segments} segment{smsSegments(remind.text).segments === 1 ? '' : 's'}
-                  </span>
-                </div>
-
-                {(remind.covered > 0 || remind.held.length > 0) && (
-                  <ul className="rsp-remind-skip">
-                    {remind.covered > 0 && (
-                      <li><b>{remind.covered}</b> already covered by someone in their family</li>
-                    )}
-                    {remind.held.length > 0 && (
-                      <li><b>{remind.held.length}</b> outside {WINDOW_LABEL} where they live</li>
-                    )}
-                  </ul>
-                )}
-
-                <p className="rsp-remind-note">
-                  Anyone who replied &mdash; including a no &mdash; and anyone who has texted STOP
-                  is never included.
-                </p>
-              </div>
-
-              <div className="rsp-remind-foot">
-                {paused && <p className="maintenance-note" role="status">{maintenanceLabel(paused)}</p>}
-                <button className="rsp-act" onClick={() => setRemind(null)}>Cancel</button>
-                <button className="btn-primary" onClick={sendReminder}
-                  disabled={!!paused || reminding || !remind.text.trim()}>
-                  {reminding ? 'Sending…' : `Send to ${remind.who.length}`}
-                </button>
-              </div>
-            </>)}
-          </div>
-        </div>
-      )}
+      <RemindSheet reminder={reminder} paused={paused} />
 
       {linkFor && (
         <div className="modal-overlay" onClick={() => setLinkFor(null)}>
