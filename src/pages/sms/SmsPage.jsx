@@ -63,8 +63,18 @@ const SECTIONS = [
 /* Tabs that fill the window rather than sitting in a column of text. */
 const PANE_TABS = ['responses', 'deacons'];
 
+/*
+ * What the page last loaded, kept for the session — in memory only — so that
+ * coming back to Texting shows the Recents and the rest at once while a fresh
+ * load runs behind them. Keyed by who is signed in, so it is never shown to
+ * anyone else on the same computer.
+ */
+let lastLoad = { owner: null };
+const remembered = (owner, key, fallback) => (owner && lastLoad.owner === owner && key in lastLoad ? lastLoad[key] : fallback);
+
 export default function SmsPage() {
   const { user, profile } = useAuth();
+  const owner = user?.id || null;
   const isMobile = useIsMobile();
   const [tab, setTab] = useState('broadcast');
   /* Care alerts are only readable by staff with Cares access — the same rule
@@ -74,18 +84,19 @@ export default function SmsPage() {
     () => (seeDeacons ? [...SECTIONS, { key: 'deacons', name: 'Deacons', icon: P.shield }] : SECTIONS),
     [seeDeacons],
   );
-  const [contacts, setContacts] = useState({ rows: [], missing: false });
-  const [threads, setThreads] = useState({ rows: [], missing: false });
-  const [groups, setGroups] = useState({ rows: [], missing: false });
-  const [members, setMembers] = useState([]); // group memberships
-  const [library, setLibrary] = useState({ rows: [], missing: false });
-  const [scheduled, setScheduled] = useState({ rows: [], missing: false });
+  const [contacts, setContacts] = useState(() => remembered(owner, 'contacts', { rows: [], missing: false }));
+  const [threads, setThreads] = useState(() => remembered(owner, 'threads', { rows: [], missing: false }));
+  const [groups, setGroups] = useState(() => remembered(owner, 'groups', { rows: [], missing: false }));
+  const [members, setMembers] = useState(() => remembered(owner, 'members', [])); // group memberships
+  const [library, setLibrary] = useState(() => remembered(owner, 'library', { rows: [], missing: false }));
+  const [libraryLoaded, setLibraryLoaded] = useState(() => remembered(owner, 'library', null) !== null);
+  const [scheduled, setScheduled] = useState(() => remembered(owner, 'scheduled', { rows: [], missing: false }));
   const [draft, setDraft] = useState({ body: '', n: 0 }); // n bumps to remount compose
   /* Who a send can actually reach: numbers Telnyx refuses as landlines, and the
      directory's deacons, which a Deacons-group text is limited to. */
-  const [landlines, setLandlines] = useState(() => new Set());
-  const [deacons, setDeacons] = useState(null);
-  const [pollAnswers, setPollAnswers] = useState([]);
+  const [landlines, setLandlines] = useState(() => remembered(owner, 'landlines', new Set()));
+  const [deacons, setDeacons] = useState(() => remembered(owner, 'deacons', null));
+  const [pollAnswers, setPollAnswers] = useState(() => remembered(owner, 'pollAnswers', []));
   /* The sends made this session, shown as a conversation on Broadcast, and
      which past send the history has open ('new' for none). Kept here rather
      than in the composer so a trip to another section, or picking a message
@@ -93,13 +104,25 @@ export default function SmsPage() {
   const [chat, setChat] = useState([]);
   const [view, setView] = useState('new');
 
+  /*
+   * Each list shows as soon as its own load is back. The Recents need only the
+   * library — one quick read — so they no longer wait on the whole message log;
+   * their reply counts fill in when it arrives.
+   */
   async function load() {
-    const [c, g, m, l, s, th, ll, dd, pa] = await Promise.all([
-      fetchContacts(), fetchGroups(), fetchMemberships(), fetchLibrary(), fetchScheduled(),
-      fetchThreads(), fetchLandlines(), fetchDeaconDirectory(), fetchPollAnswers(),
+    if (lastLoad.owner !== owner) lastLoad = { owner };
+    const keep = (key, set) => v => { lastLoad[key] = v; set(v); };
+    await Promise.all([
+      fetchContacts().then(keep('contacts', setContacts)),
+      fetchGroups().then(keep('groups', setGroups)),
+      fetchMemberships().then(keep('members', setMembers)),
+      fetchLibrary().then(keep('library', l => { setLibrary(l); setLibraryLoaded(true); })),
+      fetchScheduled().then(keep('scheduled', setScheduled)),
+      fetchThreads().then(keep('threads', setThreads)),
+      fetchLandlines().then(keep('landlines', setLandlines)),
+      fetchDeaconDirectory().then(keep('deacons', setDeacons)),
+      fetchPollAnswers().then(keep('pollAnswers', setPollAnswers)),
     ]);
-    setContacts(c); setGroups(g); setMembers(m); setLibrary(l); setScheduled(s); setThreads(th);
-    setLandlines(ll); setDeacons(dd); setPollAnswers(pa);
   }
   useEffect(() => { load(); }, []);
 
@@ -162,7 +185,9 @@ export default function SmsPage() {
 
             <p className="sms-hist-h" id="sms-hist-h">Recents</p>
             {history.length === 0 ? (
-              <p className="sms-hist-empty">Texts you send appear here, with their responses.</p>
+              <p className="sms-hist-empty">
+                {libraryLoaded ? 'Texts you send appear here, with their responses.' : 'Loading…'}
+              </p>
             ) : (
               <ul className="sms-hist-list" aria-labelledby="sms-hist-h">
                 {history.map(h => {

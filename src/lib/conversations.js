@@ -22,22 +22,47 @@ export function formatPhone(p) {
  * Refresh kept re-fetching the same stale page. Page through instead.
  */
 const PAGE = 1000;
+const AT_ONCE = 10;  // pages in flight together
+
+/*
+ * Every page is asked for at once rather than one after another. Read in turn,
+ * the log (some 25,000 messages by October 2026) was 25 round trips back to
+ * back before the texting page could show its Recents. The count comes first
+ * so the pages are known; one page more than it says catches anything that
+ * lands meanwhile, and rows are kept once by id, since a message arriving
+ * between pages can shift one along into the next.
+ */
+async function fetchAllMessages() {
+  const head = await supabase.from('sms_messages').select('id', { count: 'exact', head: true });
+  if (head.error) return { rows: [], error: head.error };
+  const pages = Math.floor((head.count || 0) / PAGE) + 1;
+  const page = i => supabase
+    .from('sms_messages')
+    .select('*')
+    .order('created_at', { ascending: true })
+    .order('id')                       // stable tiebreak so paging can't skip rows
+    .range(i * PAGE, i * PAGE + PAGE - 1);
+
+  const results = [];
+  for (let i = 0; i < pages; i += AT_ONCE) {
+    const batch = Array.from({ length: Math.min(AT_ONCE, pages - i) }, (_, k) => page(i + k));
+    results.push(...await Promise.all(batch));
+  }
+
+  const seen = new Set();
+  const rows = [];
+  let error = null;
+  for (const r of results) {
+    if (r.error) { error = error || r.error; continue; }
+    for (const m of r.data || []) if (!seen.has(m.id)) { seen.add(m.id); rows.push(m); }
+  }
+  return { rows, error };
+}
 
 export async function fetchThreads() {
-  const all = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from('sms_messages')
-      .select('*')
-      .order('created_at', { ascending: true })
-      .order('id')                     // stable tiebreak so paging can't skip rows
-      .range(from, from + PAGE - 1);
-    if (error) {
-      if (all.length) break;           // keep what we have rather than showing nothing
-      return { rows: [], missing: /relation|column|does not exist/i.test(error.message || '') };
-    }
-    all.push(...(data || []));
-    if (!data || data.length < PAGE) break;
+  const { rows: all, error } = await fetchAllMessages();
+  if (error && !all.length) {          // keep what we have rather than showing nothing
+    return { rows: [], missing: /relation|column|does not exist/i.test(error.message || '') };
   }
   const data = all;
 
