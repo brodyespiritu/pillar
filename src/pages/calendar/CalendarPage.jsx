@@ -4,15 +4,15 @@ import { useLocation } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import {
-  fetchEvents, CATEGORIES, catColor, monthGrid, monthLabel, dayLabel,
-  WEEKDAYS, addMonths, addDays, iso, parseISO, sameDay, isToday,
-  eventCoversDay, fmtTime, upcomingEvents, saveEvent, deleteEvent, downloadICS,
+  fetchEvents, CATEGORIES, catColor, monthGrid, monthLabel,
+  WEEKDAYS, addMonths, addDays, iso, parseISO, sameDay, isToday, startOfWeek, startOfMonth,
+  fmtTime, saveEvent, deleteEvent, downloadICS,
 } from '../../lib/calendar';
 import { templateToEvent } from '../../lib/eventTemplates';
 import { isDesktop } from '../../lib/email';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { fetchStaff } from '../../lib/admin';
-import { fetchStaffOff, offOnDay, offLabel, twoWeeks, twoWeekLabel } from '../../lib/staffOff';
+import { fetchStaffOff, offLabel, shortTime } from '../../lib/staffOff';
 import { buildCalendarDoc } from './calendarPdf';
 import DocPreviewModal from '../../components/DocPreviewModal';
 import CalendarMobile from './CalendarMobile';
@@ -24,14 +24,45 @@ import ContextMenu from './ContextMenu';
 import LocationsManager from './LocationsManager';
 import './Calendar.css';
 
+/*
+ * The calendar on a computer (user, 2026-10-20: "I love 2. Do 2"): the week
+ * as hours, with what is shown chosen on the left — which calendars, staff
+ * off, which categories — under a small month to jump with and the templates
+ * to drag onto a day. Month and Day are the same page at other distances.
+ */
+
 const VIEWS = ['Month', 'Week', 'Day'];
+const PREFS = 'pillar.calendar.view';
+
+/* What is shown is kept per computer — a convenience, never anything that matters. */
+function readPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; }
+}
+
+const catKey = ev => (CATEGORIES.some(c => c.key === ev.category) ? ev.category : 'Other');
+const onCalendar = ev => (ev.calendar === 'personal' ? 'personal' : 'church');
+const toMin = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+const longDate = d => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+/* "10–11 AM", "5:30–7:30 PM", "10:30 AM–12 PM": the AM/PM once when both ends share it. */
+function timeSpan(start, end) {
+  const a = shortTime(start);
+  if (!end) return a;
+  const b = shortTime(end);
+  const [, x] = a.split(' '), [, y] = b.split(' ');
+  return x === y ? `${a.replace(` ${x}`, '')}–${b}` : `${a}–${b}`;
+}
 
 export default function CalendarPage() {
   const location = useLocation();
   const isMobile = useIsMobile();
-  const [calendar, setCalendar] = useState('church'); // church | personal
+  const saved = useMemo(readPrefs, []);
   const [events, setEvents]     = useState([]);
-  const [view, setView]         = useState('Month');
+  const [view, setView]         = useState(VIEWS.includes(saved.view) ? saved.view : 'Week');
+  const [showChurch, setShowChurch] = useState(saved.church ?? true);
+  const [showMine, setShowMine]     = useState(saved.mine ?? false);
+  const [showOff, setShowOff]       = useState(saved.off ?? true);
+  const [hiddenCats, setHiddenCats] = useState(() => new Set(saved.hidden || []));
   const [cursor, setCursor]     = useState(() => location.state?.date ? parseISO(location.state.date) : new Date());
   const [wizard, setWizard]     = useState(null);      // { date } | { event }
   const [profile, setProfile]   = useState(null);
@@ -45,13 +76,23 @@ export default function CalendarPage() {
   const [offForm, setOffForm]   = useState(null);
   const [preview, setPreview]   = useState(null);      // the printed sheet
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS, JSON.stringify({ view, church: showChurch, mine: showMine, off: showOff, hidden: [...hiddenCats] }));
+    } catch { /* private window: it just isn't remembered */ }
+  }, [view, showChurch, showMine, showOff, hiddenCats]);
+
+  /* Both calendars are read; the checkboxes on the left choose what shows. */
   const load = useCallback(async () => {
-    const [evs, away] = await Promise.all([fetchEvents(calendar), fetchStaffOff()]);
-    setEvents(evs);
+    const [church, mine, away] = await Promise.all([fetchEvents('church'), fetchEvents('personal'), fetchStaffOff()]);
+    setEvents([...church, ...mine]);
     setOffs(away);
-  }, [calendar]);
+  }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { fetchStaff().then(rows => setStaff(rows.filter(s => s.active !== false))); }, []);
+
+  /* A new event goes on the church calendar unless only My Calendar is showing. */
+  const target = showChurch || !showMine ? 'church' : 'personal';
 
   // Deep link from global search → open the exact event's profile
   const deepLinked = useRef(false);
@@ -83,24 +124,41 @@ export default function CalendarPage() {
     return () => window.removeEventListener('keydown', h);
   }, [wizard, profile, cursor]);
 
-  const upcoming = useMemo(() => upcomingEvents(events), [events]);
-  const next = upcoming[0];
+  /* The days on screen, for the category counts. */
+  const range = useMemo(() => {
+    if (view === 'Month') { const g = monthGrid(cursor); return [iso(g[0]), iso(g[g.length - 1])]; }
+    if (view === 'Week') { const s = startOfWeek(cursor); return [iso(s), iso(addDays(s, 6))]; }
+    return [iso(cursor), iso(cursor)];
+  }, [view, cursor]);
 
-  /* The week view is two weeks, so it moves two weeks at a time. */
+  const onShownCalendars = useMemo(
+    () => events.filter(ev => (onCalendar(ev) === 'church' ? showChurch : showMine)),
+    [events, showChurch, showMine],
+  );
+  const shown = useMemo(() => onShownCalendars.filter(ev => !hiddenCats.has(catKey(ev))), [onShownCalendars, hiddenCats]);
+  const counts = useMemo(() => {
+    const n = {};
+    for (const ev of onShownCalendars) {
+      if ((ev.end_date || ev.start_date) < range[0] || ev.start_date > range[1]) continue;
+      n[catKey(ev)] = (n[catKey(ev)] || 0) + 1;
+    }
+    return n;
+  }, [onShownCalendars, range]);
+  const shownOffs = showOff ? offs : [];
+
+  const toggleCat = key => setHiddenCats(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+
   function shift(dir) {
     if (view === 'Month') setCursor(c => addMonths(c, dir));
-    else if (view === 'Week') setCursor(c => addDays(c, dir * 14));
+    else if (view === 'Week') setCursor(c => addDays(c, dir * 7));
     else setCursor(c => addDays(c, dir));
   }
-  const heading = view === 'Month' ? monthLabel(cursor)
-    : view === 'Week' ? twoWeekLabel(cursor)
-    : dayLabel(cursor);
 
   /* The view on screen, as a sheet to print or save. */
   function openPrint() {
     setPreview(buildCalendarDoc({
-      view, cursor, events, offs, staff,
-      calendarName: calendar === 'church' ? 'Church Calendar' : 'My Calendar',
+      view, cursor, events: shown, offs: shownOffs, staff,
+      calendarName: showChurch && showMine ? 'Church Calendar and My Calendar' : target === 'church' ? 'Church Calendar' : 'My Calendar',
     }));
   }
 
@@ -124,7 +182,7 @@ export default function CalendarPage() {
 
   /* Template dropped on a day → create that event there. */
   async function dropTemplate(tpl, dateISO, hour) {
-    const { error } = await saveEvent(templateToEvent(tpl, dateISO, calendar, hour));
+    const { error } = await saveEvent(templateToEvent(tpl, dateISO, target, hour));
     if (error) return alertDialog(`Could not add ${tpl.title}: ${error.message}`);
     load();
   }
@@ -154,23 +212,24 @@ export default function CalendarPage() {
     isDesktop() && { icon: P.grid, label: 'Open Calendar Widget', act: openWidget },
     { icon: P.location, label: 'Locations & Photos', act: () => setLocationsOpen(true) },
     { icon: P.planner, label: 'Service Planner',  act: () => alertDialog('Service Planner — coming soon.') },
-    { icon: P.clock,   label: 'Staff Off',        act: () => setOffForm({ date: iso(cursor) }) },
     { icon: P.print,   label: 'Print / Export',   act: openPrint },
     { icon: P.settings, label: 'Calendar Settings', act: () => alertDialog('Calendar settings — coming soon.') },
   ];
+
+  const wizardCalendar = wizard?.event ? onCalendar(wizard.event) : target;
 
   if (isMobile) {
     return (
       <>
         <CalendarMobile
-          events={events}
+          events={events.filter(ev => onCalendar(ev) === 'church')}
           onOpenEvent={ev => setProfile(ev)}
           onEditEvent={ev => setWizard({ event: ev, date: ev.start_date })}
           onAddEvent={dateIso => setWizard({ date: dateIso })}
           onChanged={load}
         />
         {wizard && (
-          <EventWizard calendar={calendar} initialDate={wizard.date} event={wizard.event}
+          <EventWizard calendar={wizard.event ? wizardCalendar : 'church'} initialDate={wizard.date} event={wizard.event}
             onClose={() => setWizard(null)} onSaved={() => { setWizard(null); load(); }} />
         )}
         {profile && (
@@ -183,98 +242,101 @@ export default function CalendarPage() {
     );
   }
 
+  const week = Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(cursor), i));
+
   return (
     <div className="cal-wrap">
-      <TopNav onNewClick={() => setWizard({ date: iso(cursor) })} />
+      <TopNav />
+      <div className="cal-scroll">
+        <div className="cal-page">
 
-      {/* Toolbar */}
-      <div className="cal-toolbar">
-        <div className="cal-switch">
-          <button className={calendar === 'church' ? 'on' : ''} onClick={() => setCalendar('church')}>Church Calendar</button>
-          <button className={calendar === 'personal' ? 'on' : ''} onClick={() => setCalendar('personal')}>My Calendar</button>
-        </div>
-
-        <div className="cal-nav">
-          <button onClick={() => shift(-1)}><Icon d={P.chevL} size={20} /></button>
-          <button className="cal-today" onClick={() => setCursor(new Date())}>Today</button>
-          <button onClick={() => shift(1)}><Icon d={P.chevR} size={20} /></button>
-          <span className="cal-heading">{heading}</span>
-        </div>
-
-        <div className="cal-toolbar-right">
-          <div className="cal-seg">
-            {VIEWS.map(v => (
-              <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v}</button>
-            ))}
-          </div>
-          <button className="cal-new" onClick={() => setWizard({ date: iso(cursor) })}>
-            <Icon d={P.plus} size={15} />New Event
-          </button>
-          <button className="cal-off" onClick={() => setOffForm({ date: iso(cursor) })}>
-            <Icon d={P.person} size={15} />Staff off
-          </button>
-
-          <div className="cal-tools">
-            <button className={`cal-gear ${toolsOpen ? 'on' : ''}`} title="Tools & settings" onClick={() => setToolsOpen(o => !o)}>
-              <Icon d={P.settings} size={19} />
+          {/* ── Left: new event, a small month, and what shows ── */}
+          <aside className="cal-side">
+            <button type="button" className="cal-new" onClick={() => setWizard({ date: iso(cursor) })}>
+              <Icon d={P.plus} size={18} />New event
             </button>
-            {toolsOpen && (
-              <>
-                <div className="cal-tools-backdrop" onClick={() => setToolsOpen(false)} />
-                <div className="cal-tools-menu">
-                  {TOOLS.filter(Boolean).map(t => (
-                    <button key={t.label} onClick={() => { setToolsOpen(false); t.act(); }}>
-                      <Icon d={t.icon} size={16} />{t.label}
-                    </button>
-                  ))}
+
+            <MiniMonth cursor={cursor} view={view} onPick={d => setCursor(d)} />
+
+            <fieldset className="cal-filter">
+              <legend>Calendars</legend>
+              <label><input type="checkbox" checked={showChurch} onChange={e => setShowChurch(e.target.checked)} />Church Calendar</label>
+              <label><input type="checkbox" checked={showMine} onChange={e => setShowMine(e.target.checked)} />My Calendar</label>
+              <label><input type="checkbox" checked={showOff} onChange={e => setShowOff(e.target.checked)} />Staff off</label>
+            </fieldset>
+
+            <fieldset className="cal-filter">
+              <legend>Categories</legend>
+              {CATEGORIES.map(c => (
+                <label key={c.key}>
+                  <input type="checkbox" checked={!hiddenCats.has(c.key)} onChange={() => toggleCat(c.key)} />
+                  <span className="cal-filter-dot" style={{ background: c.color }} />
+                  <span className="cal-filter-name">{c.key}</span>
+                  <span className="cal-filter-n">{counts[c.key] || ''}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="cal-templates">
+              <TemplatePalette onDrop={dropTemplate} />
+            </div>
+          </aside>
+
+          {/* ── Right: the heading, the controls, the calendar ── */}
+          <main className="cal-main">
+            <div className="cal-head">
+              <div className="cal-head-l">
+                <span className="cal-date">{longDate(new Date())}</span>
+                <h1 className="cal-title"><Heading view={view} cursor={cursor} /></h1>
+              </div>
+              <div className="cal-controls">
+                <button type="button" className="cal-round" onClick={() => shift(-1)} aria-label={`Previous ${view.toLowerCase()}`}><Icon d={P.chevL} size={20} /></button>
+                <button type="button" className="cal-chip" onClick={() => setCursor(new Date())}>Today</button>
+                <button type="button" className="cal-round" onClick={() => shift(1)} aria-label={`Next ${view.toLowerCase()}`}><Icon d={P.chevR} size={20} /></button>
+                <span className="cal-gap" />
+                {VIEWS.map(v => (
+                  <button key={v} type="button" className={`cal-chip${view === v ? ' on' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>
+                ))}
+                <span className="cal-gap" />
+                <button type="button" className="cal-chip" onClick={() => setOffForm({ date: iso(cursor) })}>
+                  <Icon d={P.person} size={16} />Staff off
+                </button>
+                <div className="cal-tools">
+                  <button type="button" className={`cal-round${toolsOpen ? ' on' : ''}`} aria-label="Calendar tools" aria-expanded={toolsOpen}
+                    onClick={() => setToolsOpen(o => !o)}>
+                    <Icon d={P.more} size={20} />
+                  </button>
+                  {toolsOpen && (
+                    <>
+                      <div className="cal-tools-backdrop" onClick={() => setToolsOpen(false)} />
+                      <div className="cal-tools-menu">
+                        {TOOLS.filter(Boolean).map(t => (
+                          <button key={t.label} onClick={() => { setToolsOpen(false); t.act(); }}>
+                            <Icon d={t.icon} size={16} />{t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </>
+              </div>
+            </div>
+
+            {view === 'Month' && (
+              <MonthView cursor={cursor} events={shown} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />
             )}
-          </div>
+            {view === 'Week' && (
+              <HoursView days={week} events={shown} offs={shownOffs} staff={staff} hourPx={48}
+                onSlot={d => setWizard({ date: iso(d) })} onDayHead={d => { setCursor(d); setView('Day'); }}
+                onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
+            )}
+            {view === 'Day' && (
+              <HoursView days={[cursor]} events={shown} offs={shownOffs} staff={staff} hourPx={56} detailed
+                onSlot={d => setWizard({ date: iso(d) })}
+                onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
+            )}
+          </main>
         </div>
-      </div>
-
-      <div className="cal-body">
-        {/* Main calendar */}
-        <main className="cal-main">
-          {view === 'Month' && <MonthView cursor={cursor} events={events} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />}
-          {view === 'Week'  && <WeekView cursor={cursor} events={events} offs={offs} staff={staff} onSlot={(d) => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />}
-          {view === 'Day'   && <DayView cursor={cursor} events={events} offs={offs} staff={staff} onSlot={() => setWizard({ date: iso(cursor) })} onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />}
-        </main>
-
-        {/* Upcoming sidebar */}
-        <aside className="cal-upcoming">
-          <p className="cal-up-label">Up Next</p>
-          {next ? (
-            <button className="cal-next" style={{ '--cc': catColor(next.category) }} onClick={() => setProfile(next)}>
-              <span className="cal-next-time">{next.start_time ? fmtTime(next.start_time) : 'All day'}</span>
-              <span className="cal-next-title">{next.title}</span>
-              <span className="cal-next-date">{parseISO(next.start_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
-              {next.location && <span className="cal-next-loc"><Icon d={P.location} size={13} />{next.location}</span>}
-            </button>
-          ) : (
-            <div className="cal-next-empty">No upcoming events</div>
-          )}
-
-          <TemplatePalette onDrop={dropTemplate} />
-
-          <p className="cal-up-label">Upcoming</p>
-          <div className="cal-up-list">
-            {upcoming.slice(1).map(e => (
-              <button key={e.id} className="cal-up-item" onClick={() => setProfile(e)}>
-                <span className="cal-up-dot" style={{ background: catColor(e.category) }} />
-                <div className="cal-up-info">
-                  <span className="cal-up-title">{e.title}</span>
-                  <span className="cal-up-meta">
-                    {parseISO(e.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                    {e.start_time ? ` · ${fmtTime(e.start_time)}` : ''}
-                  </span>
-                </div>
-              </button>
-            ))}
-            {upcoming.length <= 1 && <p className="cal-up-none">Nothing else scheduled.</p>}
-          </div>
-        </aside>
       </div>
 
       {menu && (
@@ -293,7 +355,7 @@ export default function CalendarPage() {
       )}
 
       {wizard && (
-        <EventWizard calendar={calendar} initialDate={wizard.date} event={wizard.event}
+        <EventWizard calendar={wizardCalendar} initialDate={wizard.date} event={wizard.event}
           onClose={() => setWizard(null)} onSaved={() => { setWizard(null); load(); }} />
       )}
       {profile && (
@@ -318,20 +380,82 @@ export default function CalendarPage() {
   );
 }
 
+/* "October 2026", "October 18 – 24", "Oct 25 – Nov 1", "Wednesday, October 21" — the last part in italic. */
+function Heading({ view, cursor }) {
+  if (view === 'Month') {
+    return <>{cursor.toLocaleDateString('en-US', { month: 'long' })} <em>{cursor.getFullYear()}</em></>;
+  }
+  if (view === 'Day') {
+    return <>{cursor.toLocaleDateString('en-US', { weekday: 'long' })}, <em>{cursor.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</em></>;
+  }
+  const a = startOfWeek(cursor), b = addDays(a, 6);
+  if (a.getMonth() === b.getMonth()) {
+    return <>{a.toLocaleDateString('en-US', { month: 'long' })} <em>{a.getDate()} – {b.getDate()}</em></>;
+  }
+  const md = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return <>{md(a)} – <em>{md(b)}</em></>;
+}
+
+/*
+ * The small month on the left. It follows the calendar to a new month and can
+ * be paged on its own; a day picked there moves the calendar to it. The week
+ * on screen is banded, the day on screen ringed.
+ */
+function MiniMonth({ cursor, view, onPick }) {
+  const cursorMonth = iso(startOfMonth(cursor));
+  const [month, setMonth] = useState(() => startOfMonth(cursor));
+  useEffect(() => { setMonth(parseISO(cursorMonth)); }, [cursorMonth]);
+
+  const grid = monthGrid(month);
+  const days = grid.slice(0, grid.slice(35).some(d => d.getMonth() === month.getMonth()) ? 42 : 35);
+  const wk0 = iso(startOfWeek(cursor)), wk6 = iso(addDays(startOfWeek(cursor), 6));
+
+  return (
+    <div className="cal-mini">
+      <div className="cal-mini-top">
+        <span>{monthLabel(month)}</span>
+        <span className="cal-mini-nav">
+          <button type="button" onClick={() => setMonth(m => addMonths(m, -1))} aria-label="Previous month"><Icon d={P.chevL} size={16} /></button>
+          <button type="button" onClick={() => setMonth(m => addMonths(m, 1))} aria-label="Next month"><Icon d={P.chevR} size={16} /></button>
+        </span>
+      </div>
+      <div className="cal-mini-grid">
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="cal-mini-wd" aria-hidden="true">{d}</span>)}
+        {days.map(d => {
+          const k = iso(d);
+          const band = view === 'Week' && k >= wk0 && k <= wk6;
+          const cls = [
+            'cal-mini-day',
+            d.getMonth() !== month.getMonth() && 'out',
+            band && 'band', band && d.getDay() === 0 && 'first', band && d.getDay() === 6 && 'last',
+            isToday(d) && 'today',
+            view === 'Day' && sameDay(d, cursor) && 'picked',
+          ].filter(Boolean).join(' ');
+          return (
+            <button key={k} type="button" className={cls} onClick={() => onPick(d)} aria-label={longDate(d)}>
+              <span>{d.getDate()}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ── Month view (week-row spanning bars) ── */
 function MonthView({ cursor, events, onDay, onEvent, onMenu }) {
   const grid = monthGrid(cursor);
-  const weeks = Array.from({ length: 6 }, (_, i) => grid.slice(i * 7, i * 7 + 7));
   const curMonth = cursor.getMonth();
+  /* Six rows only when the month needs them. */
+  const weeks = Array.from({ length: 6 }, (_, i) => grid.slice(i * 7, i * 7 + 7))
+    .filter(w => w.some(d => d.getMonth() === curMonth));
 
   return (
-    <div className="mv">
+    <div className="cal-card mv">
       <div className="mv-weekdays">
         {WEEKDAYS.map(d => <div key={d} className="mv-weekday">{d}</div>)}
       </div>
-      <div className="mv-weeks">
-        {weeks.map((week, wi) => <MonthWeek key={wi} week={week} events={events} curMonth={curMonth} onDay={onDay} onEvent={onEvent} onMenu={onMenu} />)}
-      </div>
+      {weeks.map(week => <MonthWeek key={iso(week[0])} week={week} events={events} curMonth={curMonth} onDay={onDay} onEvent={onEvent} onMenu={onMenu} />)}
     </div>
   );
 }
@@ -351,23 +475,24 @@ function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
     const span = Math.round((segEnd - segStart) / 864e5) + 1;
     segs.push({ ev, col, span, key: ev.id });
   });
-  // greedy lane packing
+  // greedy lane packing, earliest first within a day
   const lanes = [];
-  segs.sort((a, b) => a.col - b.col || b.span - a.span);
+  segs.sort((a, b) => a.col - b.col || b.span - a.span || (a.ev.start_time || '').localeCompare(b.ev.start_time || ''));
   segs.forEach(seg => {
     let lane = lanes.findIndex(l => l.every(x => seg.col >= x.col + x.span || seg.col + seg.span <= x.col));
     if (lane === -1) { lane = lanes.length; lanes.push([]); }
     lanes[lane].push(seg); seg.lane = lane;
   });
   const MAX_LANES = 3;
+  const hidden = segs.filter(s => s.lane >= MAX_LANES);
 
   return (
     <div className="mw">
       <div className="mw-days">
         {week.map(d => (
           <div key={iso(d)} data-drop-date={iso(d)}
-            className={`mw-day ${d.getMonth() === curMonth ? '' : 'out'}`} onClick={() => onDay(d)}>
-            <span className={`mw-num ${isToday(d) ? 'today' : ''}`}>{d.getDate()}</span>
+            className={`mw-day${d.getMonth() === curMonth ? '' : ' out'}${isToday(d) ? ' today' : ''}`} onClick={() => onDay(d)}>
+            <span className="mw-num">{d.getDate()}</span>
           </div>
         ))}
       </div>
@@ -381,13 +506,13 @@ function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
             }}
             onClick={e => { e.stopPropagation(); onEvent(seg.ev); }}
             onContextMenu={e => onMenu(e, seg.ev)}>
-            {seg.ev.start_time && <span className="mw-bar-dot" />}
+            {seg.ev.start_time && <span className="mw-bar-time">{fmtTime(seg.ev.start_time).replace(':00', '')}</span>}
             <span className="mw-bar-title">{seg.ev.title}</span>
           </button>
         ))}
-        {lanes.length > MAX_LANES && (
+        {hidden.length > 0 && (
           <div className="mw-more" style={{ gridColumn: '1 / span 7', gridRow: MAX_LANES + 1 }}>
-            +{lanes.slice(MAX_LANES).flat().length} more
+            +{hidden.length} more
           </div>
         )}
       </div>
@@ -395,105 +520,158 @@ function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
   );
 }
 
-/* ── Week view: two weeks, one above the other ── */
-function WeekView({ cursor, events, offs, staff, onSlot, onEvent, onMenu, onOff }) {
-  return (
-    <div className="wv">
-      {twoWeeks(cursor).map((days, wi) => (
-        <div key={iso(days[0])} className="wv-week">
-          {days.map((d, di) => {
-            const dayEvents = events.filter(ev => eventCoversDay(ev, d))
-              .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
-            return (
-              <div key={iso(d)} className="wv-col" data-drop-date={iso(d)} onClick={() => onSlot(d)}>
-                <div className={`wv-head ${isToday(d) ? 'today' : ''}`}>
-                  <span className="wv-dow">{WEEKDAYS[d.getDay()]}</span>
-                  <span className="wv-num">{d.getDate()}</span>
-                  {/* The month, on the first day shown and wherever it changes:
-                      fourteen bare numbers can span three. */}
-                  {((wi === 0 && di === 0) || d.getDate() === 1) && (
-                    <span className="wv-month">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
-                  )}
-                </div>
-                <div className="wv-events">
-                  {dayEvents.map(ev => (
-                    <button key={ev.id} className="wv-event" style={{ '--cc': catColor(ev.category) }}
-                      onClick={e => { e.stopPropagation(); onEvent(ev); }}
-                      onContextMenu={e => onMenu(e, ev)}>
-                      {ev.start_time && <span className="wv-event-time">{fmtTime(ev.start_time)}</span>}
-                      <span className="wv-event-title">{ev.title}</span>
-                    </button>
-                  ))}
-                </div>
-                <StaffOffLines offs={offs} day={d} staff={staff} onOff={onOff} />
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
+/*
+ * Lays out one day's timed events side by side where they overlap: each gets a
+ * lane, and every event in a run of overlaps shares that run's lane count.
+ */
+function layoutDay(list) {
+  const items = list.map(ev => {
+    const s = toMin(ev.start_time);
+    const e = ev.end_time ? toMin(ev.end_time) : s + 60;
+    return { ev, s, e: Math.max(e, s + 20), lane: 0, cols: 1 };
+  }).sort((a, b) => a.s - b.s || b.e - a.e);
+  let run = [], runEnd = -Infinity, laneEnds = [];
+  const close = () => { run.forEach(x => { x.cols = laneEnds.length; }); run = []; laneEnds = []; };
+  for (const it of items) {
+    if (it.s >= runEnd) { close(); runEnd = -Infinity; }
+    let lane = laneEnds.findIndex(end => end <= it.s);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(it.e); } else laneEnds[lane] = it.e;
+    it.lane = lane;
+    run.push(it);
+    runEnd = Math.max(runEnd, it.e);
+  }
+  close();
+  return items;
 }
 
-/* Who is off that day, at the foot of it, in grey: a note, not an event. */
-function StaffOffLines({ offs, day, staff, onOff, className = 'wv-off' }) {
-  const list = offOnDay(offs, day);
-  if (!list.length) return null;
-  return (
-    <div className={className}>
-      {list.map(r => (
-        <button key={r.id} className="wv-off-item" title={r.reason || 'Edit'}
-          aria-label={r.reason ? `${offLabel(r, staff)}: ${r.reason}` : offLabel(r, staff)}
-          onClick={e => { e.stopPropagation(); onOff(r); }}>
-          {offLabel(r, staff)}
-        </button>
-      ))}
-    </div>
-  );
+/* Minutes past midnight, ticking once a minute, for the line across today. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
+  return now;
 }
 
-/* ── Day view (vertical hours) ── */
-function DayView({ cursor, events, offs, staff, onSlot, onEvent, onMenu, onOff }) {
-  const hours = Array.from({ length: 17 }, (_, i) => i + 6); // 6am–10pm
-  const dayEvents = events.filter(ev => eventCoversDay(ev, cursor));
-  const timed = dayEvents.filter(e => e.start_time);
-  const allDay = dayEvents.filter(e => !e.start_time);
+/*
+ * Week and Day: the days as columns of hours. Across the top, the things that
+ * last all day — all-day and multi-day events, and who is off — as bars over
+ * the days they cover. The hours run 7 AM to 9 PM, wider when something falls
+ * outside them.
+ */
+function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot, onDayHead, onEvent, onMenu, onOff }) {
+  const now = useNow();
+  const first = iso(days[0]), last = iso(days[days.length - 1]);
+  const covers = (s, e, d) => s <= d && d <= (e || s);
+
+  const isBar = ev => !ev.start_time || (ev.end_date && ev.end_date > ev.start_date);
+  const inRange = (s, e) => !((e || s) < first || s > last);
+
+  /* The bars: all-day and multi-day events, then who is off. */
+  const bars = [];
+  for (const ev of events) {
+    if (!isBar(ev) || !inRange(ev.start_date, ev.end_date)) continue;
+    bars.push({ key: ev.id, s: ev.start_date, e: ev.end_date || ev.start_date, label: ev.title, ev });
+  }
+  for (const r of offs) {
+    if (!r.start_date || !inRange(r.start_date, r.end_date)) continue;
+    bars.push({ key: `off-${r.id}`, s: r.start_date, e: r.end_date || r.start_date, label: offLabel(r, staff), off: r });
+  }
+  const lanes = [];
+  const placed = bars.map(b => {
+    const col = days.findIndex(d => iso(d) >= b.s);
+    const end = days.reduce((acc, d, i) => (iso(d) <= b.e ? i : acc), 0);
+    return { ...b, col: Math.max(col, 0), span: end - Math.max(col, 0) + 1 };
+  }).sort((a, b) => a.col - b.col || b.span - a.span);
+  placed.forEach(b => {
+    let lane = lanes.findIndex(l => l.every(x => b.col >= x.col + x.span || b.col + b.span <= x.col));
+    if (lane === -1) { lane = lanes.length; lanes.push([]); }
+    lanes[lane].push(b); b.lane = lane;
+  });
+
+  /* Timed events per day, and the hours they need. */
+  const perDay = days.map(d => layoutDay(events.filter(ev => !isBar(ev) && covers(ev.start_date, ev.end_date, iso(d)))));
+  const all = perDay.flat();
+  const startH = Math.max(0, Math.min(7, ...all.map(x => Math.floor(x.s / 60))));
+  const endH = Math.min(24, Math.max(21, ...all.map(x => Math.ceil(x.e / 60))));
+  const hours = Array.from({ length: endH - startH }, (_, i) => startH + i);
+  const y = m => ((m - startH * 60) / 60) * hourPx;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const cols = `56px repeat(${days.length}, minmax(0, 1fr))`;
 
   return (
-    <div className="dv">
-      {allDay.length > 0 && (
-        <div className="dv-allday">
-          <span className="dv-allday-label">All day</span>
-          <div className="dv-allday-events">
-            {allDay.map(ev => (
-              <button key={ev.id} className="dv-allday-ev" style={{ '--cc': catColor(ev.category) }}
-                onClick={() => onEvent(ev)} onContextMenu={e => onMenu(e, ev)}>{ev.title}</button>
+    <div className={`cal-card hv${days.length === 1 ? ' one' : ''}`}>
+      <div className="hv-inner">
+        {days.length > 1 && (
+          <div className="hv-heads" style={{ gridTemplateColumns: cols }}>
+            <span />
+            {days.map(d => (
+              <button key={iso(d)} type="button" className={`hv-head${isToday(d) ? ' today' : ''}`}
+                onClick={() => onDayHead?.(d)} aria-label={`Open ${longDate(d)}`}>
+                <span className="hv-wd">{WEEKDAYS[d.getDay()]}</span>
+                <span className="hv-num">{d.getDate()}</span>
+              </button>
             ))}
           </div>
-        </div>
-      )}
-      <div className="dv-grid">
-        {hours.map(h => {
-          const hourEvents = timed.filter(e => Number(e.start_time.split(':')[0]) === h);
-          return (
-            <div key={h} className="dv-hour" data-drop-date={iso(cursor)} data-drop-hour={h} onClick={onSlot}>
-              <span className="dv-time">{h % 12 || 12}{h < 12 ? 'am' : 'pm'}</span>
-              <div className="dv-slot">
-                {hourEvents.map(ev => (
-                  <button key={ev.id} className="dv-event" style={{ '--cc': catColor(ev.category) }}
-                    onClick={e => { e.stopPropagation(); onEvent(ev); }}
-                    onContextMenu={e => onMenu(e, ev)}>
-                    <span className="dv-event-time">{fmtTime(ev.start_time)}{ev.end_time ? ` – ${fmtTime(ev.end_time)}` : ''}</span>
-                    <span className="dv-event-title">{ev.title}</span>
-                    {ev.location && <span className="dv-event-loc">{ev.location}</span>}
-                  </button>
-                ))}
-              </div>
+        )}
+
+        {placed.length > 0 && (
+          <div className="hv-allday" style={{ gridTemplateColumns: cols }}>
+            <span className="hv-allday-l">All day</span>
+            <div className="hv-bars" style={{ gridColumn: `2 / span ${days.length}`, gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+              {placed.map(b => (
+                <button key={b.key} type="button" className={`hv-bar${b.off ? ' off' : ''}`}
+                  style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1, '--cc': b.ev ? catColor(b.ev.category) : undefined }}
+                  title={b.off?.reason || undefined}
+                  onClick={e => { e.stopPropagation(); if (b.off) onOff(b.off); else onEvent(b.ev); }}
+                  onContextMenu={b.ev ? e => onMenu(e, b.ev) : undefined}>
+                  {b.off && <Icon d={P.person} size={14} />}
+                  <span>{b.label}</span>
+                </button>
+              ))}
             </div>
-          );
-        })}
+          </div>
+        )}
+
+        <div className="hv-grid" style={{ gridTemplateColumns: cols }}>
+          <div className="hv-hours" aria-hidden="true">
+            {hours.map(h => (
+              <span key={h} style={{ height: hourPx }}>{h === 0 ? '' : `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`}</span>
+            ))}
+          </div>
+          {days.map((d, di) => (
+            <div key={iso(d)} className={`hv-col${isToday(d) ? ' today' : ''}`} data-drop-date={iso(d)}
+              style={{ height: hours.length * hourPx, '--hour': `${hourPx}px` }}>
+              {hours.map(h => (
+                <div key={h} className="hv-slot" style={{ height: hourPx }} data-drop-date={iso(d)} data-drop-hour={h}
+                  onClick={() => onSlot(d)} />
+              ))}
+              {perDay[di].map(({ ev, s, e, lane, cols: n }) => {
+                const h = Math.max(y(e) - y(s) - 3, 22);
+                return (
+                  <button key={ev.id} type="button" className={`hv-ev${n > 1 ? ' tight' : ''}`}
+                    style={{
+                      top: y(s) + 1, height: h,
+                      left: `calc(${(lane / n) * 100}% + 3px)`, width: `calc(${100 / n}% - 6px)`,
+                      '--cc': catColor(ev.category),
+                    }}
+                    onClick={ev2 => { ev2.stopPropagation(); onEvent(ev); }}
+                    onContextMenu={e2 => onMenu(e2, ev)}>
+                    <span className="hv-ev-title">{ev.title}</span>
+                    {h >= 40 && (
+                      <span className="hv-ev-time">
+                        {timeSpan(ev.start_time, ev.end_time)}
+                        {detailed && ev.location ? ` · ${ev.location}` : ''}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              {isToday(d) && nowMin >= startH * 60 && nowMin <= endH * 60 && (
+                <span className="hv-now" style={{ top: y(nowMin) }} aria-hidden="true" />
+              )}
+            </div>
+          ))}
+        </div>
       </div>
-      <StaffOffLines offs={offs} day={cursor} staff={staff} onOff={onOff} className="dv-off" />
     </div>
   );
 }
