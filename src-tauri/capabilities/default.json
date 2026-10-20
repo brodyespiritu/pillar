@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window and the calendar widget window. Grants the hosted Pillar site access to the native mail bridge so email works in the desktop app.",
+  "description": "Capability for the main window and the calendar widget window. Grants the hosted Pillar site the app's own commands (declared in build.rs): the native mail bridge, the calendar widget, and Touch ID on the lock screen.",
   "windows": [
     "main",
     "calendar-widget"
@@ -14,6 +14,13 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "notification:default"
+    "notification:default",
+    "allow-greet",
+    "allow-open-calendar-widget",
+    "allow-email-test",
+    "allow-email-fetch",
+    "allow-email-send",
+    "allow-touch-id-available",
+    "allow-touch-id"
   ]
 }

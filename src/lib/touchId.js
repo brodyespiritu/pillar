@@ -70,7 +70,7 @@ export async function touchIdTurnOn(user) {
   if (!user?.id) return false;
   try {
     if (inApp()) {
-      if ((await native('touch_id', { reason: 'turn on Touch ID for Pillar' })) !== true) return false;
+      if ((await native('touch_id', { reason: 'turn on Touch ID' })) !== true) return false;
       localStorage.setItem(KEY(user.id), JSON.stringify({ kind: 'app' }));
       return true;
     }
@@ -97,13 +97,21 @@ export async function touchIdTurnOn(user) {
 
 /*
  * Ask for the finger. Resolves 'ok', 'no' (read but not accepted, or turned
- * down), or 'tap' — a browser that will only ask in answer to a click.
+ * down), 'tap' — a browser that will only ask in answer to a click — or 'pin',
+ * someone who chose "Use PIN" in the Mac app's own window.
  */
 export async function touchIdCheck(userId) {
   const s = saved(userId);
   if (!s) return 'no';
   try {
-    if (s.kind === 'app') return (await native('touch_id', { reason: 'unlock Pillar' })) === true ? 'ok' : 'no';
+    if (s.kind === 'app') {
+      try {
+        return (await native('touch_id', { reason: 'sign you in' })) === true ? 'ok' : 'no';
+      } catch (e) {
+        /* "Use PIN" in the Mac's own window: off to the keypad. */
+        return String(e).includes('cancelled') ? 'pin' : 'no';
+      }
+    }
     const cred = await navigator.credentials.get({
       publicKey: {
         challenge: challenge(),

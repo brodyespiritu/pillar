@@ -21,7 +21,13 @@ mod imp {
 
     pub fn available() -> bool {
         let ctx = unsafe { LAContext::new() };
-        unsafe { ctx.canEvaluatePolicy_error(POLICY) }.is_ok()
+        match unsafe { ctx.canEvaluatePolicy_error(POLICY) } {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("[touch id] not available: {}", e.localizedDescription());
+                false
+            }
+        }
     }
 
     /// Blocks until the person answers the prompt — call it off the main thread.
@@ -30,16 +36,37 @@ mod imp {
         if unsafe { ctx.canEvaluatePolicy_error(POLICY) }.is_err() {
             return Err("Touch ID isn't set up on this Mac.".into());
         }
-        let (tx, rx) = mpsc::channel::<bool>();
-        let reply = RcBlock::new(move |ok: Bool, _err: *mut NSError| {
-            let _ = tx.send(ok.as_bool());
+        /*
+         * macOS always puts up its own window to read a finger; an app can't
+         * read the sensor quietly. Two things keep that to a minimum (user,
+         * 2026-10-20: "can we remove this every time?"):
+         *  · If the Mac itself was unlocked with Touch ID in the last five
+         *    minutes — the most the system allows — the answer comes back yes
+         *    at once, with no window at all.
+         *  · Otherwise the window offers the finger or "Use PIN" (back to
+         *    Pillar's keypad), not the Mac's login password.
+         */
+        unsafe {
+            ctx.setTouchIDAuthenticationAllowableReuseDuration(300.0);
+            ctx.setLocalizedFallbackTitle(Some(&NSString::from_str("")));
+            ctx.setLocalizedCancelTitle(Some(&NSString::from_str("Use PIN")));
+        }
+        let (tx, rx) = mpsc::channel::<(bool, isize)>();
+        let reply = RcBlock::new(move |ok: Bool, err: *mut NSError| {
+            let code = unsafe { err.as_ref() }.map(|e| e.code()).unwrap_or(0);
+            let _ = tx.send((ok.as_bool(), code));
         });
         unsafe {
             ctx.evaluatePolicy_localizedReason_reply(POLICY, &NSString::from_str(reason), &reply);
         }
         // `ctx` lives until the answer is in: dropping it cancels the prompt.
-        let ok = rx.recv().unwrap_or(false);
+        let (ok, code) = rx.recv().unwrap_or((false, 0));
         drop(ctx);
+        /* "Use PIN" (cancel, -2) or the fallback (-3) is a choice, not a failed
+           finger: the site takes the person to its keypad. */
+        if !ok && (code == -2 || code == -3) {
+            return Err("cancelled".into());
+        }
         Ok(ok)
     }
 }
@@ -53,7 +80,9 @@ mod imp {
 /// Can this Mac read a fingerprint at all (a sensor, and a finger enrolled)?
 #[tauri::command]
 pub fn touch_id_available() -> bool {
-    imp::available()
+    let ok = imp::available();
+    eprintln!("[touch id] asked whether available: {ok}");
+    ok
 }
 
 /// Ask for a fingerprint. `reason` finishes the system's sentence

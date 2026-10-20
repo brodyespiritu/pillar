@@ -196,6 +196,7 @@ export default function PINPage({ overlay = false }) {
     const r = await touchIdCheck(user?.id);
     if (r === 'ok') recognised();
     else if (r === 'tap') { setRead('idle'); setFpMsg(`Click the fingerprint to use ${name}.`); }
+    else if (r === 'pin') { setRead('idle'); setFpMsg(''); setUsePin(true); }
     else notRecognised('That didn’t work. Click the fingerprint to try again.');
   }
 
