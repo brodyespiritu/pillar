@@ -35,37 +35,14 @@
 .sms-scroll.chat { background: var(--surface); }
 /*
  * The sidebar's colour runs the full height of the window: the strip behind
- * the floating nav is painted to match it, edge and all, so the sidebar reads
- * as one column from the very top.
+ * the menu bar is painted to match it, edge and all, so the sidebar reads as
+ * one column from the very top, with the Pillar mark sitting at its head.
  */
 .sms-wrap.sms-light.chat {
   background: linear-gradient(to right,
     var(--bg) 0 calc(var(--hist-w) - 1px),
     var(--border) calc(var(--hist-w) - 1px) var(--hist-w),
     var(--surface) var(--hist-w));
-}
-/*
- * And the floating nav slides over, as the page opens, to sit centred above
- * the open section rather than the window. Its width is trimmed by the
- * sidebar's — but never below what its links need (--nav-min), so on a
- * narrower window it stops short of centred and keeps 16px from the right
- * edge rather than crushing its own menu. Only this page's copy is moved; its
- * right-hand gutter and its search box are trimmed here for the same reason.
- */
-.sms-wrap.sms-light.chat {
-  --nav-min: 1140px;
-  --nav-w: min(1340px, max(calc(100% - var(--hist-w) - 32px), min(var(--nav-min), calc(100% - 32px))));
-}
-.sms-wrap.sms-light.chat > .tn-nav {
-  width: var(--nav-w);
-  left: min(calc(var(--hist-w) / 2), calc(50% - 16px - var(--nav-w) / 2));
-  animation: sms-nav-over 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.sms-wrap.sms-light.chat > .tn-nav .tn-right { margin-right: 8px; }
-.sms-wrap.sms-light.chat > .tn-nav .tn-search { width: 184px; }
-@keyframes sms-nav-over { from { left: 0; width: calc(100% - 32px); } }
-@media (prefers-reduced-motion: reduce) {
-  .sms-wrap.sms-light.chat > .tn-nav { animation: none; }
 }
 
 

@@ -1,5 +1,6 @@
 import { alertDialog } from "../lib/dialog";
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -86,220 +87,184 @@ const NAV_MENUS = {
   },
 };
 
-export default function TopNav({ onNewClick }) {
+/*
+ * The menu: the Pillar mark on the left and one Menu button on the right.
+ * The button opens a navy panel in the top-right corner over a blurred page —
+ * search at its head, the sections in large type (each opening to its pages),
+ * and the signed-in person at its foot.
+ *
+ * The scrim keeps the .tn-backdrop class: the App pages' keyboard shortcuts
+ * read it as "a menu is up" (layout.jsx's MODAL_UP) and stand down.
+ */
+const CLOSE_MS = 220;
+const reducedMotion = () => typeof window !== 'undefined'
+  && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+const pagesOf = label => [...NAV_MENUS[label].left.items, ...(NAV_MENUS[label].mid?.items || [])];
+const isAt = (path, to) => !!to && (path === to || (to !== '/' && path.startsWith(`${to}/`)));
+
+export default function TopNav() {
   const { profile, signOut } = useAuth();
   const { openSettings } = useSettings();
   const isAdmin = normalizeRole(profile?.role) === 'Admin';
   const navigate = useNavigate();
   const location = useLocation();
-  const [openMenu, setOpenMenu] = useState(null);
-  const [hoveredItem, setHoveredItem] = useState(null);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [group, setGroup] = useState(null);
   const [query, setQuery] = useState('');
-  const leaveTimer = useRef(null);
   const search = useGlobalSearch(query);
+  const menuBtn = useRef(null);
+  const closeBtn = useRef(null);
+  const timer = useRef(null);
 
-  function goSearch(item) {
-    setQuery('');
-    navigate(item.to, item.state ? { state: item.state } : undefined);
-  }
+  const groups = ['My Church', 'Communications', 'Events', 'Content', ...(isAdmin ? ['App', 'Website'] : [])];
+  const groupHere = label => pagesOf(label).some(i => isAt(location.pathname, i.to));
 
   const initials = profile?.name
     ? profile.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
     : '?';
 
-  const openNav  = label => { clearTimeout(leaveTimer.current); if (NAV_MENUS[label]) { setOpenMenu(label); setHoveredItem(null); } };
-  const closeNav = ()    => { leaveTimer.current = setTimeout(() => { setOpenMenu(null); setHoveredItem(null); }, 120); };
-  const keepNav  = ()    => clearTimeout(leaveTimer.current);
+  function openPanel() {
+    clearTimeout(timer.current);
+    setClosing(false);
+    setGroup(groups.find(groupHere) || null);
+    setOpen(true);
+  }
 
-  const go = item => {
-    setOpenMenu(null);
-    if (item.to) navigate(item.to);
-  };
+  function closePanel(after) {
+    clearTimeout(timer.current);
+    setClosing(true);
+    timer.current = setTimeout(() => {
+      setOpen(false); setClosing(false); setQuery('');
+      if (after) after(); else menuBtn.current?.focus();
+    }, reducedMotion() ? 0 : CLOSE_MS);
+  }
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    closeBtn.current?.focus();
+    const onKey = e => { if (e.key === 'Escape' && !closing) { e.stopPropagation(); closePanel(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, closing]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* A page opens at once — the new page brings its own menu, closed. */
+  function go(item) {
+    if (!item.to) { closePanel(() => alertDialog(`${item.name} — coming soon.`)); return; }
+    setOpen(false);
+    navigate(item.to, item.state ? { state: item.state } : undefined);
+  }
+
+  const results = search ? [
+    ...search.current.map(r => ({ ...r, where: `In ${PAGE_LABELS[location.pathname] || 'this page'}` })),
+    ...search.across.map(r => ({ ...r, where: 'Across Pillar' })),
+  ] : [];
+
+  let n = 0;   // stagger order for the big links
 
   return (
     <>
-      {openMenu && <div className="tn-backdrop" />}
-      <header className="tn-nav" onClick={e => e.stopPropagation()}>
-        <div className="tn-logo" onClick={() => navigate('/')}>
+      <header className="tn-bar">
+        <button type="button" className="tn-logo" onClick={() => navigate('/')} aria-label="Pillar home">
           <svg className="tn-logo-bars" viewBox="0 0 62 48" width="31" height="24" aria-hidden="true">
             <rect x="8"  y="5" width="15" height="38" rx="7.5" transform="rotate(18 15.5 24)" fill="currentColor" />
             <rect x="29" y="5" width="15" height="38" rx="7.5" transform="rotate(18 36.5 24)" fill="currentColor" />
           </svg>
           <span className="tn-logo-word">pillar</span>
-        </div>
+        </button>
 
-        <nav className="tn-links">
-          {['My Church', 'Communications', 'Events', 'Content', ...(isAdmin ? ['App', 'Website'] : []), 'Settings'].map(label => (
-            <div key={label} className="tn-item"
-              onMouseEnter={() => openNav(label)}
-              onMouseLeave={closeNav}
-            >
-              <button
-                className={`tn-link ${openMenu === label ? 'active' : ''}`}
-                onClick={() => {
-                  if (label === 'Settings') { setOpenMenu(null); openSettings('general'); return; }
-                  setOpenMenu(openMenu === label ? null : label);
-                }}
-              >
-                {label}
-                {NAV_MENUS[label] && <Icon d={P.chevron} size={16} />}
+        <button ref={menuBtn} type="button" className="tn-menu-btn" aria-haspopup="dialog" aria-expanded={open}
+          onClick={openPanel}>
+          <Icon d={P.menu} size={18} />Menu
+        </button>
+      </header>
+
+      {open && createPortal(
+        <>
+          <div className={`tn-backdrop tn-scrim${closing ? ' out' : ''}`} onClick={() => closePanel()} />
+          <div className={`tn-panel${closing ? ' out' : ''}`} role="dialog" aria-modal="true" aria-label="Menu">
+            <div className="tn-panel-head">
+              <label className="tn-psearch">
+                <Icon d={P.search} size={17} />
+                <input placeholder="Search Pillar" aria-label="Search Pillar" value={query} autoComplete="off"
+                  onChange={e => setQuery(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Escape' && query) { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); setQuery(''); } }} />
+              </label>
+              <button ref={closeBtn} type="button" className="tn-close" aria-label="Close menu" onClick={() => closePanel()}>
+                <Icon d={P.close} size={20} />
               </button>
-
-              {openMenu === label && NAV_MENUS[label] && (
-                <div className="tn-dropdown" onMouseEnter={keepNav} onMouseLeave={closeNav}>
-                  <div className="tn-col">
-                    <p className="tn-heading">{NAV_MENUS[label].left.heading}</p>
-                    {NAV_MENUS[label].left.items.map(item => (
-                      <button key={item.name}
-                        className={`tn-dd-item ${hoveredItem === item.name ? 'hovered' : ''}`}
-                        onMouseEnter={() => setHoveredItem(item.name)}
-                        onClick={() => go(item)}
-                      >
-                        <div className="tn-dd-icon"><Icon d={item.icon} size={24} /></div>
-                        <div className="tn-dd-text">
-                          <p className="tn-dd-name">{item.name}</p>
-                          {item.sub && <p className="tn-dd-sub">{item.sub}</p>}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {NAV_MENUS[label].mid && (
-                    <div className="tn-col mid">
-                      <p className="tn-heading">{NAV_MENUS[label].mid.heading}</p>
-                      {NAV_MENUS[label].mid.items.map(item => (
-                        <button key={item.name}
-                          className={`tn-dd-item ${hoveredItem === item.name ? 'hovered' : ''}`}
-                          onMouseEnter={() => setHoveredItem(item.name)}
-                          onClick={() => go(item)}
-                        >
-                          <div className="tn-dd-icon"><Icon d={item.icon} size={24} /></div>
-                          <div className="tn-dd-text">
-                            <p className="tn-dd-name">{item.name}</p>
-                            {item.sub && <p className="tn-dd-sub">{item.sub}</p>}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="tn-divider" />
-
-                  <div className="tn-col right">
-                    {(() => {
-                      const menu = NAV_MENUS[label];
-                      const active = [...menu.left.items, ...(menu.mid?.items || [])].find(i => i.name === hoveredItem);
-                      if (active?.actions) {
-                        return (<>
-                          <p className="tn-heading">{active.name}</p>
-                          {active.actions.map(a => (
-                            <button key={a} className="tn-action" onClick={() => {
-                              setOpenMenu(null);
-                              setHoveredItem(null);
-                              if (!active.to) { alertDialog(`${active.name} — coming soon.`); return; }
-                              const state = /\b(add|new|compose|create)\b/i.test(a) ? { add: true }
-                                : /\bsend\b/i.test(a) ? { send: true } : undefined;
-                              navigate(active.to, state ? { state } : undefined);
-                            }}>
-                              <Icon d={P.chevron} size={14} />{a}
-                            </button>
-                          ))}
-                        </>);
-                      }
-                      return (<>
-                        <p className="tn-heading">{NAV_MENUS[label].right.heading}</p>
-                        {NAV_MENUS[label].right.items.map(item => (
-                          <button key={item.name} className="tn-dd-item compact">
-                            <div className="tn-dd-icon sm"><Icon d={item.icon} size={18} /></div>
-                            <p className="tn-dd-name">{item.name}</p>
-                          </button>
-                        ))}
-                      </>);
-                    })()}
-                  </div>
-                </div>
-              )}
             </div>
-          ))}
-        </nav>
 
-        <div className="tn-search">
-          <Icon d={P.search} size={16} />
-          <input
-            placeholder="Search…"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => e.key === 'Escape' && setQuery('')}
-          />
-
-          {search && (
-            <>
-              <div className="tn-backdrop click" onClick={() => setQuery('')} />
-              <div className="tn-search-menu">
-                {search.loading && <p className="tn-search-empty">Searching…</p>}
-
-                {search.current.length > 0 && (<>
-                  <p className="tn-heading">In {PAGE_LABELS[location.pathname] || 'this page'}</p>
-                  {search.current.map((r, i) => (
-                    <button key={`c${i}`} className="tn-dd-item compact" onClick={() => goSearch(r)}>
-                      <div className="tn-dd-icon sm"><Icon d={r.icon} size={18} /></div>
-                      <div className="tn-dd-text">
-                        <p className="tn-dd-name">{r.name}</p>
-                        <p className="tn-dd-sub">{r.sub}</p>
-                      </div>
-                    </button>
-                  ))}
-                </>)}
-
-                {search.across.length > 0 && (<>
-                  <p className="tn-heading">Across Pillar</p>
-                  {search.across.map((r, i) => (
-                    <button key={`a${i}`} className="tn-dd-item compact" onClick={() => goSearch(r)}>
-                      <div className="tn-dd-icon sm"><Icon d={r.icon} size={18} /></div>
-                      <div className="tn-dd-text">
-                        <p className="tn-dd-name">{r.name}</p>
-                        <p className="tn-dd-sub">{r.sub}</p>
-                      </div>
-                    </button>
-                  ))}
-                </>)}
-
-                {!search.loading && !search.current.length && !search.across.length && (
-                  <p className="tn-search-empty">No results for "{query}".</p>
+            {query.trim() ? (
+              <div className="tn-presults">
+                {search?.loading && <p className="tn-pempty">Searching…</p>}
+                {results.map((r, i) => (
+                  <button key={i} type="button" className="tn-presult" onClick={() => { setOpen(false); setQuery(''); navigate(r.to, r.state ? { state: r.state } : undefined); }}>
+                    <span className="tn-presult-ic"><Icon d={r.icon} size={18} /></span>
+                    <span className="tn-presult-txt">
+                      <span className="tn-presult-name">{r.name}</span>
+                      <span className="tn-presult-sub">{r.sub} · {r.where}</span>
+                    </span>
+                  </button>
+                ))}
+                {search && !search.loading && results.length === 0 && (
+                  <p className="tn-pempty">No results for “{query.trim()}”.</p>
                 )}
               </div>
-            </>
-          )}
-        </div>
+            ) : (
+              <nav className="tn-plinks" aria-label="Pillar">
+                <button type="button" className={`tn-big${location.pathname === '/' ? ' on' : ''}`} style={{ '--i': n++ }}
+                  aria-current={location.pathname === '/' ? 'page' : undefined} onClick={() => go({ name: 'Home', to: '/' })}>
+                  Home
+                </button>
 
-        <div className="tn-right">
-          <div className="tn-profile">
-            <button className={`tn-avatar ${profileOpen ? 'active' : ''}`} onClick={() => setProfileOpen(o => !o)}>{initials}</button>
-            {profileOpen && (
-              <>
-                <div className="tn-backdrop click" onClick={() => setProfileOpen(false)} />
-                <div className="tn-profile-menu">
-                  <div className="tn-profile-head">
-                    <span className="tn-profile-ava">{initials}</span>
-                    <div className="tn-profile-id">
-                      <span className="tn-profile-name">{profile?.name || 'Signed in'}</span>
-                      {profile?.email && <span className="tn-profile-email">{profile.email}</span>}
+                {groups.map(label => (
+                  <div key={label} className="tn-group">
+                    <button type="button" className={`tn-big${groupHere(label) ? ' on' : ''}`} style={{ '--i': n++ }}
+                      aria-expanded={group === label} onClick={() => setGroup(g => (g === label ? null : label))}>
+                      {label}
+                    </button>
+                    <div className={`tn-sub${group === label ? ' open' : ''}`}>
+                      <div className="tn-sub-in">
+                        {pagesOf(label).map(item => {
+                          const here = isAt(location.pathname, item.to);
+                          return (
+                            <button key={item.name} type="button" tabIndex={group === label ? 0 : -1}
+                              className={`tn-sub-item${here ? ' on' : ''}`} aria-current={here ? 'page' : undefined}
+                              onClick={() => go(item)}>
+                              {item.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
-                  <button className="tn-profile-item" onClick={() => { setProfileOpen(false); openSettings('general'); }}>
-                    <Icon d={P.settings} size={17} />Settings
-                  </button>
-                  <div className="tn-profile-div" />
-                  <button className="tn-profile-item danger" onClick={() => { setProfileOpen(false); signOut(); }}>
-                    <Icon d={P.lock} size={17} />Sign out
-                  </button>
-                </div>
-              </>
+                ))}
+
+                <button type="button" className="tn-big" style={{ '--i': n++ }}
+                  onClick={() => closePanel(() => openSettings('general'))}>
+                  Settings
+                </button>
+              </nav>
             )}
+
+            <div className="tn-pcard">
+              <span className="tn-pcard-ava" aria-hidden="true">{initials}</span>
+              <span className="tn-pcard-id">
+                <span className="tn-pcard-name">{profile?.name || 'Signed in'}</span>
+                {profile?.email && <span className="tn-pcard-email">{profile.email}</span>}
+              </span>
+              <button type="button" className="tn-pcard-out" onClick={() => closePanel(() => signOut())}>
+                <Icon d={P.lock} size={15} />Sign out
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </>,
+        document.body,
+      )}
     </>
   );
 }
