@@ -178,7 +178,7 @@ export default function TopNav() {
 
         <button ref={menuBtn} type="button" className="tn-menu-btn" aria-haspopup="dialog" aria-expanded={open}
           onClick={openPanel}>
-          <Icon d={P.menu} size={18} />Menu
+          Menu
         </button>
       </header>
 
