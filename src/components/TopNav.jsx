@@ -1,4 +1,3 @@
-import { alertDialog } from "../lib/dialog";
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -15,83 +14,41 @@ const PAGE_LABELS = {
   '/members': 'Directory', '/cares/texts': 'Care Texts',
 };
 
-const NAV_MENUS = {
-  'My Church': {
-    left: {
-      heading: 'Ministry',
-      items: [
-        { icon: P.heart,  name: 'Care List',  sub: 'Track pastoral care & visits', to: '/cares', actions: ['Add Care Visit', 'Update Member', 'Edit Member', 'View All'] },
-        { icon: P.users,  name: 'Guest List', sub: 'Manage visitors and guests', to: '/guests', actions: ['Add Guest', 'Send Welcome Email', 'Export List', 'View All'] },
-        { icon: P.person, name: 'Directory',  sub: 'Members and prospects', to: '/members', actions: ['Add Member', 'Edit Member', 'View All'] },
-        { icon: P.shield, name: 'Admin',      sub: 'Dashboard & controls', to: '/admin', actions: ['View Dashboard', 'App Settings', 'Audit Log', 'View All'] },
-      ],
-    },
-    mid: {
-      heading: 'Reporting',
-      items: [
-        { icon: P.grid, name: 'Reports', sub: 'Custom queries & lists', to: '/reports' },
-      ],
-    },
-    right: { heading: 'Quick Actions', items: [
-      { icon: P.form, name: 'Forms' }, { icon: P.folder, name: 'File Sharing' }, { icon: P.doc, name: 'Docs' },
-    ] },
-  },
-  'Communications': {
-    left: { heading: 'Messaging', items: [
-      { icon: P.mail,     name: 'Email',        sub: 'Gmail / Yahoo inbox', to: '/email', actions: ['Compose Email', 'View Inbox', 'Connect Account', 'View All'] },
-      { icon: P.chat,     name: 'SMS',          sub: 'Text the congregation', to: '/sms', actions: ['New Broadcast', 'Manage Contacts', 'Manage Groups', 'View All'] },
-      { icon: P.form,     name: 'RSVP',         sub: 'Sign-up forms on bethesda.rsvp', to: '/rsvps', actions: ['Create form', 'View responses', 'View All'] },
-      { icon: P.announce, name: 'Playbooks / Arcs', sub: 'Promotion arcs for events & ministries', to: '/playbooks', actions: ['New event arc', 'New ministry arc', 'View All'] },
-      { icon: P.radio,    name: 'Director Hub', sub: 'Communications hub',     actions: ['Open Hub', 'Team Broadcast', 'Meeting Notes', 'View All'] },
-    ] },
-    right: { heading: 'Quick Actions', items: [{ icon: P.grid, name: 'Catalog' }, { icon: P.doc, name: 'Pillar' }] },
-  },
-  'Events': {
-    left: { heading: 'Scheduling', items: [
-      { icon: P.calendar, name: 'Calendar',     sub: 'Church schedule & events', to: '/calendar', actions: ['New Event', 'View This Week', 'Manage Recurring', 'View All'] },
-      { icon: P.planner,  name: 'Services',     sub: 'Plan your Sunday service order', to: '/services', actions: ['Create flow', 'Edit flow', 'Send flow'] },
-      { icon: P.form,     name: 'Registration', sub: 'Event sign-ups and forms', actions: ['New Form', 'View Submissions', 'Export Data', 'View All'] },
-    ] },
-    right: { heading: 'Quick Actions', items: [{ icon: P.users, name: 'Attendees' }, { icon: P.grid, name: 'Reports' }] },
-  },
-  'Content': {
-    left: { heading: 'Media', items: [
-      { icon: P.book,   name: 'Sermon Pro',   sub: 'Build and publish sermons', actions: ['New Sermon', 'Upload Video', 'Manage Series', 'View All'] },
-      { icon: P.folder, name: 'File Sharing', sub: 'Staff files and resources', actions: ['Upload File', 'Create Folder', 'Share Link', 'View All'] },
-      { icon: P.doc,    name: 'Docs',         sub: 'Document editor',           actions: ['New Document', 'Recent Files', 'Shared With Me', 'View All'] },
-    ] },
-    right: { heading: 'Quick Actions', items: [{ icon: P.grid, name: 'Catalog' }, { icon: P.form, name: 'Forms' }] },
-  },
-  'App': {
-    left: { heading: 'Bethesda Mobile App', items: [
-      { icon: P.home,     name: 'Home',          sub: 'The cards under the four boxes', to: '/app/home' },
-      { icon: P.announce, name: 'Bulletin',      sub: 'Announcements',                  to: '/app/bulletin' },
-      { icon: P.users,    name: 'Groups',        sub: 'Groups, ministries and cards',   to: '/app/groups' },
-      { icon: P.play,     name: 'Watch',         sub: 'Sermons, videos, resources',     to: '/app/watch' },
-      { icon: P.radio,    name: 'Live',          sub: 'Go live, cards and chat',        to: '/app/live' },
-      { icon: P.chat,     name: 'Notifications', sub: 'A message to every phone',       to: '/app/notifications' },
-      { icon: P.settings, name: 'Settings',      sub: 'Connection and website',         to: '/app/settings' },
-    ] },
-    right: { heading: 'Quick Actions', items: [{ icon: P.radio, name: 'Go Live' }, { icon: P.chat, name: 'Send Notification' }] },
-  },
-  'Website': {
-    left: { heading: 'Bethesda Website', items: [
-      { icon: P.grid,     name: 'Home',       sub: 'Hero, welcome, ministries, photos', to: '/website' },
-      { icon: P.doc,      name: 'About',      sub: 'Story, beliefs and history' },
-      { icon: P.users,    name: 'New Here',   sub: 'What to expect on a first visit' },
-      { icon: P.users,    name: 'Our Team',   sub: 'Pastor and staff directory' },
-      { icon: P.announce, name: 'Give',       sub: 'Ways to give' },
-      { icon: P.folder,   name: 'Child Care', sub: 'Preschool pages' },
-    ] },
-    right: { heading: 'Quick Actions', items: [{ icon: P.link, name: 'View Site' }, { icon: P.calendar, name: 'Calendar' }] },
-  },
-};
+/*
+ * What the menu offers (user, 2026-10-20: "most-used first"). The pages opened
+ * most, in large type; everything else beneath as small pills, still one
+ * click away. Pages that only ever said "coming soon" (Director Hub,
+ * Registration, Sermon Pro, File Sharing, Docs) are left out.
+ *
+ * `match` is the path a page owns when it is wider than `to`: the App's pages
+ * all live under /app. `admin` pages are only offered to admins, as the routes
+ * themselves are.
+ */
+const MOST_USED = [
+  { name: 'Home',       to: '/' },
+  { name: 'Care List',  to: '/cares' },
+  { name: 'Guest List', to: '/guests' },
+  { name: 'Calendar',   to: '/calendar' },
+  { name: 'Texting',    to: '/sms' },
+  { name: 'Email',      to: '/email' },
+];
+
+const EVERYTHING_ELSE = [
+  { name: 'Directory',  to: '/members' },
+  { name: 'Services',   to: '/services' },
+  { name: 'RSVP forms', to: '/rsvps' },
+  { name: 'Playbooks',  to: '/playbooks' },
+  { name: 'Reports',    to: '/reports' },
+  { name: 'Admin',      to: '/admin' },
+  { name: 'App',        to: '/app/home', match: '/app', admin: true },
+  { name: 'Website',    to: '/website', admin: true },
+];
 
 /*
  * The menu: the Pillar mark on the left and one Menu button on the right.
  * The button opens a navy panel in the top-right corner over a blurred page —
- * search at its head, the sections in large type (each opening to its pages),
- * and the signed-in person at its foot.
+ * search at its head, the most-used pages in large type with everything else
+ * as pills beneath them, and the signed-in person at its foot.
  *
  * The scrim keeps the .tn-backdrop class: the App pages' keyboard shortcuts
  * read it as "a menu is up" (layout.jsx's MODAL_UP) and stand down.
@@ -134,8 +91,11 @@ function useFrameGrowsOnScroll() {
   }, []);
 }
 
-const pagesOf = label => [...NAV_MENUS[label].left.items, ...(NAV_MENUS[label].mid?.items || [])];
-const isAt = (path, to) => !!to && (path === to || (to !== '/' && path.startsWith(`${to}/`)));
+/* Is this page the one open? Its own path, or one beneath it (Care Texts is the Care List's). */
+const isAt = (path, item) => {
+  const to = item.match || item.to;
+  return !!to && (path === to || (to !== '/' && path.startsWith(`${to}/`)));
+};
 
 export default function TopNav() {
   const { profile, signOut } = useAuth();
@@ -145,7 +105,6 @@ export default function TopNav() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [group, setGroup] = useState(null);
   const [query, setQuery] = useState('');
   const search = useGlobalSearch(query);
   const menuBtn = useRef(null);
@@ -153,8 +112,8 @@ export default function TopNav() {
   const timer = useRef(null);
   useFrameGrowsOnScroll();
 
-  const groups = ['My Church', 'Communications', 'Events', 'Content', ...(isAdmin ? ['App', 'Website'] : [])];
-  const groupHere = label => pagesOf(label).some(i => isAt(location.pathname, i.to));
+  const rest = EVERYTHING_ELSE.filter(i => !i.admin || isAdmin);
+  const here = item => isAt(location.pathname, item);
 
   const initials = profile?.name
     ? profile.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
@@ -163,7 +122,6 @@ export default function TopNav() {
   function openPanel() {
     clearTimeout(timer.current);
     setClosing(false);
-    setGroup(groups.find(groupHere) || null);
     setOpen(true);
   }
 
@@ -188,9 +146,8 @@ export default function TopNav() {
 
   /* A page opens at once — the new page brings its own menu, closed. */
   function go(item) {
-    if (!item.to) { closePanel(() => alertDialog(`${item.name} — coming soon.`)); return; }
     setOpen(false);
-    navigate(item.to, item.state ? { state: item.state } : undefined);
+    navigate(item.to);
   }
 
   const results = search ? [
@@ -250,39 +207,30 @@ export default function TopNav() {
                 )}
               </div>
             ) : (
-              <nav className="tn-plinks" aria-label="Pillar">
-                <button type="button" className={`tn-big${location.pathname === '/' ? ' on' : ''}`} style={{ '--i': n++ }}
-                  aria-current={location.pathname === '/' ? 'page' : undefined} onClick={() => go({ name: 'Home', to: '/' })}>
-                  Home
-                </button>
-
-                {groups.map(label => (
-                  <div key={label} className="tn-group">
-                    <button type="button" className={`tn-big${groupHere(label) ? ' on' : ''}`} style={{ '--i': n++ }}
-                      aria-expanded={group === label} onClick={() => setGroup(g => (g === label ? null : label))}>
-                      {label}
+              <nav className="tn-pnav" aria-label="Pillar">
+                <div className="tn-plinks">
+                  {MOST_USED.map(item => (
+                    <button key={item.name} type="button" className={`tn-big${here(item) ? ' on' : ''}`} style={{ '--i': n++ }}
+                      aria-current={here(item) ? 'page' : undefined} onClick={() => go(item)}>
+                      {item.name}
                     </button>
-                    <div className={`tn-sub${group === label ? ' open' : ''}`}>
-                      <div className="tn-sub-in">
-                        {pagesOf(label).map(item => {
-                          const here = isAt(location.pathname, item.to);
-                          return (
-                            <button key={item.name} type="button" tabIndex={group === label ? 0 : -1}
-                              className={`tn-sub-item${here ? ' on' : ''}`} aria-current={here ? 'page' : undefined}
-                              onClick={() => go(item)}>
-                              {item.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
 
-                <button type="button" className="tn-big" style={{ '--i': n++ }}
-                  onClick={() => closePanel(() => openSettings('general'))}>
-                  Settings
-                </button>
+                <div className="tn-more" style={{ '--i': n++ }}>
+                  <p className="tn-more-h">Everything else</p>
+                  <div className="tn-more-list">
+                    {rest.map(item => (
+                      <button key={item.name} type="button" className={`tn-pill${here(item) ? ' on' : ''}`}
+                        aria-current={here(item) ? 'page' : undefined} onClick={() => go(item)}>
+                        {item.name}
+                      </button>
+                    ))}
+                    <button type="button" className="tn-pill" onClick={() => closePanel(() => openSettings('general'))}>
+                      Settings
+                    </button>
+                  </div>
+                </div>
               </nav>
             )}
 
