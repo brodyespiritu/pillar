@@ -62,6 +62,22 @@ body {
   #root > :has(.tn-bar) { flex: 1; min-height: 0; height: auto; border-radius: 36px 36px 0 0; overflow: hidden; }
   /* The menu's panel opens inside the card, not over the strip. */
   body:has(#root > * .tn-bar) .tn-panel { top: 48px; right: 30px; max-height: calc(100vh - 64px); }
+
+  /* Scrolled down (TopNav's useFrameGrowsOnScroll), the card grows to the
+     whole window: the frame and the strip give way and its corners square. */
+  #root:has(> * .tn-bar) { transition: padding 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  #root:has(> * .tn-bar)::before {
+    overflow: hidden;
+    transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease;
+  }
+  #root > :has(.tn-bar) { transition: border-radius 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  #root.frame-full:has(> * .tn-bar) { padding: 0; }
+  #root.frame-full:has(> * .tn-bar)::before { height: 0; opacity: 0; }
+  #root.frame-full > :has(.tn-bar) { border-radius: 0; }
+  body:has(#root.frame-full > * .tn-bar) .tn-panel { top: 14px; right: 16px; max-height: calc(100vh - 28px); }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: reduce) {
+  #root:has(> * .tn-bar), #root:has(> * .tn-bar)::before, #root > :has(.tn-bar) { transition: none; }
 }
 
 button { cursor: pointer; font-family: inherit; border: none; outline: none; }

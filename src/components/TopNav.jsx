@@ -100,6 +100,40 @@ const CLOSE_MS = 220;
 const reducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+/*
+ * On a computer the page sits in a rounded card (global.css, "The frame").
+ * Scrolling the page down grows the card to the whole window; back at the top
+ * it settles into its frame again.
+ *
+ * Pages scroll inside their own panes, not the window, so this listens for a
+ * scroll anywhere in the card. Only a pane at least half the window tall, with
+ * more to scroll than the frame gives back, counts: a dropdown list doesn't,
+ * and a page that barely overflows would otherwise flicker as the frame came
+ * and went. The menu is on every framed page, so a new page starts framed.
+ */
+function useFrameGrowsOnScroll() {
+  useEffect(() => {
+    const root = document.getElementById('root');
+    if (!root) return undefined;
+    const onScroll = e => {
+      const t = e.target;
+      if (!t || t.nodeType !== 1 || !root.contains(t)) return;   // an element in the card, not the document
+      if (t.clientHeight < window.innerHeight * 0.5) return;
+      const full = root.classList.contains('frame-full');
+      /* Room is only asked for on the way out: growing the card makes the
+         pane taller, and a page left with too little to scroll must still
+         settle back into its frame at the top. */
+      if (!full && t.scrollTop > 24 && t.scrollHeight - t.clientHeight >= 160) root.classList.add('frame-full');
+      else if (full && t.scrollTop < 8) root.classList.remove('frame-full');
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      root.classList.remove('frame-full');
+    };
+  }, []);
+}
+
 const pagesOf = label => [...NAV_MENUS[label].left.items, ...(NAV_MENUS[label].mid?.items || [])];
 const isAt = (path, to) => !!to && (path === to || (to !== '/' && path.startsWith(`${to}/`)));
 
@@ -117,6 +151,7 @@ export default function TopNav() {
   const menuBtn = useRef(null);
   const closeBtn = useRef(null);
   const timer = useRef(null);
+  useFrameGrowsOnScroll();
 
   const groups = ['My Church', 'Communications', 'Events', 'Content', ...(isAdmin ? ['App', 'Website'] : [])];
   const groupHere = label => pagesOf(label).some(i => isAt(location.pathname, i.to));
