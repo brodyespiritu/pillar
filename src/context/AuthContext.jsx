@@ -54,13 +54,28 @@ export function AuthProvider({ children }) {
    * either way — only the state change waits.
    */
   async function verifyPin(pin, holdMs = 0) {
+    if (!(await checkPin(pin))) return false;
+    unlock(holdMs);
+    return true;
+  }
+
+  /* The PIN's answer alone, without opening the lock — turning Touch ID on
+     asks for the PIN first, and opens the lock only once that is done. */
+  async function checkPin(pin) {
     if (!user) return false;
     const { data, error } = await supabase.rpc('verify_pin', { input: pin });
     if (error) { console.error('verify_pin', error.message); return false; }
-    if (data !== true) return false;
+    return data === true;
+  }
+
+  /*
+   * Open the lock. Called after a right PIN, or after Touch ID (lib/touchId.js)
+   * has read a finger the system accepts for the signed-in person's computer.
+   */
+  function unlock(holdMs = 0) {
+    if (!user) return;
     if (holdMs > 0) setTimeout(() => setPinVerified(true), holdMs);
     else setPinVerified(true);
-    return true;
   }
 
   // Set (or change) the current user's PIN — hashed server-side.
@@ -86,7 +101,7 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       user, profile, pinVerified, loading,
-      signInWithEmail, signInWithGoogle, verifyPin, setPin, completeOnboarding, signOut,
+      signInWithEmail, signInWithGoogle, verifyPin, checkPin, unlock, setPin, completeOnboarding, signOut,
     }}>
       {children}
     </AuthContext.Provider>

@@ -29,3 +29,10 @@ mailparse = "0.15"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "native-tls"] }
 base64 = "0.22"
 
+# Touch ID on the lock screen (src/touchid.rs): the system prompt, through LocalAuthentication.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+objc2-local-authentication = { version = "0.3", features = ["LAContext", "block2"] }
+

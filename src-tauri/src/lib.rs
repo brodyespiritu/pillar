@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod mail;
+mod touchid;
 
 use tauri::Manager;
 
@@ -51,7 +52,9 @@ pub fn run() {
             open_calendar_widget,
             mail::email_test,
             mail::email_fetch,
-            mail::email_send
+            mail::email_send,
+            touchid::touch_id_available,
+            touchid::touch_id
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

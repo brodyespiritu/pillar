@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { initials as initialsOf } from '../../lib/members';
 import { tapSelect, tapSaved, tapFailed } from '../../lib/haptics';
+import { touchIdAvailable, touchIdOn, touchIdTurnOn, touchIdCheck, touchIdName, inApp } from '../../lib/touchId';
 /* Someone at a laptop with Pillar's Home on the screen — the screen swapped in
    for the photo's own, at its angle, so it reads as the real thing. */
 import laptopPhoto from '../../assets/pin-laptop.jpg';
@@ -53,12 +54,49 @@ const KEYS = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['', '0', '⌫'
 const PRESS_MS = 190;
 const POP_MS = 430;
 
+/*
+ * The fingerprint, as separate ridges so each can light on its own (Lucide's
+ * "fingerprint", ISC). RIDGE_ORDER is when each one turns red once a finger is
+ * recognised — from the centre outwards, the way a reader sweeps.
+ */
+const RIDGES = [
+  'M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4',
+  'M14 13.12c0 2.38 0 6.38-1 8.88',
+  'M17.29 21.02c.12-.6.43-2.3.5-3.02',
+  'M2 12a10 10 0 0 1 18-6',
+  'M2 16h.01',
+  'M21.8 16c.2-2 .131-5.354 0-6',
+  'M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2',
+  'M8.65 22c.21-.66.45-1.32.57-2',
+  'M9 6.8a6 6 0 0 1 9 5.2v2',
+];
+const RIDGE_ORDER = [0, 1, 5, 7, 8, 6, 3, 4, 2];
+/* How long the red sweep plays before the lock opens. */
+const READ_MS = 1200;
+
 export default function PINPage({ overlay = false }) {
-  const { profile, verifyPin, signOut } = useAuth();
+  const { user, profile, verifyPin, checkPin: pinIsRight, unlock, signOut } = useAuth();
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
   const [phase, setPhase] = useState('locked');   // locked | pressing | open
+
+  /*
+   * Touch ID (lib/touchId.js). `touch` is what this computer can do for this
+   * person: 'unknown' while asking, 'none' (no sensor), 'offer' (a sensor, not
+   * turned on yet) or 'on'. Turning it on takes the PIN first (`enrol` asked
+   * for, then `enrolling` once the PIN was right); `usePin` is someone who
+   * would rather type. `read` is the fingerprint's own state: idle, reading
+   * (the system prompt is up), ok (the red sweep) or fail.
+   */
+  const name = touchIdName();
+  const [touch, setTouch] = useState('unknown');
+  const [usePin, setUsePin] = useState(false);
+  const [enrol, setEnrol] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  const [read, setRead] = useState('idle');
+  const [fpMsg, setFpMsg] = useState('');
+  const fingerView = enrolling || (touch === 'on' && !usePin);
 
   /* The key last typed on a keyboard, lit on the keypad for a moment so the
      press shows where a tap would have. */
@@ -70,7 +108,9 @@ export default function PINPage({ overlay = false }) {
   const busy = phase !== 'locked';
 
   function pressKey(k) {
-    if (busy) return;
+    if (busy || enrolling || read === 'ok') return;
+    /* Typing a digit over the fingerprint means the PIN, so bring the keypad. */
+    if (fingerView) setUsePin(true);
     if (k === '⌫') { tapSelect(); setPin(p => p.slice(0, -1)); setError(''); return; }
     if (!k || pin.length >= 4) return;
     tapSelect();
@@ -108,8 +148,8 @@ export default function PINPage({ overlay = false }) {
   }, []);
 
   async function checkPin(entered) {
-    /* Hold the screen open long enough for the lock to finish. */
-    const ok = await verifyPin(entered, PRESS_MS + POP_MS);
+    /* Turning Touch ID on: the PIN first, then the finger, then the lock. */
+    const ok = enrol ? await pinIsRight(entered) : await verifyPin(entered, PRESS_MS + POP_MS);
     if (!ok) {
       tapFailed();
       setError('Incorrect PIN');
@@ -118,9 +158,84 @@ export default function PINPage({ overlay = false }) {
       return;
     }
     tapSaved();
+    if (enrol) {
+      setEnrolling(true);
+      /* A browser asks only in answer to a click; the app asks straight away. */
+      setFpMsg(inApp() ? '' : 'Click the fingerprint, then touch the sensor.');
+      return;
+    }
+    openLock();
+  }
+
+  /* Hold the screen long enough for the lock to finish. */
+  function openLock() {
     setPhase('pressing');
+    unlock(PRESS_MS + POP_MS);
     setTimeout(() => setPhase('open'), PRESS_MS);
   }
+
+  /* The finger was read and accepted: the ridges light red, then the lock opens. */
+  function recognised() {
+    tapSaved();
+    setRead('ok');
+    setFpMsg('');
+    setTimeout(openLock, READ_MS);
+  }
+
+  function notRecognised(message) {
+    tapFailed();
+    setRead('fail');
+    setFpMsg(message);
+    setTimeout(() => setRead('idle'), 600);
+  }
+
+  async function tryFinger() {
+    if (read === 'reading' || read === 'ok' || busy) return;
+    setRead('reading');
+    setFpMsg('');
+    const r = await touchIdCheck(user?.id);
+    if (r === 'ok') recognised();
+    else if (r === 'tap') { setRead('idle'); setFpMsg(`Click the fingerprint to use ${name}.`); }
+    else notRecognised('That didn’t work. Click the fingerprint to try again.');
+  }
+
+  async function turnOn() {
+    if (read === 'reading' || read === 'ok') return;
+    setRead('reading');
+    setFpMsg('');
+    if (await touchIdTurnOn(user)) { setTouch('on'); recognised(); }
+    else { setRead('idle'); setFpMsg(`${name} wasn’t turned on. Click the fingerprint to try again, or skip.`); }
+  }
+
+  /* Can this computer read a finger, and has this person turned it on here? */
+  useEffect(() => {
+    let live = true;
+    touchIdAvailable().then(can => {
+      if (!live) return;
+      setTouch(!can ? 'none' : touchIdOn(user?.id) ? 'on' : 'offer');
+    });
+    return () => { live = false; };
+  }, [user?.id]);
+
+  /* Once it's on, ask straight away — the Mac app's prompt and most browsers
+     need no click; Safari answers 'tap', and the line says to click. */
+  const asked = useRef(false);
+  useEffect(() => {
+    if (touch !== 'on' || usePin || asked.current) return;
+    asked.current = true;
+    const t = setTimeout(tryFinger, 350);
+    return () => clearTimeout(t);
+  }, [touch, usePin]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* The app asks the system itself, which needs no click, so enrolling starts at once there. */
+  useEffect(() => {
+    if (enrolling && read === 'idle' && inApp()) turnOn();
+  }, [enrolling]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lead = enrolling ? `One touch to turn on ${name}.`
+    : fingerView ? `Use ${name} to unlock Pillar.`
+    : enrol ? `Enter your PIN, then touch the sensor to turn on ${name}.`
+    : 'Type or tap your PIN to unlock Pillar.';
 
   return (
     <div className={`pin-wrap ${overlay ? 'overlay' : ''}`}>
@@ -150,8 +265,28 @@ export default function PINPage({ overlay = false }) {
           <p className="pin-name">{profile?.name ?? 'Staff'}</p>
           {/* Computer only: the column's heading and the line under it. */}
           <h1 className="pin-hello">Welcome back, {first}</h1>
-          <p className="pin-lead">Type or tap your PIN to unlock Pillar.</p>
+          <p className="pin-lead">{lead}</p>
 
+          {fingerView ? (
+            <div className="pin-fp-wrap">
+              <button type="button" className={`pin-fp ${read}`} onClick={enrolling ? turnOn : tryFinger}
+                aria-label={enrolling ? `Turn on ${name}` : `Unlock with ${name}`} disabled={busy}>
+                <svg viewBox="0 0 24 24" className="pin-fp-svg" aria-hidden="true">
+                  <g className="pin-fp-base">{RIDGES.map((d, i) => <path key={i} d={d} />)}</g>
+                  <g className="pin-fp-red">
+                    {RIDGES.map((d, i) => <path key={i} d={d} pathLength="1" style={{ '--n': RIDGE_ORDER[i] }} />)}
+                  </g>
+                </svg>
+              </button>
+              <p className="pin-fp-msg" role="status">{fpMsg || ' '}</p>
+              {enrolling ? (
+                <button type="button" className="pin-alt" onClick={openLock} disabled={busy || read === 'ok'}>Skip for now</button>
+              ) : (
+                <button type="button" className="pin-alt" onClick={() => { setUsePin(true); setFpMsg(''); }} disabled={busy || read === 'ok'}>Use PIN instead</button>
+              )}
+            </div>
+          ) : (
+          <>
           <div className={`pin-dots ${shake ? 'shake' : ''}`}>
             {[0, 1, 2, 3].map(i => (
               <span key={i} className={`pin-dot ${pin.length > i ? 'filled' : ''} ${error ? 'error' : ''}`} />
@@ -176,6 +311,18 @@ export default function PINPage({ overlay = false }) {
               </div>
             ))}
           </div>
+
+          {touch === 'on' && (
+            <button type="button" className="pin-alt" onClick={() => { setUsePin(false); tryFinger(); }}>Use {name} instead</button>
+          )}
+          {touch === 'offer' && (
+            <button type="button" className={`pin-alt${enrol ? ' on' : ''}`} aria-pressed={enrol}
+              onClick={() => setEnrol(e => !e)}>
+              {enrol ? `${name} turns on after your PIN` : `Unlock with ${name} next time`}
+            </button>
+          )}
+          </>
+          )}
 
           <p className="pin-switch">
             <span className="pin-notme">Not {first}? </span>
