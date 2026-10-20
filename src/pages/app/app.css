@@ -1,5 +1,5 @@
 /* ═══ Bethesda App admin module ═══ */
-.ap-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--surface); }
+.ap-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .ap-scroll { flex: 1; overflow-y: auto; }
 .ap-container { max-width: 1120px; margin: 0 auto; padding: 30px 28px 72px; }
 

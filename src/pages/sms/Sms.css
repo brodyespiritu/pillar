@@ -4,7 +4,7 @@
  * page itself is light (.sms-light, below).
  */
 .sms-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #2C3A4B; }
-.sms-scroll { flex: 1; overflow-y: auto; background: var(--surface); }
+.sms-scroll { flex: 1; overflow-y: auto; background: var(--page); }
 /*
  * The page fills the window, the way the guests conversations screen does.
  * Blocks that are read — the composer, the lists — still cap themselves, so a
@@ -32,7 +32,7 @@
  */
 .sms-wrap.sms-light { --hist-w: 272px; background: var(--bg); }
 @media (max-width: 1100px) { .sms-wrap.sms-light { --hist-w: 230px; } }
-.sms-scroll.chat { background: var(--surface); }
+.sms-scroll.chat { background: var(--page); }
 /*
  * The sidebar's colour runs the full height of the window: the strip behind
  * the menu bar is painted to match it, edge and all, so the sidebar reads as
@@ -42,7 +42,7 @@
   background: linear-gradient(to right,
     var(--bg) 0 calc(var(--hist-w) - 1px),
     var(--border) calc(var(--hist-w) - 1px) var(--hist-w),
-    var(--surface) var(--hist-w));
+    var(--page) var(--hist-w));
 }
 
 
@@ -262,7 +262,7 @@
 .sms-chat-dock {
   flex-shrink: 0; max-height: 62vh; overflow-y: auto;
   padding: 10px clamp(16px, 3vw, 44px) 18px;
-  background: var(--surface);
+  background: var(--page);
 }
 
 /* A past send, opened from the history. */

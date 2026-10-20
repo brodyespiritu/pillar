@@ -3,7 +3,7 @@
  * type, a segmented progress bar, wide two-up cards — in Pillar's own typeface
  * rather than the mock's monospace.
  */
-.pb-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--surface); }
+.pb-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .pb-scroll { flex: 1; overflow-y: auto; }
 .pb-container { max-width: 1440px; margin: 0 auto; padding: 40px 36px 72px; }
 

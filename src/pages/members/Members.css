@@ -1,4 +1,4 @@
-.mbr-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--surface); }
+.mbr-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .mbr-scroll { flex: 1; overflow-y: auto; }
 .mbr-container { max-width: 1120px; margin: 0 auto; padding: 40px 32px 56px; }
 

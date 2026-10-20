@@ -2,6 +2,7 @@
   color-scheme: light;
   --bg: #F8FAFD;
   --surface: #FFFFFF;
+  --page: var(--surface);   /* a page's own ground — very light grey inside the frame, below */
   --surface-2: #F1F5FB;
   --border: #E7EDF6;
   --text: #0B3558;
@@ -41,24 +42,26 @@ body {
 
 /*
  * The frame, after America.gov (user, 2026-10-19): on a computer every page
- * with the menu sits in one large rounded card, inset from a navy frame, with
- * the church's name in the strip above it.
+ * with the menu sits in one large rounded card, inset from a light blue-grey
+ * frame, with the church's name in the strip above it. Inside the card the
+ * page's ground is a very light grey (--page), so white cards stand off it.
  *
  * It keys off the menu bar being on the page, so sign-in, the PIN screen, the
- * public RSVP pages and phones are left alone. The page's own box keeps its
- * colour; only its height gives way to the frame, and its corners round off.
+ * public RSVP pages and phones are left alone, white. Only the page's height
+ * gives way to the frame, and its corners round off.
  */
 @media (min-width: 768px) {
-  body:has(#root > * .tn-bar) { background: #0A1B30; }
-  #root:has(> * .tn-bar) { box-sizing: border-box; padding: 0 14px 14px; background: #0A1B30; }
+  body:has(#root > * .tn-bar) { background: #E3E9F1; }
+  #root:has(> * .tn-bar) { box-sizing: border-box; padding: 0 14px; background: #E3E9F1; --page: #F5F6F8; }
   #root:has(> * .tn-bar)::before {
     content: 'Pillar for Bethesda Baptist Church';
     flex: none; height: 34px; display: flex; align-items: center; justify-content: center;
-    font-size: 13px; font-weight: 500; letter-spacing: 0.1px; color: rgba(255, 255, 255, 0.66);
+    font-size: 13px; font-weight: 500; letter-spacing: 0.1px; color: var(--text-2);
   }
-  #root > :has(.tn-bar) { flex: 1; min-height: 0; height: auto; border-radius: 36px; overflow: hidden; }
+  /* Rounded at the top only: the card runs on down past the bottom of the window. */
+  #root > :has(.tn-bar) { flex: 1; min-height: 0; height: auto; border-radius: 36px 36px 0 0; overflow: hidden; }
   /* The menu's panel opens inside the card, not over the strip. */
-  body:has(#root > * .tn-bar) .tn-panel { top: 48px; right: 30px; max-height: calc(100vh - 62px); }
+  body:has(#root > * .tn-bar) .tn-panel { top: 48px; right: 30px; max-height: calc(100vh - 64px); }
 }
 
 button { cursor: pointer; font-family: inherit; border: none; outline: none; }

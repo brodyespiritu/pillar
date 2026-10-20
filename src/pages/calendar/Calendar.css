@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--page);
 }
 
 /* ── Toolbar ── */

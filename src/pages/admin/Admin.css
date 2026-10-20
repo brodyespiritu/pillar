@@ -1,4 +1,4 @@
-.adm-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--surface); }
+.adm-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .adm-scroll { flex: 1; overflow-y: auto; }
 .adm-container { max-width: 1240px; margin: 0 auto; padding: 36px 28px 56px; }
 
