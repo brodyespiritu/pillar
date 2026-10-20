@@ -24,8 +24,8 @@ create table if not exists sms_workflows (
   name        text,
   enabled     boolean not null default false,
   enabled_at  timestamptz,
-  trigger     jsonb not null default '{}'::jsonb,   -- { source: 'cares', event: 'added' | 'note', who: 'directory' | 'anyone' }
-  action      jsonb not null default '{}'::jsonb,   -- { kind: 'text', to: 'person', body: 'template with {name} {first name} {care reason}' }
+  trigger     jsonb not null default '{}'::jsonb,   -- { source: 'cares', event: 'added' | 'note', who: 'anyone' | 'directory' | 'people' | 'groups', people: [church_members.id], groups: [sms_groups.id] }
+  action      jsonb not null default '{}'::jsonb,   -- { steps: [{ id, when: 'start' | 'reply', reply: 'yes' | 'no' | 'any', to: [{ type: 'person' | 'member' | 'group', id }], body }] }
   created_at  timestamptz default now(),
   updated_at  timestamptz default now()
 );
@@ -41,6 +41,20 @@ create table if not exists sms_workflow_runs (
 );
 
 create index if not exists idx_sms_workflow_runs_workflow on sms_workflow_runs(workflow_id);
+
+-- ── Steps (user, 2026-10-20: "it needs to be more detailed") ──
+-- A workflow now has steps: the first text, and texts for when somebody
+-- replies to it. A decision is per step, so the one-per-record rule becomes
+-- one per record per step; and the first text remembers which numbers it went
+-- to (last ten digits), so a reply from one of them can be recognised.
+alter table sms_workflow_runs add column if not exists step    text   not null default 'start';
+alter table sms_workflow_runs add column if not exists sent_to text[] not null default '{}';
+alter table sms_workflow_runs drop constraint if exists sms_workflow_runs_workflow_id_source_id_key;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'sms_workflow_runs_step_key') then
+    alter table sms_workflow_runs add constraint sms_workflow_runs_step_key unique (workflow_id, source_id, step);
+  end if;
+end $$;
 
 alter table sms_workflows     enable row level security;
 alter table sms_workflow_runs enable row level security;
