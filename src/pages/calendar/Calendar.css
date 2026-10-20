@@ -3,9 +3,10 @@
    calendar itself, everything else straight on the page. */
 .cal-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .cal-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* The whole width of the window (user, 2026-10-20: "extend the width … so it's not so cramped"). */
 .cal-page {
-  max-width: 1440px; margin: 0 auto; padding: 28px 32px 72px; box-sizing: border-box;
-  display: flex; align-items: flex-start; gap: 32px;
+  padding: 28px 56px 72px; box-sizing: border-box;
+  display: flex; align-items: flex-start; gap: 40px;
 }
 
 /* ── Left: new event, the small month, what shows, templates ── */
@@ -354,4 +355,20 @@ body.cal-dragging .hv-bar { pointer-events: none; }
 }
 @media (max-width: 720px) {
   .cw-cats { grid-template-columns: 1fr; }
+}
+
+/* ── Coming in (user, 2026-10-20: "when calendar loads, make sure it animates in") ──
+   The left column, the heading and the card rise into place one after another;
+   then the events settle in day by day (--d, set per event). A new week, month
+   or view comes in the same way. */
+@keyframes calRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes calPop  { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes calSweep { from { transform: scaleX(0); } to { transform: none; } }
+.cal-side { animation: calRise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.cal-head { animation: calRise 0.55s 0.06s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.cal-card { animation: calRise 0.6s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.hv-ev, .hv-bar, .mw-bar { animation: calPop 0.45s var(--d, 0.2s) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.hv-now { transform-origin: left center; animation: calSweep 0.7s 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .cal-side, .cal-head, .cal-card, .hv-ev, .hv-bar, .mw-bar, .hv-now { animation: none; }
 }

@@ -455,12 +455,12 @@ function MonthView({ cursor, events, onDay, onEvent, onMenu }) {
       <div className="mv-weekdays">
         {WEEKDAYS.map(d => <div key={d} className="mv-weekday">{d}</div>)}
       </div>
-      {weeks.map(week => <MonthWeek key={iso(week[0])} week={week} events={events} curMonth={curMonth} onDay={onDay} onEvent={onEvent} onMenu={onMenu} />)}
+      {weeks.map((week, wi) => <MonthWeek key={iso(week[0])} row={wi} week={week} events={events} curMonth={curMonth} onDay={onDay} onEvent={onEvent} onMenu={onMenu} />)}
     </div>
   );
 }
 
-function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
+function MonthWeek({ row, week, events, curMonth, onDay, onEvent, onMenu }) {
   const weekStart = week[0], weekEnd = week[6];
   const wsISO = iso(weekStart), weISO = iso(weekEnd);
 
@@ -503,6 +503,7 @@ function MonthWeek({ week, events, curMonth, onDay, onEvent, onMenu }) {
               gridColumn: `${seg.col + 1} / span ${seg.span}`,
               gridRow: seg.lane + 1,
               '--cc': catColor(seg.ev.category),
+              '--d': `${160 + row * 50 + seg.col * 25}ms`,
             }}
             onClick={e => { e.stopPropagation(); onEvent(seg.ev); }}
             onContextMenu={e => onMenu(e, seg.ev)}>
@@ -619,7 +620,7 @@ function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot
             <div className="hv-bars" style={{ gridColumn: `2 / span ${days.length}`, gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
               {placed.map(b => (
                 <button key={b.key} type="button" className={`hv-bar${b.off ? ' off' : ''}`}
-                  style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1, '--cc': b.ev ? catColor(b.ev.category) : undefined }}
+                  style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1, '--cc': b.ev ? catColor(b.ev.category) : undefined, '--d': `${160 + b.col * 45}ms` }}
                   title={b.off?.reason || undefined}
                   onClick={e => { e.stopPropagation(); if (b.off) onOff(b.off); else onEvent(b.ev); }}
                   onContextMenu={b.ev ? e => onMenu(e, b.ev) : undefined}>
@@ -644,7 +645,7 @@ function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot
                 <div key={h} className="hv-slot" style={{ height: hourPx }} data-drop-date={iso(d)} data-drop-hour={h}
                   onClick={() => onSlot(d)} />
               ))}
-              {perDay[di].map(({ ev, s, e, lane, cols: n }) => {
+              {perDay[di].map(({ ev, s, e, lane, cols: n }, k) => {
                 const h = Math.max(y(e) - y(s) - 3, 22);
                 return (
                   <button key={ev.id} type="button" className={`hv-ev${n > 1 ? ' tight' : ''}`}
@@ -652,6 +653,7 @@ function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot
                       top: y(s) + 1, height: h,
                       left: `calc(${(lane / n) * 100}% + 3px)`, width: `calc(${100 / n}% - 6px)`,
                       '--cc': catColor(ev.category),
+                      '--d': `${200 + di * 45 + k * 30}ms`,
                     }}
                     onClick={ev2 => { ev2.stopPropagation(); onEvent(ev); }}
                     onContextMenu={e2 => onMenu(e2, ev)}>
