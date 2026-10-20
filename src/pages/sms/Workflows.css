@@ -1,0 +1,152 @@
+/* ═══ Texting workflows: if this happens, draft that text ═══ */
+
+.wf { display: flex; flex-direction: column; gap: 26px; padding: 8px 0 48px; }
+.wf-loading { margin: 0; padding: 24px 0; font-size: 14px; color: var(--text-2); }
+
+.wf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.wf-title { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.wf-sub { margin: 6px 0 0; max-width: 540px; font-size: 14.5px; line-height: 1.5; color: var(--text-2); }
+.wf-h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.wf-h3 span {
+  padding: 1px 8px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+
+/* The + — small beside the heading once there is something; large on the blank page. */
+.wf-add {
+  flex: none; width: 48px; height: 48px; border: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--text); color: #fff; box-shadow: 0 8px 20px rgba(11, 53, 88, 0.18);
+  transition: transform 0.14s, background 0.14s;
+}
+.wf-add:hover { background: #082A47; }
+.wf-add:active { transform: scale(0.95); }
+.wf-add.big { width: 88px; height: 88px; }
+.wf-empty {
+  min-height: 380px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+}
+.wf-empty p { margin: 0; font-size: 15px; font-weight: 500; color: var(--text-2); }
+
+/* Choosing where a workflow starts. */
+.wf-choose {
+  display: flex; flex-direction: column; gap: 16px; padding: 24px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.wf-choose-top { display: flex; align-items: center; justify-content: space-between; }
+.wf-icon {
+  width: 36px; height: 36px; border: none; border-radius: 50%; background: none; color: var(--text-2);
+  display: flex; align-items: center; justify-content: center;
+}
+.wf-icon:hover { background: var(--surface-2); color: var(--text); }
+.wf-starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.wf-start {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px;
+  border: 1px solid var(--border); border-radius: 18px; background: var(--surface); text-align: left;
+  transition: background 0.14s, border-color 0.14s;
+}
+.wf-start:hover { background: var(--surface-2); border-color: #C6D5EC; }
+.wf-start-ic {
+  width: 40px; height: 40px; margin-bottom: 6px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent);
+}
+.wf-start-t { font-size: 16px; font-weight: 600; color: var(--text); }
+.wf-start-s { font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+
+/* A workflow. */
+.wf-list { display: flex; flex-direction: column; gap: 12px; }
+.wf-flow {
+  padding: 22px 24px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.wf-flow-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.wf-flow-name {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0;
+  border: none; background: none; text-align: left;
+}
+.wf-flow-title { font-size: 16.5px; font-weight: 600; color: var(--text); }
+.wf-flow-desc { font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+
+.wf-switch { flex: none; display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
+.wf-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.wf-switch-track {
+  width: 44px; height: 26px; border-radius: 999px; background: #D3DBE5; padding: 3px; box-sizing: border-box;
+  transition: background 0.18s;
+}
+.wf-switch-track span {
+  display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(11, 53, 88, 0.25); transition: transform 0.18s;
+}
+.wf-switch input:checked + .wf-switch-track { background: var(--green); }
+.wf-switch input:checked + .wf-switch-track span { transform: translateX(18px); }
+.wf-switch input:focus-visible + .wf-switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-switch-label { min-width: 24px; font-size: 13.5px; font-weight: 600; color: var(--text-2); }
+.wf-flow.on .wf-switch-label { color: var(--green); }
+
+.wf-flow-body { display: flex; flex-direction: column; gap: 16px; margin-top: 22px; }
+.wf-field { display: flex; flex-direction: column; gap: 6px; }
+.wf-field-l { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.wf-field input, .wf-field textarea, .wf-draft textarea {
+  width: 100%; box-sizing: border-box; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 12px; background: #fff;
+  font: inherit; font-size: 15px; line-height: 1.5; color: var(--text); resize: vertical;
+}
+.wf-field input:focus, .wf-field textarea:focus, .wf-draft textarea:focus { outline: none; border-color: var(--accent); }
+
+/* The if/then sentence: words in grey, blanks as pills. */
+.wf-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wf-word { min-width: 36px; font-size: 15px; font-weight: 600; color: var(--text-2); }
+.pill.wf-pill { min-height: 40px; padding: 0 14px; border-color: transparent; background: var(--accent-soft); color: var(--accent); font-size: 14.5px; }
+.pill.wf-pill svg { color: var(--accent); }
+.pill.wf-pill:hover, .pill.wf-pill.open { border-color: #BFD5F5; color: var(--accent); }
+
+.wf-tokens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -6px; }
+.wf-tokens > span { margin-right: 2px; font-size: 13px; color: var(--text-2); }
+.wf-token {
+  padding: 5px 11px; border: none; border-radius: 999px; background: var(--surface-2);
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+.wf-token:hover { background: #E3EBF6; }
+
+.wf-example {
+  margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--surface-2);
+  font-size: 14px; line-height: 1.5; color: var(--text);
+}
+.wf-example span {
+  display: block; margin-bottom: 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.8px;
+  text-transform: uppercase; color: var(--text-2);
+}
+
+.wf-flow-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.wf-state { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.wf-delete {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px;
+  border: none; border-radius: 10px; background: none; font-size: 13.5px; font-weight: 600; color: var(--red);
+}
+.wf-delete:hover { background: var(--red-soft); }
+
+/* Drafted texts, waiting for a person. */
+.wf-waiting { display: flex; flex-direction: column; gap: 12px; }
+.wf-draft {
+  display: flex; flex-direction: column; gap: 10px; padding: 18px 20px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+}
+.wf-draft-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.wf-draft-who { font-size: 15.5px; font-weight: 600; color: var(--text); }
+.wf-draft-meta { font-size: 13px; color: var(--text-2); }
+.wf-draft-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wf-draft-to { flex: 1; min-width: 160px; font-size: 13px; color: var(--text-2); }
+.wf-draft-err { color: var(--red); }
+.wf-skip, .wf-send {
+  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px;
+  border: none; border-radius: 999px; font-size: 14px; font-weight: 600;
+}
+.wf-skip { background: var(--surface-2); color: var(--text); }
+.wf-skip:hover:not(:disabled) { background: #E3EBF6; }
+.wf-send { background: var(--accent); color: #fff; }
+.wf-send:hover:not(:disabled) { background: var(--accent-hover); }
+.wf-skip:disabled, .wf-send:disabled { opacity: 0.5; }
+
+.wf-add:focus-visible, .wf-start:focus-visible, .wf-flow-name:focus-visible, .wf-token:focus-visible,
+.wf-delete:focus-visible, .wf-skip:focus-visible, .wf-send:focus-visible, .wf-icon:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}

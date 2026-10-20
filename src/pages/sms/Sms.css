@@ -74,6 +74,11 @@
 .sms-side-item.on { background: #E6EDF7; font-weight: 600; }
 .sms-side-item.on svg { color: var(--text); }
 .sms-side-item:disabled { opacity: 0.45; }
+.sms-side-count {
+  margin-left: auto; min-width: 20px; padding: 1px 7px; box-sizing: border-box; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .sms-hist-h { margin: 18px 12px 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .sms-hist-empty { margin: 4px 12px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .sms-hist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -271,7 +276,9 @@
   border: none; border-radius: 8px; background: none;
   font-size: 12.5px; font-weight: 600; color: var(--accent);
 }
-.sms-reuse:hover { background: var(--accent-soft); }
+.sms-reuse:hover:not(:disabled) { background: var(--accent-soft); }
+.sms-reuse:disabled { color: var(--text-2); cursor: default; }
+.sms-past-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .sms-past-tally {
   align-self: flex-start; margin: 0; padding: 8px 14px; border-radius: 999px;
   background: var(--green-soft); color: var(--text); font-size: 13.5px;

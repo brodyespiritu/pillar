@@ -25,6 +25,8 @@ import { buildHistory } from '../../lib/smsHistory';
 import { pollOptions, pollChoice } from '../../lib/poll';
 import RsvpLink, { MenuEditor } from './RsvpLink';
 import DeaconMessages from './DeaconMessages';
+import Workflows from './Workflows';
+import { countWaiting } from '../../lib/workflows';
 import { SmsMeterBox, SmsCostLine } from './SmsMeter';
 import { meterText, money } from '../../lib/smsMeter';
 import { canSeeDeaconMessages } from '../../lib/deaconMessages';
@@ -58,6 +60,8 @@ const SECTIONS = [
   { key: 'library',  name: 'Library',  icon: P.book },
   { key: 'contacts', name: 'Contacts', icon: P.person },
   { key: 'groups',   name: 'Groups',   icon: P.users },
+  /* If/then texts drafted for staff to send (Workflows.jsx). */
+  { key: 'workflow', name: 'Workflow', icon: P.repeat },
 ];
 
 /* Tabs that fill the window rather than sitting in a column of text. */
@@ -86,6 +90,8 @@ export default function SmsPage() {
   );
   const [contacts, setContacts] = useState(() => remembered(owner, 'contacts', { rows: [], missing: false }));
   const [threads, setThreads] = useState(() => remembered(owner, 'threads', { rows: [], missing: false }));
+  /* The message log comes last; until it does, nobody can be counted as not having answered. */
+  const [threadsReady, setThreadsReady] = useState(() => remembered(owner, 'threads', null) !== null);
   const [groups, setGroups] = useState(() => remembered(owner, 'groups', { rows: [], missing: false }));
   const [members, setMembers] = useState(() => remembered(owner, 'members', [])); // group memberships
   const [library, setLibrary] = useState(() => remembered(owner, 'library', { rows: [], missing: false }));
@@ -118,13 +124,21 @@ export default function SmsPage() {
       fetchMemberships().then(keep('members', setMembers)),
       fetchLibrary().then(keep('library', l => { setLibrary(l); setLibraryLoaded(true); })),
       fetchScheduled().then(keep('scheduled', setScheduled)),
-      fetchThreads().then(keep('threads', setThreads)),
+      fetchThreads().then(keep('threads', th => { setThreads(th); setThreadsReady(true); })),
       fetchLandlines().then(keep('landlines', setLandlines)),
       fetchDeaconDirectory().then(keep('deacons', setDeacons)),
       fetchPollAnswers().then(keep('pollAnswers', setPollAnswers)),
     ]);
   }
   useEffect(() => { load(); }, []);
+
+  /* Drafts waiting on the Workflow section, for its badge. Kept current by the
+     section while it is open; worked out once, after the rest, otherwise. */
+  const [wfWaiting, setWfWaiting] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => { countWaiting().then(setWfWaiting).catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   const useMessage = body => { setDraft(d => ({ body, n: d.n + 1 })); setView('new'); setTab('broadcast'); };
 
@@ -179,6 +193,9 @@ export default function SmsPage() {
                 <button key={s.key} type="button" className={`sms-side-item ${tab === s.key ? 'on' : ''}`}
                   aria-current={tab === s.key ? 'page' : undefined} onClick={() => setTab(s.key)} disabled={missing}>
                   <Icon d={s.icon} size={18} />{s.name}
+                  {s.key === 'workflow' && wfWaiting > 0 && (
+                    <span className="sms-side-count" aria-label={`${wfWaiting} waiting`}>{wfWaiting}</span>
+                  )}
                 </button>
               ))}
             </nav>
@@ -227,7 +244,7 @@ export default function SmsPage() {
               <Broadcast key={draft.n} owner={user?.id} initialBody={draft.body}
                          contacts={contacts.rows} groups={groups.rows} members={members}
                          landlines={landlines} deacons={deacons} reload={load}
-                         threads={threads.rows} history={history} view={view} setView={setView}
+                         threads={threads.rows} threadsReady={threadsReady} history={history} view={view} setView={setView}
                          thread={chat} setThread={setChat} onOpen={setTab} />
             ) : (
               <div className={`sms-section ${pane ? 'pane' : ''}`}>
@@ -239,6 +256,7 @@ export default function SmsPage() {
                   {tab === 'responses' && <Responses threads={threads} contacts={contacts.rows}
                     library={library.rows} pollAnswers={pollAnswers} reload={load} />}
                   {tab === 'deacons' && seeDeacons && <DeaconMessages deacons={deacons || []} />}
+                  {tab === 'workflow' && <Workflows owner={user?.id} onSent={load} onWaiting={setWfWaiting} />}
                 </div>
               </div>
             )}
@@ -272,7 +290,7 @@ const whenLabel = d => d.toLocaleString('en-US',
 const TYPING_MS = 1400;
 
 function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
-  threads = [], history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
+  threads = [], threadsReady = true, history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
   /* view: 'new' is this session's conversation; anything else is the key of a
      past send picked from the history in the sidebar. */
   const [target, setTarget] = useState('all');   // 'all' | groupId
@@ -372,6 +390,11 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   }, [body, thread.length, replyTo]);
 
   const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
+  /* Who has not answered the dinner open in the feed, for its Remind button. */
+  const pickedWaiting = useMemo(
+    () => (picked?.type === 'Dinner' ? silentRecipients(picked.body, threads).length : 0),
+    [picked, threads],
+  );
 
   /* Leaving a past send leaves its reply behind, and closes any menu; opening
      one ends a reminder in progress and puts the draft back. */
@@ -438,9 +461,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
    * chosen — family already answered, texting hours, STOP — and the same
    * confirmation every send has.
    */
-  async function startRemind() {
-    if (!lastDinner || reminder.checking || paused) return;
-    const plan = await reminder.prepare({ key: lastDinner.key, label: lastDinner.label, prompt: lastDinner.body });
+  /* Any dinner from the history can be chased (user, 2026-10-20: "make sure
+     the remind feature is available for dinner reservations") — the one open
+     in the feed, or else the latest. */
+  async function startRemind(dinner = lastDinner) {
+    if (!dinner || reminder.checking || paused) return;
+    const plan = await reminder.prepare({ key: dinner.key, label: dinner.label, prompt: dinner.body });
     setReplyTo(null);
     setView('new');
     setRemindPlan({ ...plan, draft: body });
@@ -698,7 +724,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
       />
       {msgType === 'Dinner' && lastDinner && (
         <button type="button" className="pill sms-opt"
-          onClick={startRemind}
+          onClick={() => startRemind()}
           disabled={!!paused || !reminder.canRemind || reminder.checking}
           title={paused ? maintenanceLabel(paused)
             : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}`
@@ -759,6 +785,13 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
             /* Sent again as the same kind of message, so a dinner's replies are
                still counted and a poll's answers still recorded. */
             <PastSend item={picked} onReuse={it => { setBody(it.body); setMsgType(it.type || 'General'); setView('new'); }}
+              remind={picked.type === 'Dinner' ? {
+                waiting: threadsReady ? pickedWaiting : null,
+                busy: reminder.checking,
+                blocked: paused ? maintenanceLabel(paused)
+                  : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}` : '',
+                start: () => startRemind(picked),
+              } : null}
               pending={pending} replyingTo={replyTo?.id}
               onMenu={(e, r, at) => { e.preventDefault(); setCtx({ ...at, reply: r }); }} endRef={end} />
           ) : started ? (
@@ -862,7 +895,7 @@ function Answer({ quote, body, meta, failed = false }) {
   );
 }
 
-function PastSend({ item, onReuse, pending = [], replyingTo = null, onMenu, endRef }) {
+function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = null, onMenu, endRef }) {
   const replies = [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
   const meta = [
     item.to ? `To ${item.to}` : null,
@@ -875,9 +908,23 @@ function PastSend({ item, onReuse, pending = [], replyingTo = null, onMenu, endR
         <div className="sms-out">
           <div className="sms-out-bubble">{item.body}</div>
           {meta && <p className="sms-turn-meta">{meta}</p>}
-          <button type="button" className="sms-reuse" onClick={() => onReuse(item)}>
-            <Icon d={P.edit} size={14} />Send this again
-          </button>
+          <div className="sms-past-actions">
+            {/* A dinner: chase everyone who has not answered it, in the box below. */}
+            {remind && (
+              <button type="button" className="sms-reuse" onClick={remind.start}
+                disabled={!!remind.blocked || remind.busy || !remind.waiting}
+                title={remind.blocked || (remind.waiting === 0 ? 'Everyone has answered' : 'Text everyone who hasn’t answered')}>
+                <Icon d={P.announce} size={14} />
+                {remind.busy ? 'Checking…'
+                  : remind.waiting === null ? 'Loading replies…'
+                  : remind.waiting === 0 ? 'Everyone has answered'
+                  : `Remind ${peopleWord(remind.waiting)} who ${remind.waiting === 1 ? 'hasn’t' : 'haven’t'} answered`}
+              </button>
+            )}
+            <button type="button" className="sms-reuse" onClick={() => onReuse(item)}>
+              <Icon d={P.edit} size={14} />Send this again
+            </button>
+          </div>
         </div>
 
         {replies.length === 0 ? (
