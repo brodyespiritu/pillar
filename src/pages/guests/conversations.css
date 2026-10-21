@@ -41,11 +41,10 @@
   font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
   font-size: 1.1em; letter-spacing: -0.01em;
 }
-.cv-new {
-  flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--text); color: #fff;
-  display: flex; align-items: center; justify-content: center; transition: background 0.12s;
-}
-.cv-new:hover { background: #082A47; }
+/* New text and Text one guest, then the conversations under their heading —
+   the Texting page's sidebar (Sms.css .sms-side-item, .sms-hist-h). */
+.cv-nav { padding: 0 12px 4px; }
+.cv-list-h { margin: 14px 24px 10px; }
 
 .cv-search {
   display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; height: 46px; box-sizing: border-box;
@@ -65,7 +64,7 @@
 }
 .cv-thread:hover { background: #F5F6F8; }
 /* The open conversation, tinted the way the Texting page marks where you are. */
-.cv-thread.on { background: var(--surface-2); }
+.cv-thread.on { background: #E6EDF7; }
 
 .cv-ava {
   width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
@@ -202,6 +201,10 @@
 .cv-placeholder p { font-size: 16px; font-weight: 600; color: var(--text); }
 .cv-placeholder span { font-size: 13px; color: var(--text-3); max-width: 300px; line-height: 1.5; }
 
+/* New text, kept mounted (and hidden) while a conversation or the guest list is open. */
+.cv-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cv-pane[hidden] { display: none; }
+
 .cv-pick { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .cv-pick-head {
   padding: 28px 84px 16px 28px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 30px; font-weight: 500;
@@ -246,7 +249,7 @@
   font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 24px; font-weight: 500; letter-spacing: -0.02em;
 }
 .cv-modal .cv-placeholder span { font-size: 14px; color: var(--text-2); }
-.cv-new:focus-visible, .cv-close:focus-visible, .cv-thread:focus-visible, .cv-pick-row:focus-visible {
+.cv-close:focus-visible, .cv-thread:focus-visible, .cv-pick-row:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 @media (max-width: 860px) {

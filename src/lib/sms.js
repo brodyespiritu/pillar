@@ -42,9 +42,10 @@ export async function getLastMassTexts(numbers = []) {
 }
 
 /* ── Send (via Supabase Edge Function → Telnyx) ── */
-export async function sendProspectSms(messages, status, campaign, target) {
+export async function sendProspectSms(messages, status, campaign, target, source) {
   const { data, error } = await supabase.functions.invoke('send-prospect-sms',
-    { body: { messages, ...(status ? { status } : {}), ...(campaign ? { campaign } : {}), ...(target ? { target } : {}) } });
+    { body: { messages, ...(status ? { status } : {}), ...(campaign ? { campaign } : {}), ...(target ? { target } : {}),
+      ...(source ? { source } : {}) } });
   if (error) {
     /*
      * Refused as a caller, not broken. The function only accepts signed-in active

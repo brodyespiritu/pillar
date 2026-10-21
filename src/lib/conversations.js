@@ -117,8 +117,28 @@ export function mergeMessage(rows, m) {
  * message. Callers that mean "this is a reply" say so; anything that forgets
  * keeps the server's 'MassText' rather than being silently relabelled.
  */
-export async function sendText({ number, name, body, status, campaign }) {
-  return sendProspectSms([{ to_number: number, to_name: name || '', body }], status, campaign);
+export async function sendText({ number, name, body, status, campaign, source }) {
+  return sendProspectSms([{ to_number: number, to_name: name || '', body }], status, campaign, undefined, source);
+}
+
+/*
+ * The Guest List's own texting (user, 2026-10-21: "only texts sent and
+ * received by the Guest page, not sms page"): what it sent — marked source
+ * 'guests' — and the replies that came back while one of those was the last
+ * text to that person. A broadcast from the Texting page in between takes the
+ * replies after it back to the Texting page.
+ */
+export function guestThreads(rows) {
+  const out = [];
+  for (const t of rows || []) {
+    let ours = false;
+    const msgs = t.messages.filter(m => {
+      if ((m.direction || 'out') !== 'in') ours = m.source === 'guests';
+      return ours;
+    });
+    if (msgs.length) out.push(threadOf(t.key, msgs));
+  }
+  return out.sort(byLatest);
 }
 
 /*

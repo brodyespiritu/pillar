@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { isProspect } from '../../lib/guests';
@@ -19,12 +19,17 @@ import './Guests.css';
  * the left with the dots while they go out. The steps are the same as before:
  * the message everyone gets, a line of their own above and below it for each
  * person, a look at every text, then Send.
+ *
+ * `embedded`, it is New text in the Guest List's texting window, beside the
+ * conversations (user, 2026-10-21: "Combine view conversations and start a
+ * text onto one just like sms"): no card or close of its own — the window has
+ * those — and its ref's attemptClose() asks before leaving part way.
  */
 const peopleWord = n => (n === 1 ? '1 person' : `${n} people`);
 const initialsOf = n => String(n || '').replace(/[^A-Za-z\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
   .map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 
-export default function TextProspectsModal({ guests, onClose }) {
+export default function TextProspectsModal({ guests, onClose, embedded = false, ref }) {
   const { user } = useAuth();
   /* Scheduled texting maintenance locks the final Send. Writing and personalising
      still work — the session is saved, so the texts can go once the window closes. */
@@ -80,6 +85,15 @@ export default function TextProspectsModal({ guests, onClose }) {
     if ((phase === 'compose' && !shared) || phase === 'done') { onClose(); return; }
     setExitPrompt(true);
   }
+  useImperativeHandle(ref, () => ({ attemptClose }));
+
+  /* Done: a card closes; in the texting window it is ready for the next text. */
+  function finish() {
+    clearSession();
+    if (!embedded) { onClose(); return; }
+    setPhase('compose'); setShared(''); setDrafts({}); setPIndex(0); setResults(null);
+    setSelected(new Set(withPhone.map(p => p.id)));
+  }
 
   async function goPersonalize() {
     const nums = recipients.map(r => r.phone.trim());
@@ -96,7 +110,7 @@ export default function TextProspectsModal({ guests, onClose }) {
       to_name: r.full_name,
       body: assembleMessage(drafts[r.id]?.note, shared, drafts[r.id]?.closing),
     }));
-    const res = await sendProspectSms(messages);
+    const res = await sendProspectSms(messages, undefined, undefined, undefined, 'guests');   // the Guest List's own
     setResults(res);
     setPhase('done');
   }
@@ -143,14 +157,7 @@ export default function TextProspectsModal({ guests, onClose }) {
     ...(results.skipped || []).map(x => ({ name: x.to_name, why: x.reason })),
   ] : [];
 
-  return (
-    <div className="modal-overlay txc-overlay" onClick={attemptClose}>
-      <div className="txc" onClick={e => e.stopPropagation()} role="dialog" aria-label="Text prospects">
-        <div className="txc-top">
-          <span className="txc-label">Text prospects</span>
-          <button type="button" className="txc-x" onClick={attemptClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
-        </div>
-
+  const body = (<>
         {/* ── The conversation ── */}
         <div className="sms-feed txc-feed" ref={feedRef} aria-live="polite">
           {phase === 'compose' && (showWho ? (
@@ -331,7 +338,7 @@ export default function TextProspectsModal({ guests, onClose }) {
             </>)}
 
             {phase === 'done' && (
-              <button type="button" className="txc-done" onClick={() => { clearSession(); onClose(); }}>Done</button>
+              <button type="button" className="txc-done" onClick={finish}>Done</button>
             )}
           </div>
         </div>
@@ -350,6 +357,31 @@ export default function TextProspectsModal({ guests, onClose }) {
             </div>
           </div>
         )}
+  </>);
+
+  if (embedded) {
+    return (
+      <div className="txc embedded" role="region" aria-label="New text to the prospects">
+        <header className="cv-conv-head">
+          <span className="cv-ava sm"><Icon d={P.users} size={16} /></span>
+          <div className="cv-conv-headinfo">
+            <span className="cv-conv-name">New text</span>
+            <span className="cv-conv-num">To the prospects · {peopleWord(recipients.length)}</span>
+          </div>
+        </header>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <div className="modal-overlay txc-overlay" onClick={attemptClose}>
+      <div className="txc" onClick={e => e.stopPropagation()} role="dialog" aria-label="Text prospects">
+        <div className="txc-top">
+          <span className="txc-label">Text prospects</span>
+          <button type="button" className="txc-x" onClick={attemptClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
+        </div>
+        {body}
       </div>
     </div>
   );

@@ -15,7 +15,6 @@ import GuestTypePicker from './GuestTypePicker';
 import GuestForm from './GuestForm';
 import CommentModal from './CommentModal';
 import NewConnectionModal from './NewConnectionModal';
-import TextProspectsModal from './TextProspectsModal';
 import ConversationsModal from './ConversationsModal';
 import EmailTemplatePicker from './EmailTemplatePicker';
 import TransferToDirectory from './TransferToDirectory';
@@ -83,7 +82,6 @@ export default function GuestsPage() {
   const [picker, setPicker]   = useState(false);
   const [formType, setFormType] = useState(null);
   const [editGuest, setEditGuest] = useState(null);
-  const [textOpen, setTextOpen] = useState(false);
   const [convoOpen, setConvoOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const [commentOpen, setCommentOpen] = useState(false);
@@ -263,8 +261,8 @@ export default function GuestsPage() {
   function handleAction(key) {
     if (key === 'new') setPicker(true);
     else if (key === 'pdf') setExportPick(true);
-    else if (key === 'text') setTextOpen(true);
-    else if (key === 'convo') setConvoOpen(true);
+    /* Texting and its conversations are one window, as on the Texting page. */
+    else if (key === 'text' || key === 'convo') setConvoOpen(true);
     else if (key === 'email') setEmailOpen(true);
     else {
       const labels = { retainer: 'Digital Retainer' };
@@ -307,9 +305,8 @@ export default function GuestsPage() {
                 )}
               </div>
               <div className="gp-find-row">
-                <button type="button" className="gp-chip" onClick={() => handleAction('text')}>Start a text</button>
+                <button type="button" className="gp-chip" onClick={() => handleAction('text')}>Texting</button>
                 <button type="button" className="gp-chip" onClick={() => handleAction('email')}>Send email</button>
-                <button type="button" className="gp-chip" onClick={() => handleAction('convo')}>Conversations</button>
               </div>
             </div>
           </header>
@@ -502,7 +499,6 @@ export default function GuestsPage() {
           onClose={() => setPreview(null)}
         />
       )}
-      {textOpen && <TextProspectsModal guests={guests} onClose={() => setTextOpen(false)} />}
       {convoOpen && <ConversationsModal guests={guests} onClose={() => setConvoOpen(false)} />}
       {emailOpen && <EmailTemplatePicker guests={guests} onClose={() => setEmailOpen(false)} />}
       {commentOpen && <CommentModal onClose={() => setCommentOpen(false)} onSaved={() => setCommentOpen(false)} />}

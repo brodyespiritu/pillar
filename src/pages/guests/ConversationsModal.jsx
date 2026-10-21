@@ -1,17 +1,30 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
-import { fetchThreads, sendText, markRead, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
+import { fetchThreads, guestThreads, sendText, markRead, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
 import { useMaintenance, maintenanceLabel } from '../../lib/maintenance';
+import TextProspectsModal from './TextProspectsModal';
 import '../sms/Sms.css';
 import './conversations.css';
 
+/*
+ * The Guest List's texting, in one window the way the Texting page is (user,
+ * 2026-10-21: "Combine view conversations and start a text onto one just like
+ * sms"): down the left, New text and Text one guest, then the conversations;
+ * beside them whichever is open. It opens on New text. New text stays mounted
+ * while a conversation is open, so a text half written is still there.
+ *
+ * Only the Guest List's own texts and the replies to them are here, never the
+ * Texting page's (user, 2026-10-21) — lib/conversations guestThreads.
+ */
 const initials = n => (n || '#').trim().split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '#';
 
 export default function ConversationsModal({ guests = [], onClose }) {
   const [threads, setThreads] = useState([]);
   const [missing, setMissing] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [mode, setMode] = useState('new');      // new | pick | thread
   const [activeKey, setActiveKey] = useState(null);
+  const composerRef = useRef(null);
   const [draft, setDraft] = useState(null);   // transient thread for a brand-new message
   const [search, setSearch] = useState('');
   const [compose, setCompose] = useState('');
@@ -27,7 +40,6 @@ export default function ConversationsModal({ guests = [], onClose }) {
   const [sendErr, setSendErr] = useState('');
   /* Scheduled texting maintenance greys out the reply box. */
   const paused = useMaintenance();
-  const [picking, setPicking] = useState(false);
   const [guestSearch, setGuestSearch] = useState('');
   const scrollRef = useRef(null);
 
@@ -41,7 +53,7 @@ export default function ConversationsModal({ guests = [], onClose }) {
 
   async function refresh() {
     const { rows, missing } = await fetchThreads();
-    setThreads(rows); setMissing(missing); setLoaded(true);
+    setThreads(guestThreads(rows)); setMissing(missing); setLoaded(true);
   }
   useEffect(() => { refresh(); }, []);
   useEffect(() => {
@@ -49,12 +61,21 @@ export default function ConversationsModal({ guests = [], onClose }) {
     return () => clearInterval(id);
   }, []);
 
+  /* Closing while New text is open lets it ask first, if a text is part way.
+     From a conversation it just closes — the text is kept for 24 hours. */
+  function requestClose() {
+    if (mode === 'new' && composerRef.current) composerRef.current.attemptClose();
+    else onClose();
+  }
+  const closeRef = useRef(requestClose);
+  closeRef.current = requestClose;
+
   // Full screen leaves no backdrop to click past, so Escape is the way out.
   useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    const onKey = e => { if (e.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   // Conversations list = threads where the person replied (per the feature spec).
   const listed = useMemo(() => {
@@ -83,12 +104,14 @@ export default function ConversationsModal({ guests = [], onClose }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [active?.key, active?.messages?.length]);
 
-  function openThread(key) { setPicking(false); setActiveKey(key); }
+  function openThread(key) { setMode('thread'); setActiveKey(key); }
   function startWith(guest) {
     const key = normPhone(guest.phone);
     setDraft({ key, number: guest.phone, name: guest.full_name, messages: [], unreadIds: [] });
-    setActiveKey(key); setPicking(false); setGuestSearch('');
+    setActiveKey(key); setMode('thread'); setGuestSearch('');
   }
+  function newText() { setMode('new'); setActiveKey(null); }
+  function pickGuest() { setMode('pick'); setActiveKey(null); }
 
   async function send() {
     const text = compose.trim();
@@ -98,7 +121,7 @@ export default function ConversationsModal({ guests = [], onClose }) {
     /* The result was ignored, so a reply that never went still cleared the box
        and looked sent. Only a delivered one clears it; otherwise the text stays
        and the reason is shown. */
-    const res = await sendText({ number: active.number, name: active.name || displayName(active), body: text, status: 'Reply' });
+    const res = await sendText({ number: active.number, name: active.name || displayName(active), body: text, status: 'Reply', source: 'guests' });
     if (res?.sent) setCompose('');
     else setSendErr(res?.failed?.[0]?.error || 'That message did not send.');
     await refresh();
@@ -114,16 +137,24 @@ export default function ConversationsModal({ guests = [], onClose }) {
   }, [guests, guestSearch]);
 
   return (
-    <div className="cv-overlay" onClick={onClose}>
+    <div className="cv-overlay" onClick={requestClose}>
       <div className="cv-modal" onClick={e => e.stopPropagation()}>
         {/* ── Sidebar ── */}
         <aside className="cv-side">
           <div className="cv-side-head">
-            <h2>Text <em>messages</em></h2>
-            <button className="cv-new" title="New message" onClick={() => { setPicking(true); setActiveKey(null); }}>
-              <Icon d={P.edit} size={17} />
-            </button>
+            <h2>Text <em>guests</em></h2>
           </div>
+          <nav className="sms-side-nav cv-nav" aria-label="Texting">
+            <button type="button" className={`sms-side-item ${mode === 'new' ? 'on' : ''}`}
+              aria-current={mode === 'new' ? 'page' : undefined} onClick={newText}>
+              <Icon d={P.edit} size={18} />New text
+            </button>
+            <button type="button" className={`sms-side-item ${mode === 'pick' ? 'on' : ''}`}
+              aria-current={mode === 'pick' ? 'page' : undefined} onClick={pickGuest}>
+              <Icon d={P.person} size={18} />Text one guest
+            </button>
+          </nav>
+          <p className="sms-hist-h cv-list-h" id="cv-list-h">Conversations</p>
           <div className="cv-search">
             <Icon d={P.search} size={15} />
             <input placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
@@ -132,10 +163,10 @@ export default function ConversationsModal({ guests = [], onClose }) {
             {!loaded && <div className="cv-list-empty">Loading…</div>}
             {loaded && missing && <div className="cv-list-empty">Run sms-inbound-schema.sql to enable conversations.</div>}
             {loaded && !missing && listed.length === 0 && (
-              <div className="cv-list-empty">No replies yet. When someone texts back, they'll show up here.</div>
+              <div className="cv-list-empty">No replies yet. When someone answers a text sent from here, they’ll show up here.</div>
             )}
             {listed.map(t => (
-              <button key={t.key} className={`cv-thread ${t.key === activeKey ? 'on' : ''}`} onClick={() => openThread(t.key)}>
+              <button key={t.key} className={`cv-thread ${mode === 'thread' && t.key === activeKey ? 'on' : ''}`} onClick={() => openThread(t.key)}>
                 <span className="cv-ava">{initials(displayName(t))}</span>
                 <span className="cv-thread-main">
                   <span className="cv-thread-top">
@@ -152,11 +183,15 @@ export default function ConversationsModal({ guests = [], onClose }) {
 
         {/* ── Thread / compose ── */}
         <section className="cv-main">
-          <button className="cv-close" onClick={onClose} aria-label="Close"><Icon d={P.close} size={18} /></button>
+          <button className="cv-close" onClick={requestClose} aria-label="Close"><Icon d={P.close} size={18} /></button>
 
-          {picking ? (
+          <div className="cv-pane" hidden={mode !== 'new'}>
+            <TextProspectsModal embedded ref={composerRef} guests={guests} onClose={onClose} />
+          </div>
+
+          {mode === 'new' ? null : mode === 'pick' ? (
             <div className="cv-pick">
-              <div className="cv-pick-head">New message</div>
+              <div className="cv-pick-head">Text one guest</div>
               <div className="cv-search cv-pick-search">
                 <Icon d={P.search} size={15} />
                 <input autoFocus placeholder="Search guests…" value={guestSearch} onChange={e => setGuestSearch(e.target.value)} />
@@ -236,7 +271,7 @@ export default function ConversationsModal({ guests = [], onClose }) {
             <div className="cv-placeholder">
               <div className="cv-placeholder-ic"><Icon d={P.chat} size={30} /></div>
               <p>Select a conversation</p>
-              <span>Replies to your texts appear on the left. Start a new one with the pencil.</span>
+              <span>Pick a conversation on the left, or start a new text.</span>
             </div>
           )}
         </section>

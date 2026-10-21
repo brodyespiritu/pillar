@@ -542,6 +542,11 @@
 }
 .txc-x:hover { background: #DFE5EC; }
 .txc .sms-chat-dock { background: none; max-height: 58%; }
+/* New text in the Guest List's texting window: no card of its own, the window is the card. */
+.txc.embedded {
+  flex: 1; min-height: 0; width: auto; height: auto; margin: 0;
+  border-radius: 0; box-shadow: none; animation: none; background: var(--page);
+}
 .txc .sms-thread { padding-top: 20px; }
 
 /* What everyone gets, while writing the lines around it, sits as a quote in the box. */

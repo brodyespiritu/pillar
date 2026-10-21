@@ -13,6 +13,7 @@
 //     campaign?,           // the message a reminder chases
 //     target?,             // { kind: 'all' } | { kind: 'group', id } — a group send is
 //                          //   re-checked against the group as it stands now
+//     source?,             // 'guests' — sent from the Guest List, which shows only its own
 //   } })
 // Pillar's own functions may also pass:
 //   channel: 'care', audience: 'staff' | 'deacons'
@@ -84,6 +85,10 @@ Deno.serve(async (req) => {
        reminder chases a campaign whose text it does not repeat. */
     const campaign = input?.campaign;
     const about = typeof campaign === 'string' && campaign.trim() ? campaign.trim().slice(0, 2000) : null;
+    /* Which page sent it, when that page keeps its own threads: the Guest List
+       shows only its own texts and the replies to them (supabase/sms-source.sql).
+       One known value or nothing. */
+    const source = chan === 'sms' && input?.source === 'guests' ? { source: 'guests' } : {};
 
     /*
      * Trimmed before anything reads it. The composer handed over whatever was
@@ -215,11 +220,11 @@ Deno.serve(async (req) => {
         const { data, error: sendError } = await readProviderReply(res);
         if (sendError) throw new Error(sendError);
         sent++;
-        rows.push({ to_number: m.to_number, to_name: m.to_name, body: m.body, status: label, provider_id: data?.data?.id, channel: chan, campaign: about, created_at: at });
+        rows.push({ to_number: m.to_number, to_name: m.to_name, body: m.body, status: label, provider_id: data?.data?.id, channel: chan, campaign: about, created_at: at, ...source });
       } catch (e) {
         const error = String((e as Error).message || e);
         failed.push({ to_name: m.to_name || '', to_number: m.to_number, error });
-        rows.push({ to_number: m.to_number, to_name: m.to_name, body: m.body, status: 'Failed', error, channel: chan, created_at: at });
+        rows.push({ to_number: m.to_number, to_name: m.to_name, body: m.body, status: 'Failed', error, channel: chan, created_at: at, ...source });
       }
       if (rows.length >= LOG_BATCH) await flushLog();
     }
