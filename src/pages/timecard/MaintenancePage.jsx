@@ -110,61 +110,61 @@ export default function MaintenancePage() {
   const pickedDay = picked && monthDays[picked];
 
   return (
-    <div className="mt-wrap">
-      <main className="mt-scroll">
+    <div className="tk-wrap">
+      <main className="tk-scroll">
         {/* On navy, up under the status bar, as Home is on a phone — the phone
             app draws the clock and battery in white. */}
-        <header className="mt-band">
-          <div className="mt-head">
-            <div className="mt-head-l">
-              <span className="mt-pill">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-              <h1 className="mt-title">{first ? <>Hi, <em>{first}</em></> : <>Your <em>time</em></>}</h1>
+        <header className="tk-band">
+          <div className="tk-head">
+            <div className="tk-head-l">
+              <span className="tk-pill">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+              <h1 className="tk-title">{first ? <>Hi, <em>{first}</em></> : <>Your <em>time</em></>}</h1>
             </div>
             {onlyThis
-              ? <button type="button" className="mt-out" onClick={() => signOut()}>Sign out</button>
-              : <button type="button" className="mt-out" onClick={() => navigate('/profile')}>Done</button>}
+              ? <button type="button" className="tk-out" onClick={() => signOut()}>Sign out</button>
+              : <button type="button" className="tk-out" onClick={() => navigate('/profile')}>Done</button>}
           </div>
         </header>
 
-        <div className="mt-page">
+        <div className="tk-page">
 
           {missing ? (
-            <p className="mt-empty">Timecards need supabase/timecards.sql run in Supabase.</p>
+            <p className="tk-empty">Timecards need supabase/timecards.sql run in Supabase.</p>
           ) : (<>
             {/* ── Clock in / out ── */}
-            <section className={`mt-clock${open ? ' on' : ''}`} aria-live="polite">
-              <span className="mt-clock-label">{open ? `On the clock since ${clockTime(open.clock_in)}` : 'Off the clock'}</span>
-              <span className="mt-clock-big">{fmtClock(open ? minutesOf(open, now) : todayMin)}</span>
-              <span className="mt-clock-sub">{open ? 'this shift' : 'today'} · {weekMin ? fmtMinutes(weekMin) : '0h'} this week</span>
-              <button type="button" className="mt-punch" onClick={punch} disabled={busy}>
+            <section className={`tk-clock${open ? ' on' : ''}`} aria-live="polite">
+              <span className="tk-clock-label">{open ? `On the clock since ${clockTime(open.clock_in)}` : 'Off the clock'}</span>
+              <span className="tk-clock-big">{fmtClock(open ? minutesOf(open, now) : todayMin)}</span>
+              <span className="tk-clock-sub">{open ? 'this shift' : 'today'} · {weekMin ? fmtMinutes(weekMin) : '0h'} this week</span>
+              <button type="button" className="tk-punch" onClick={punch} disabled={busy}>
                 <Icon d={P.clock} size={24} />{busy ? 'One moment…' : open ? 'Clock out' : 'Clock in'}
               </button>
             </section>
 
             {/* ── This week ── */}
-            <section className="mt-card" aria-labelledby="mt-week-h">
-              <div className="mt-card-head">
-                <h2 id="mt-week-h">Your <em>timecard</em></h2>
-                <span className="mt-total">{fmtMinutes(weekMin)}</span>
+            <section className="tk-card" aria-labelledby="tk-week-h">
+              <div className="tk-card-head">
+                <h2 id="tk-week-h">Your <em>timecard</em></h2>
+                <span className="tk-total">{fmtMinutes(weekMin)}</span>
               </div>
-              <ul className="mt-days">
+              <ul className="tk-days">
                 {days.map((d, i) => {
                   const k = iso(d);
                   const day = weekDays[k];
                   return (
-                    <li key={k} className={`mt-day${k === today ? ' today' : ''}${day ? '' : ' none'}`} style={{ '--i': i }}>
-                      <span className="mt-day-date">
-                        <span className="mt-day-wd">{WEEKDAYS[d.getDay()]}</span>
-                        <span className="mt-day-n">{d.getDate()}</span>
+                    <li key={k} className={`tk-day${k === today ? ' today' : ''}${day ? '' : ' none'}`} style={{ '--i': i }}>
+                      <span className="tk-day-date">
+                        <span className="tk-day-wd">{WEEKDAYS[d.getDay()]}</span>
+                        <span className="tk-day-n">{d.getDate()}</span>
                       </span>
-                      <span className="mt-day-shifts">
+                      <span className="tk-day-shifts">
                         {day ? day.shifts.map(e => (
-                          <span key={e.id} className="mt-shift">
+                          <span key={e.id} className="tk-shift">
                             {e.clock_out ? spanOf(e.clock_in, e.clock_out) : <>{clockTime(e.clock_in)}–<em>now</em></>}
                           </span>
-                        )) : <span className="mt-shift none">—</span>}
+                        )) : <span className="tk-shift none">—</span>}
                       </span>
-                      <span className="mt-day-total">{day ? fmtMinutes(day.minutes) : ''}</span>
+                      <span className="tk-day-total">{day ? fmtMinutes(day.minutes) : ''}</span>
                     </li>
                   );
                 })}
@@ -172,10 +172,10 @@ export default function MaintenancePage() {
             </section>
 
             {/* ── Hours by month ── */}
-            <section className="mt-card" aria-labelledby="mt-month-h">
-              <div className="mt-card-head">
-                <h2 id="mt-month-h">{monthLabel(month).split(' ')[0]} <em>hours</em></h2>
-                <div className="mt-nav" role="group" aria-label="Month">
+            <section className="tk-card" aria-labelledby="tk-month-h">
+              <div className="tk-card-head">
+                <h2 id="tk-month-h">{monthLabel(month).split(' ')[0]} <em>hours</em></h2>
+                <div className="tk-nav" role="group" aria-label="Month">
                   <button type="button" onClick={() => { setMonth(m => addMonths(m, -1)); setPicked(null); }} aria-label="Previous month">
                     <Icon d={P.chevL} size={20} />
                   </button>
@@ -184,36 +184,36 @@ export default function MaintenancePage() {
                   </button>
                 </div>
               </div>
-              <p className="mt-month-total">
-                <span className="mt-month-big">{Math.round(shownMonth * 4) / 4}</span>
+              <p className="tk-month-total">
+                <span className="tk-month-big">{Math.round(shownMonth * 4) / 4}</span>
                 <span>hours in {monthLabel(month)}</span>
               </p>
 
-              <div className="mt-grid" role="grid" aria-label={`Hours, ${monthLabel(month)}`}>
-                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, i) => <span key={i} className="mt-wd" aria-hidden="true">{w}</span>)}
+              <div className="tk-grid" role="grid" aria-label={`Hours, ${monthLabel(month)}`}>
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, i) => <span key={i} className="tk-wd" aria-hidden="true">{w}</span>)}
                 {grid.map(d => {
                   const k = iso(d);
                   const m = monthDays[k]?.minutes || 0;
                   const out = d.getMonth() !== month.getMonth();
                   return (
                     <button key={k} type="button" disabled={out || !m}
-                      className={`mt-cell${out ? ' out' : ''}${m && !out ? ' worked' : ''}${k === today ? ' today' : ''}${k === picked ? ' on' : ''}`}
+                      className={`tk-cell${out ? ' out' : ''}${m && !out ? ' worked' : ''}${k === today ? ' today' : ''}${k === picked ? ' on' : ''}`}
                       onClick={() => setPicked(p => (p === k ? null : k))}
                       aria-label={`${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}${m ? `, ${fmtMinutes(m)}` : ''}`}>
-                      <span className="mt-cell-n">{d.getDate()}</span>
-                      <span className="mt-cell-h">{m && !out ? hoursText(m) : ''}</span>
+                      <span className="tk-cell-n">{d.getDate()}</span>
+                      <span className="tk-cell-h">{m && !out ? hoursText(m) : ''}</span>
                     </button>
                   );
                 })}
               </div>
 
               {pickedDay && (
-                <div className="mt-picked" key={picked}>
-                  <span className="mt-picked-day">
+                <div className="tk-picked" key={picked}>
+                  <span className="tk-picked-day">
                     {new Date(`${picked}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
                   </span>
                   {pickedDay.shifts.map(e => (
-                    <span key={e.id} className="mt-picked-shift">
+                    <span key={e.id} className="tk-picked-shift">
                       <span>{e.clock_out ? spanOf(e.clock_in, e.clock_out) : `${clockTime(e.clock_in)}–now`}</span>
                       <b>{fmtMinutes(minutesOf(e, now))}</b>
                     </span>

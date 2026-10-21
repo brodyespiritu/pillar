@@ -3,8 +3,8 @@ import { useLocation } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import {
-  fetchStaff, updateStaff, removeStaff, resetPin, resetPassword, normalizeRole, roleColor,
-  fetchTimeOff, decideTimeOff, fetchChangeLog, ACTION_COLORS,
+  fetchStaff, updateStaff, removeStaff, resetPin, resetPassword, normalizeRole,
+  fetchTimeOff, fetchChangeLog, ACTION_COLORS,
   setEmulation, timeAgo,
 } from '../../lib/admin';
 import EditUserModal from './EditUserModal';
@@ -20,19 +20,31 @@ import { supabase } from '../../lib/supabase';
 import { fetchAccounts, sendMessage } from '../../lib/email';
 import { genInviteCode, buildInviteHtml } from '../../lib/invite';
 import LocationsPanel from '../calendar/LocationsPanel';
+import Segmented from '../../components/Segmented';
+import { useCountUp } from '../../lib/useCountUp';
 import './Admin.css';
 
+/*
+ * Admin, in the new look (user, 2026-10-21: "Redesign admin page to match our
+ * new design"): the Care List's large title with its last word in italic and
+ * Test mode as a switch beside it, the sections as a sliding segmented row,
+ * then the staff as big-number tiles and a white card of people — a row each,
+ * their role and state as chips, everything else under ⋯. The other sections'
+ * panels share the same white cards (Admin.css).
+ *
+ * The Tools section and the "Coming soon" cards are gone: nothing in them did
+ * anything yet.
+ */
 const TABS = [
-  { key: 'users',   name: 'Users',    icon: P.users },
-  { key: 'timeoff', name: 'Time Off', icon: P.clock },
-  { key: 'data',    name: 'Data',     icon: P.layers },
-  { key: 'email',   name: 'Email',    icon: P.mail },
-  { key: 'tools',   name: 'Tools',    icon: P.form },
+  { key: 'users',   name: 'Staff' },
+  { key: 'timeoff', name: 'Time off' },
+  { key: 'data',    name: 'Data' },
+  { key: 'email',   name: 'Email' },
 ];
 
 export default function AdminPage() {
   const location = useLocation();
-  const [tab, setTab] = useState(() => location.state?.tab || 'users');
+  const [tab, setTab] = useState(() => (TABS.some(t => t.key === location.state?.tab) ? location.state.tab : 'users'));
   const [testMode, setTestMode] = useState(false);
   const [staff, setStaff] = useState([]);
   const [timeOff, setTimeOff] = useState({ rows: [], missing: false });
@@ -47,39 +59,34 @@ export default function AdminPage() {
       <TopNav />
 
       <main className="adm-scroll">
-        {testMode && (
-          <div className="adm-testbanner">
-            <Icon d={P.shield} size={16} />
-            Test Mode is on — all actions are simulated and nothing is saved or sent.
-          </div>
-        )}
-
         <div className="adm-container">
-          {/* Hero */}
           <header className="adm-hero">
-            <span className="adm-pill">Admin</span>
-            <h1 className="adm-title">Admin Dashboard</h1>
-            <p className="adm-subtitle">Staff management, settings & tools.</p>
+            <div className="adm-hero-l">
+              <span className="adm-pill">Admin</span>
+              <h1 className="adm-title">Pillar <em>Admin</em></h1>
+            </div>
+            {/* Everything simulated: nothing saved or sent. */}
+            <label className={`adm-test${testMode ? ' on' : ''}`}>
+              <span>Test mode</span>
+              <input type="checkbox" checked={testMode} onChange={e => setTestMode(e.target.checked)} />
+              <span className="adm-switch" aria-hidden="true"><span /></span>
+            </label>
           </header>
 
-          {/* Tab bar + test mode */}
-          <div className="adm-controls">
-            <nav className="adm-tabrow">
-              {TABS.map(t => (
-                <button key={t.key} className={`adm-tabu ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
-                  <Icon d={t.icon} size={15} />{t.name}
-                  {t.key === 'timeoff' && pendingPTO > 0 && <span className="adm-tab-dot" />}
-                </button>
-              ))}
-            </nav>
-            <button className={`adm-testtoggle ${testMode ? 'on' : ''}`} onClick={() => setTestMode(t => !t)}>
-              <span className="adm-testdot" />
-              Test Mode {testMode ? 'On' : 'Off'}
-            </button>
-          </div>
+          {testMode && (
+            <p className="adm-testbanner" role="status">
+              <Icon d={P.shield} size={16} />Test mode is on — nothing is saved or sent.
+            </p>
+          )}
 
-          {/* Content */}
-          <div className="adm-content">
+          <Segmented role="tablist" label="Admin sections" className="adm-tabs" value={tab} onChange={setTab}
+            options={TABS.map(t => ({
+              key: t.key,
+              label: <>{t.name}{t.key === 'timeoff' && pendingPTO > 0 && <span className="adm-tab-dot" aria-label={`${pendingPTO} waiting`} />}</>,
+            }))} />
+
+          {/* Keyed by the section, so each comes in fresh. */}
+          <div className="adm-content" key={tab}>
             {tab === 'users'   && <UsersTab staff={staff} testMode={testMode} pendingPTO={pendingPTO} reload={loadStaff} onGoTimeOff={() => setTab('timeoff')} initialSearch={location.state?.q || ''} />}
             {tab === 'timeoff' && <TimeOffTab data={timeOff} staff={staff} testMode={testMode} reload={() => fetchTimeOff().then(setTimeOff)} reloadStaff={loadStaff} />}
             {tab === 'data' && (<>
@@ -94,17 +101,7 @@ export default function AdminPage() {
                     "N of M have a photo" count. */}
                 <LocationsPanel />
               </div>
-              <div className="adm-cards">
-                <FeatureCard icon={P.mail} title="Email Settings" desc="Daily summary digest with time picker & subscribers, instant alert triggers, and per-category alert thresholds." />
-                <FeatureCard icon={P.grid} title="Email Designer" desc="Drag-and-drop visual email builder — block toolbox, live canvas, per-block property editors, and send dialog." />
-              </div>
             </>)}
-            {tab === 'tools' && (
-              <div className="adm-cards">
-                <FeatureCard icon={P.form} title="Forms" desc="Global branding for public forms (logo, colors, fonts, button styles) with live preview, plus per-form AES-256 encryption." />
-                <FeatureCard icon={P.link} title="Integrations" desc="Manage the SermonPro API (Canva Connect) token — expiration warnings, masked input, Save & Test Connection." />
-              </div>
-            )}
           </div>
         </div>
       </main>
@@ -117,7 +114,6 @@ function UsersTab({ staff, testMode, pendingPTO, reload, onGoTimeOff, initialSea
   const { user } = useAuth();
   const { requestControl } = useControl();
   const [search, setSearch] = useState(initialSearch);
-  const [sort, setSort] = useState({ key: 'name', dir: 'asc' });
   const [menu, setMenu] = useState(null);
   const [menuUp, setMenuUp] = useState(false);
   const [editUser, setEditUser] = useState(null);
@@ -143,14 +139,8 @@ function UsersTab({ staff, testMode, pendingPTO, reload, onGoTimeOff, initialSea
       const q = search.toLowerCase();
       list = list.filter(s => [s.name, s.email, s.role, s.department].filter(Boolean).some(v => v.toLowerCase().includes(q)));
     }
-    const { key, dir } = sort;
-    return [...list].sort((a, b) => {
-      const av = (a[key] ?? '').toString().toLowerCase(), bv = (b[key] ?? '').toString().toLowerCase();
-      return av < bv ? (dir === 'asc' ? -1 : 1) : av > bv ? (dir === 'asc' ? 1 : -1) : 0;
-    });
-  }, [staff, search, sort]);
-
-  function toggleSort(key) { setSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }); }
+    return [...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+  }, [staff, search]);
 
   async function doSave(patch) {
     if (testMode) { toast('Test Mode: changes not saved.'); setEditUser(null); return; }
@@ -205,100 +195,72 @@ function UsersTab({ staff, testMode, pendingPTO, reload, onGoTimeOff, initialSea
     toast('User removed.'); reload();
   }
 
-  const STATS = [
-    { label: 'Total Users', value: stats.total,  color: 'var(--accent)', icon: P.users },
-    { label: 'Active',      value: stats.active, color: 'var(--green)',  icon: P.check },
-    { label: 'Admins',      value: stats.admins, color: '#8B5CF6',       icon: P.shield },
-    { label: 'Time Off Requests', value: stats.pto, color: 'var(--yellow)', icon: P.clock, pulse: stats.pto > 0, onClick: onGoTimeOff },
-  ];
-
   return (
-    <div>
-      <div className="adm-stats">
-        {STATS.map(s => (
-          <button key={s.label} className="adm-stat" onClick={s.onClick} style={{ cursor: s.onClick ? 'pointer' : 'default' }}>
-            <div className="adm-stat-icon" style={{ color: s.color, background: `color-mix(in srgb, ${s.color} 12%, transparent)` }}>
-              <Icon d={s.icon} size={18} />
-            </div>
-            <div>
-              <span className="adm-stat-value" style={{ color: s.color }}>{s.value}</span>
-              <span className="adm-stat-label">{s.label}{s.pulse && <span className="adm-pulse" />}</span>
-            </div>
-          </button>
-        ))}
-      </div>
+    <div className="adm-users">
+      {/* The staff at a glance; the time off waiting opens Time off. */}
+      <section className="adm-tiles" aria-label="Staff at a glance">
+        <Tile tone="navy" label="Staff" value={stats.total} sub={`${stats.active} active`} />
+        <Tile tone="soft" label="Admins" value={stats.admins} sub="Can change anything here" />
+        <Tile tone="pale" label="Inactive" value={stats.total - stats.active} sub="Kept, but can’t sign in" />
+        <Tile tone="blue" label="Time off" value={stats.pto} sub={stats.pto ? 'Waiting for you' : 'Nothing waiting'} onClick={onGoTimeOff} />
+      </section>
 
-      <div className="adm-panel adm-users-panel">
-        <div className="adm-panel-head">
-          <h2>Staff</h2>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <section className="adm-card" aria-labelledby="adm-staff-h">
+        <div className="adm-card-head">
+          <h2 id="adm-staff-h">Everyone <em>on staff</em></h2>
+          <div className="adm-card-tools">
             <div className="adm-search">
               <Icon d={P.search} size={16} />
-              <input placeholder="Search users…" value={search} onChange={e => setSearch(e.target.value)} />
+              <input type="search" placeholder="Search staff" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search staff" />
             </div>
-            <button className="btn-primary sm" onClick={() => setAddOpen(true)}><Icon d={P.plus} size={14} />Add user</button>
+            <button type="button" className="adm-add" onClick={() => setAddOpen(true)}><Icon d={P.plus} size={16} />Add user</button>
           </div>
         </div>
 
-        <div className="adm-table-wrap">
-          <table className="adm-table">
-            <thead>
-              <tr>
-                <th onClick={() => toggleSort('name')} className="sortable">User</th>
-                <th onClick={() => toggleSort('role')} className="sortable">Role</th>
-                <th>Department</th>
-                <th>Auth</th>
-                <th>PIN</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(u => {
-                const role = normalizeRole(u.role);
-                return (
-                  <tr key={u.id}>
-                    <td>
-                      <div className="adm-user">
-                        <span className="adm-avatar">{(u.name || '?').split(' ').map(w => w[0]).slice(0,2).join('').toUpperCase()}</span>
-                        <div><span className="adm-user-name">{u.name}</span><span className="adm-user-email">{u.email}</span></div>
-                      </div>
-                    </td>
-                    <td><span className="adm-role" style={{ '--c': roleColor(role) }}>{role}</span></td>
-                    <td className="adm-muted">{u.department || '—'}</td>
-                    <td className="adm-muted">{u.auth_method || 'email'}</td>
-                    <td>{u.pin_hash ? <span className="adm-pin yes">Set</span> : <span className="adm-pin no">None</span>}</td>
-                    <td>{u.active !== false ? <span className="adm-status active">Active</span> : <span className="adm-status inactive">Inactive</span>}</td>
-                    <td className="adm-actions-cell">
-                      <button className="adm-menu-btn" onClick={e => openMenu(u.id, e)}>⋯</button>
-                      {menu === u.id && (
-                        <>
-                          <div className="adm-menu-backdrop" onClick={() => setMenu(null)} />
-                          <div className={`adm-menu ${menuUp ? 'up' : ''}`}>
-                            <button onClick={() => { setEditUser(u); setMenu(null); }}><Icon d={P.edit} size={14} />Edit User</button>
-                            <button onClick={() => { setEditUser(u); setMenu(null); }}><Icon d={P.shield} size={14} />Permissions</button>
-                            <button disabled={u.id === user?.id} onClick={() => { setMenu(null); requestControl(u.id, u.name); }}>
-                              <Icon d={P.radio} size={14} />Control{u.id === user?.id ? ' (you)' : ''}
-                            </button>
-                            <button onClick={() => { setMenu(null); doReset(u); }}><Icon d={P.lock} size={14} />Reset PIN</button>
-                            <button onClick={() => { setMenu(null); doResetPassword(u); }}><Icon d={P.person} size={14} />Reset Password</button>
-                            <button onClick={() => doInvite(u)}><Icon d={P.mail} size={14} />Send Invite</button>
-                            <button onClick={() => { setMenu(null); setEmulation({ id: u.id, name: u.name, role: normalizeRole(u.role) }); toast(`Now viewing as ${u.name}.`); }}>
-                              <Icon d={P.person} size={14} />Emulate User
-                            </button>
-                            <button className="danger" onClick={() => doRemove(u)}><Icon d={P.trash} size={14} />Remove User</button>
-                          </div>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {rows.length === 0 && <tr><td colSpan={7} className="adm-empty">No users found.</td></tr>}
-            </tbody>
-          </table>
+        <div className="adm-people">
+          {rows.map((u, i) => {
+            const role = normalizeRole(u.role);
+            const active = u.active !== false;
+            return (
+              <div key={u.id} className={`adm-person${active ? '' : ' off'}`} style={{ '--d': `${Math.min(i, 12) * 30}ms` }}>
+                <button type="button" className="adm-person-main" onClick={() => setEditUser(u)} title={`Edit ${u.name}`}>
+                  <span className="adm-avatar">{(u.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+                  <span className="adm-person-id">
+                    <span className="adm-person-name">{u.name}</span>
+                    <span className="adm-person-email">{u.email}</span>
+                  </span>
+                </button>
+                <span className="adm-person-dept">{u.department || '—'}</span>
+                <span className={`adm-chip role-${role.toLowerCase()}`}>{role}</span>
+                <span className={`adm-chip pin ${u.pin_hash ? 'ok' : 'none'}`}>{u.pin_hash ? 'PIN set' : 'No PIN'}</span>
+                <span className={`adm-chip state ${active ? 'ok' : 'none'}`}>{active ? 'Active' : 'Inactive'}</span>
+                <span className="adm-actions-cell">
+                  <button type="button" className="adm-menu-btn" onClick={e => openMenu(u.id, e)} aria-label={`More for ${u.name}`} aria-expanded={menu === u.id}>
+                    <Icon d={P.more} size={18} />
+                  </button>
+                  {menu === u.id && (<>
+                    <div className="adm-menu-backdrop" onClick={() => setMenu(null)} />
+                    <div className={`adm-menu ${menuUp ? 'up' : ''}`} role="menu">
+                      <button role="menuitem" onClick={() => { setEditUser(u); setMenu(null); }}><Icon d={P.edit} size={15} />Edit and permissions</button>
+                      <button role="menuitem" disabled={u.id === user?.id} onClick={() => { setMenu(null); requestControl(u.id, u.name); }}>
+                        <Icon d={P.radio} size={15} />Control{u.id === user?.id ? ' (you)' : ''}
+                      </button>
+                      <button role="menuitem" onClick={() => { setMenu(null); doReset(u); }}><Icon d={P.lock} size={15} />Reset PIN</button>
+                      <button role="menuitem" onClick={() => { setMenu(null); doResetPassword(u); }}><Icon d={P.person} size={15} />Reset login password</button>
+                      <button role="menuitem" onClick={() => doInvite(u)}><Icon d={P.mail} size={15} />Send invite</button>
+                      <button role="menuitem" onClick={() => { setMenu(null); setEmulation({ id: u.id, name: u.name, role: normalizeRole(u.role) }); toast(`Now viewing as ${u.name}.`); }}>
+                        <Icon d={P.person} size={15} />See Pillar as them
+                      </button>
+                      <button role="menuitem" className="danger" onClick={() => doRemove(u)}><Icon d={P.trash} size={15} />Remove</button>
+                    </div>
+                  </>)}
+                </span>
+              </div>
+            );
+          })}
+          {rows.length === 0 && <p className="adm-empty">{search.trim() ? `Nobody on staff matches “${search.trim()}”.` : 'Nobody on staff yet.'}</p>}
         </div>
-      </div>
+      </section>
 
       {editUser && <EditUserModal user={editUser} testMode={testMode} onClose={() => setEditUser(null)} onSave={doSave} />}
       {addOpen && <AddUserModal testMode={testMode} onClose={() => setAddOpen(false)}
@@ -345,18 +307,19 @@ function ChangeLogTab() {
   );
 }
 
-/* ═══════════ Feature card (compact coming-soon) ═══════════ */
-function FeatureCard({ icon, title, desc }) {
-  return (
-    <div className="adm-feature">
-      <div className="adm-feature-icon"><Icon d={icon} size={22} /></div>
-      <div className="adm-feature-text">
-        <h3>{title}</h3>
-        <p>{desc}</p>
-      </div>
-      <span className="adm-placeholder-tag">Coming soon</span>
-    </div>
-  );
+/* ═══════════ A big-number tile, counting up as the Care List's do ═══════════ */
+function Tile({ tone, label, value, sub, onClick }) {
+  const shown = useCountUp(value);
+  const inner = (<>
+    <span className="adm-tile-label">{label}{onClick && <Icon d={P.arrowRight} size={17} />}</span>
+    <span className="adm-tile-foot">
+      <span className="adm-tile-value">{shown}</span>
+      <span className="adm-tile-sub">{sub}</span>
+    </span>
+  </>);
+  return onClick
+    ? <button type="button" className={`adm-tile ${tone}`} onClick={onClick}>{inner}</button>
+    : <div className={`adm-tile ${tone}`}>{inner}</div>;
 }
 
 /* ═══════════ Placeholder ═══════════ */
