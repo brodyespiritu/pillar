@@ -1,367 +1,583 @@
+/* ═══ The Directory on a computer (user, 2026-10-21: "Redesign directory page to our new design") ═══
+   The Care List's look: a large "Church Directory" with the search beside it,
+   tall tiles with big counts that are the lists, then the people as white
+   cards. A phone has its own directory (MembersMobile). */
 .mbr-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .mbr-scroll { flex: 1; overflow-y: auto; }
-.mbr-container { max-width: 1120px; margin: 0 auto; padding: 40px 32px 56px; }
-
-/* Hero */
-.mbr-hero { text-align: center; display: flex; flex-direction: column; align-items: center; margin-bottom: 36px; }
-.mbr-pill { display: inline-block; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 999px; margin-bottom: 18px; }
-.mbr-title { font-size: 52px; font-weight: 800; color: var(--text); letter-spacing: -1.5px; line-height: 1.05; margin-bottom: 16px; }
-.mbr-subtitle { font-size: 17px; line-height: 1.6; color: var(--text-2); max-width: 600px; margin-bottom: 28px; }
-
-.mbr-search-row { display: flex; gap: 12px; width: 100%; max-width: 640px; }
-.mbr-search { flex: 1; display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 6px 2px 14px; transition: border-color 0.15s, box-shadow 0.15s; }
-.mbr-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,107,255,0.1); }
-.mbr-search-icon { color: var(--text-3); flex-shrink: 0; }
-.mbr-search input { flex: 1; border: none; background: none; font-size: 15px; color: var(--text); padding: 11px 0; }
-.mbr-search input::placeholder { color: var(--text-3); }
-.mbr-add { display: flex; align-items: center; gap: 7px; padding: 0 20px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.mbr-add:hover { background: var(--accent-hover); }
-.mbr-import { display: flex; align-items: center; gap: 7px; padding: 0 18px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.mbr-import:hover:not(:disabled) { background: var(--surface-2); border-color: #C6D5EC; }
-.mbr-import:disabled { opacity: 0.6; cursor: default; }
-
-.mbr-groupfilter { position: relative; display: flex; align-items: center; }
-.mbr-groupfilter-ic { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
-.mbr-groupfilter select {
-  appearance: none; -webkit-appearance: none; height: 100%; min-height: 44px;
-  padding: 0 32px 0 34px; border-radius: var(--radius-sm); border: 1px solid var(--border);
-  background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
-}
-.mbr-groupfilter select:hover { border-color: #C6D5EC; }
-
-/* Manage Groups modal */
-.mg-modal {
-  margin: auto; width: 94vw; max-width: 940px; max-height: calc(100vh - 60px);
-  border-radius: var(--radius-lg); box-shadow: 0 20px 60px rgba(11,53,88,0.3);
-  animation: mSheet 0.2s cubic-bezier(0.16,1,0.3,1);
+.mbr-container {
+  max-width: 1240px; margin: 0 auto; padding: 36px 48px 72px;
+  display: flex; flex-direction: column; gap: 32px;
 }
 
-/* Content splits into two columns when a deacon list needs assignments beside it */
-.mg-content { display: flex; flex-direction: column; }
-.mg-content.split { flex-direction: row; gap: 30px; align-items: flex-start; }
-.mg-content .mg-col { flex: 1; min-width: 0; }
-.mg-content.split .mg-col-assign { border-left: 1px solid var(--border); padding-left: 30px; }
-.mg-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-
-/* Groups rail — a soft tinted panel, no heavy borders */
-.mg-side { width: 236px; flex-shrink: 0; background: var(--surface-2); padding: 20px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
-.mg-new { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 700; color: var(--accent); background: var(--surface); border: 1px solid var(--border); margin-bottom: 12px; }
-.mg-new:hover { border-color: #C6D5EC; }
-.mg-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 12px; text-align: left; background: none; cursor: pointer; transition: background 0.12s; }
-.mg-group:hover { background: var(--surface); }
-.mg-group.on { background: var(--surface); }
-.mg-group-name { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-group.on .mg-group-name { color: var(--accent); }
-.mg-group-count { font-size: 13px; font-weight: 600; color: var(--text-3); flex-shrink: 0; }
-
-/* Main panel — generous padding */
-.mg-main { flex: 1; min-width: 0; padding: 28px 32px; overflow-y: auto; }
-.mg-main-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; }
-.mg-main-head h3 { font-size: 22px; font-weight: 800; color: var(--text); letter-spacing: -0.5px; }
-.mg-main-sub { font-size: 13.5px; color: var(--text-3); }
-
-.mg-add { position: relative; display: flex; align-items: center; margin-bottom: 18px; }
-.mg-add-ic { position: absolute; left: 15px; color: var(--text-3); pointer-events: none; }
-.mg-add input { width: 100%; padding: 13px 14px 13px 40px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); color: var(--text); font-size: 14px; transition: border-color 0.14s, box-shadow 0.14s; }
-.mg-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,107,255,0.1); }
-.mg-add-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 13px; box-shadow: 0 16px 40px rgba(11,53,88,0.18); padding: 6px; max-height: 240px; overflow-y: auto; }
-.mg-add-item { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 11px 12px; border-radius: 10px; background: none; cursor: pointer; font-size: 14px; color: var(--text); }
-.mg-add-item:hover { background: var(--surface-2); color: var(--accent); }
-
-.mg-list { display: flex; flex-direction: column; gap: 2px; }
-.mg-row { display: flex; align-items: center; gap: 13px; padding: 10px 12px; border-radius: 12px; transition: background 0.12s; }
-.mg-row:hover { background: var(--surface-2); }
-.mg-avatar { width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; overflow: hidden; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
-.mg-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.mg-row-name { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-row-count { color: var(--text-3); font-weight: 600; }
-.mg-remove { flex-shrink: 0; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--text-3); opacity: 0; transition: opacity 0.12s, background 0.12s; }
-.mg-row:hover .mg-remove { opacity: 1; }
-.mg-remove:hover:not(:disabled) { background: var(--red-soft); color: var(--red); }
-.mg-empty { font-size: 14px; color: var(--text-3); padding: 16px 2px; }
-
-/* Deacon assignments — sits in the right column beside the deacon list.
-   The deacon is chosen by clicking a name in that list, so there is no
-   picker here; this panel just names who it is showing. */
-.mg-assign h4 { font-size: 17px; font-weight: 800; color: var(--text); letter-spacing: -0.3px; margin-bottom: 6px; }
-.mg-assign-sub { font-size: 13.5px; color: var(--text-3); margin-bottom: 18px; line-height: 1.55; }
-
-@media (max-width: 820px) {
-  .mg-content.split { flex-direction: column; gap: 0; }
-  .mg-content.split .mg-col-assign { border-left: none; padding-left: 0; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--border); }
+/* ── Title, and finding someone ── */
+.mbr-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px 48px; }
+.mbr-hero-l { flex: 1 1 420px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.mbr-pill {
+  padding: 7px 14px; border-radius: 999px; background: #E8ECF1;
+  font-size: 13px; font-weight: 500; color: var(--text-2);
 }
-@media (max-width: 640px) { .mg-body { flex-direction: column; } .mg-side { width: auto; flex-direction: row; flex-wrap: wrap; } }
+.mbr-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 96px; font-weight: 500;
+  line-height: 0.95; letter-spacing: -0.05em; color: var(--text);
+}
+.mbr-title em, .mp2-name em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.015em;
+}
 
-/* Grid */
-.mbr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.mbr-find { flex: 0 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mbr-search {
+  display: flex; align-items: center; gap: 8px; height: 56px; box-sizing: border-box;
+  padding: 0 10px 0 20px; background: var(--surface); border: 1px solid #E2E7EC; border-radius: 999px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.mbr-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.1); }
+.mbr-search-icon { color: var(--text-2); flex-shrink: 0; }
+.mbr-search input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 15.5px; color: var(--text); }
+.mbr-search input::placeholder { color: var(--text-2); }
+.mbr-search input::-webkit-search-cancel-button { display: none; }
+.mbr-search-clear {
+  flex: none; width: 36px; height: 36px; border: none; border-radius: 50%;
+  background: #EEF2F5; color: var(--text); display: flex; align-items: center; justify-content: center;
+}
+.mbr-search-clear:hover { background: #E2E8EE; }
 
-/* Pager */
-.mbr-pager { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 28px; }
+.mbr-find-row { display: flex; gap: 8px; }
+.mbr-find-row > * { flex: 1; min-width: 0; }
+.mbr-select { position: relative; }
+.mbr-select select {
+  appearance: none; width: 100%; height: 46px; box-sizing: border-box;
+  padding: 0 40px 0 20px; border: none; border-radius: 999px; background-color: #E8ECF1;
+  font-size: 14.5px; font-weight: 500; color: var(--text); cursor: pointer;
+}
+.mbr-select select:hover { background-color: #DFE5EC; }
+.mbr-chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 46px; padding: 0 20px; border: none; border-radius: 999px; background: #E8ECF1;
+  font-size: 14.5px; font-weight: 500; color: var(--text); white-space: nowrap;
+  transition: background 0.12s;
+}
+.mbr-chip:hover:not(:disabled) { background: #DFE5EC; }
+.mbr-chip:disabled { opacity: 0.6; }
+
+/* ── Add, and the three lists: tall tiles, big counts ── */
+.mbr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+.dq {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  min-height: 230px; box-sizing: border-box; padding: 24px;
+  border: none; border-radius: 28px; text-align: left;
+  transition: transform 0.14s, box-shadow 0.14s, background 0.14s, color 0.14s;
+}
+.dq:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(11, 53, 88, 0.12); }
+.dq-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+.dq-value {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 120px; font-weight: 500;
+  line-height: 0.8; letter-spacing: -0.06em; font-variant-numeric: tabular-nums;
+}
+.dq-blue { background: #1F5EFF; color: #fff; }
+.dq-soft { background: #DCE8FF; color: var(--text); }
+.dq-navy { background: var(--text); color: #fff; }
+/* The one showing: a tick beside its name and a ring in its own colour. */
+.dq.on { box-shadow: 0 0 0 3px var(--page), 0 0 0 5px #1F5EFF; }
+.dq-soft.on { box-shadow: 0 0 0 3px var(--page), 0 0 0 5px #7FA5F5; }
+.dq-navy.on { box-shadow: 0 0 0 3px var(--page), 0 0 0 5px var(--text); }
+
+.dq-add { background: var(--surface); color: var(--text); }
+.dq-add-foot { display: flex; flex-direction: column; gap: 10px; }
+.dq-plus {
+  display: inline-flex; align-items: flex-end; min-height: 84px;
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 112px; font-weight: 400;
+  line-height: 0.75; letter-spacing: -0.06em;
+}
+.dq-hint { font-size: 12.5px; color: var(--text-2); }
+.dq-add:hover { background: var(--text); color: #fff; }
+.dq-add:hover .dq-hint { color: #C9D7E6; }
+
+/* Only part of the directory loaded. */
+.mbr-partial {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px;
+  padding: 14px 14px 14px 22px; border-radius: 22px; background: #FEF3DC;
+  font-size: 14.5px; line-height: 1.5; color: var(--text);
+}
+.mbr-partial button {
+  height: 40px; padding: 0 18px; border: none; border-radius: 999px; background: var(--text);
+  font-size: 14px; font-weight: 600; color: #fff;
+}
+.mbr-partial button:hover { background: #082A47; }
+
+/* ── The people ── */
+.mbr-results { display: flex; flex-direction: column; gap: 18px; }
+.mbr-results-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.mbr-results-title {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px;
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 44px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.035em; color: var(--text);
+}
+.mbr-results-group {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.05em; letter-spacing: -0.01em; color: var(--text-2);
+}
+.mbr-count { color: #5F7690; font-variant-numeric: tabular-nums; }
+
+.mbr-pager { display: flex; align-items: center; gap: 6px; }
 .mbr-pager-btn {
-  width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
-  border-radius: 50%; background: var(--surface); border: 1px solid var(--border); color: var(--text);
-  cursor: pointer; transition: background 0.12s, border-color 0.12s;
+  width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: #E8ECF1; color: var(--text); transition: background 0.12s;
 }
-.mbr-pager-btn:hover:not(:disabled) { background: var(--surface-2); border-color: #C6D5EC; }
+.mbr-pager-btn:hover:not(:disabled) { background: #DFE5EC; }
 .mbr-pager-btn:disabled { opacity: 0.4; cursor: default; }
-.mbr-pager-info { font-size: 14px; font-weight: 600; color: var(--text-2); min-width: 120px; text-align: center; }
+.mbr-pager-info { min-width: 120px; text-align: center; font-size: 14px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
-/* Card — care-card style with avatar top-right */
+.mbr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
 .mbr-card {
-  display: flex; flex-direction: column;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 26px 28px 24px;
-  text-align: left; cursor: pointer; min-height: 172px;
-  transition: box-shadow 0.18s, border-color 0.18s, transform 0.12s, background 0.18s;
+  display: flex; flex-direction: column; gap: 14px; min-height: 210px; padding: 28px;
+  border: none; border-radius: 28px; background: var(--surface); text-align: left; cursor: pointer;
+  transition: box-shadow 0.18s, transform 0.14s;
 }
-.mbr-card:hover { background: var(--surface-2); box-shadow: var(--shadow-md); border-color: #C6D5EC; transform: translateY(-3px); }
-
-.mbr-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
-.mbr-card-headtext { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 2px; }
-.mbr-card-name { font-size: 22px; font-weight: 700; color: var(--text); letter-spacing: -0.5px; line-height: 1.2; }
-.mbr-status { align-self: flex-start; font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--surface-2); padding: 2px 9px; border-radius: 999px; }
+.mbr-card:hover { box-shadow: 0 16px 36px rgba(11, 53, 88, 0.12); transform: translateY(-3px); }
+.mbr-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.mbr-card-headtext { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mbr-card-name {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 26px; font-weight: 500;
+  line-height: 1.08; letter-spacing: -0.03em; color: var(--text); overflow-wrap: anywhere;
+}
+.mbr-card-family { margin: 0; font-size: 14px; color: var(--text-2); }
+.mbr-card-meta { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.mbr-card-meta.none { color: #8DA0B3; }
+.mbr-card-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: auto; }
+.mbr-card-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.mbr-tag { padding: 5px 12px; border-radius: 999px; background: #EEF3FF; font-size: 12.5px; font-weight: 600; color: #1F5EFF; }
+.mbr-tag.off { background: #F1F4F7; color: var(--text-2); }
+.mbr-tag.more { background: #F1F4F7; color: var(--text-2); }
+.mbr-card-go {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; transition: transform 0.14s;
+}
+.mbr-card:hover .mbr-card-go { transform: translateX(2px); }
 
 /* Prospects sit in the directory with everyone else; the pill on the corner of
    their picture is what tells them apart. Teal, the Guests page's colour for a
-   prospect, and not blue, which is the picture's own colour. The ring is the
-   colour of whatever is behind, so the pill reads as sitting on the picture. */
+   prospect. The ring is the colour of whatever is behind, so the pill reads as
+   sitting on the picture. */
 .mbr-avwrap { position: relative; flex-shrink: 0; }
 .mbr-ppill {
-  position: absolute; right: -20px; bottom: -5px;
-  padding: 4px 7px; border-radius: 999px;
+  position: absolute; right: -14px; bottom: -6px;
+  padding: 4px 8px; border-radius: 999px;
   font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: 0.01em; white-space: nowrap;
-  color: #fff; background: #0F766E;
-  box-shadow: 0 0 0 2px var(--surface);
-  pointer-events: none;
+  color: #fff; background: #0F766E; box-shadow: 0 0 0 2px var(--surface); pointer-events: none;
 }
-.mbr-card:hover .mbr-ppill { box-shadow: 0 0 0 2px var(--surface-2); }
-.mbr-ppill.lg { right: -12px; bottom: -9px; padding: 6px 11px; font-size: 13px; box-shadow: 0 0 0 3px var(--bg); }
 
 .mbr-avatar {
   width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
-  background: var(--accent); color: #fff; font-size: 16px; font-weight: 700;
+  background: #DCE8FF; color: var(--text); font-size: 16px; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 8px rgba(11,53,88,0.12);
 }
 .mbr-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.mbr-avatar.lg { width: 64px; height: 64px; font-size: 20px; }
+.mbr-avatar.lg { width: 72px; height: 72px; font-size: 22px; }
 
-.mbr-card-meta { font-size: 15px; color: var(--text-2); line-height: 1.4; }
-.mbr-card-family { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-3); margin-top: 6px; }
-.mbr-card-family svg { color: var(--text-3); flex-shrink: 0; }
-.mbr-card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.mbr-tag { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 3px 10px; border-radius: 999px; }
+.mbr-state { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 20px; text-align: center; font-size: 14px; color: var(--text-2); }
+.mbr-state p { margin: 0; }
+.mbr-state-title { font-size: 16px; font-weight: 600; color: var(--text); }
 
-/* Partial load — the directory is showing less than it holds */
-.mbr-partial {
-  display: flex; align-items: center; gap: 10px;
-  margin-bottom: 16px; padding: 14px 18px;
-  border: 1px solid var(--yellow); border-radius: var(--radius-lg);
-  background: var(--yellow-soft); color: var(--text);
-  font-size: 14px; font-weight: 500;
+.dq:focus-visible, .mbr-chip:focus-visible, .mbr-search-clear:focus-visible, .mbr-select select:focus-visible,
+.mbr-pager-btn:focus-visible, .mbr-card:focus-visible, .mbr-partial button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
 }
-.mbr-partial button {
-  margin-left: auto; padding: 6px 14px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: var(--surface);
-  font-size: 13px; font-weight: 600; color: var(--text);
+
+/* ══════════════ A person's profile ══════════════ */
+.mp2 { display: flex; flex-direction: column; }
+.mp2-back {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 40px; margin-bottom: 26px;
+  padding: 0 16px 0 10px; border: none; border-radius: 999px; background: #E8ECF1;
+  font-size: 14px; font-weight: 500; color: var(--text); transition: background 0.12s;
 }
-.mbr-partial button:hover { border-color: var(--text-3); }
+.mp2-back:hover { background: #DFE5EC; }
 
-/* Empty */
-.mbr-empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 70px 20px; }
-.mbr-empty-icon { width: 60px; height: 60px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; margin-bottom: 10px; box-shadow: inset 0 0 8px rgba(184,220,255,0.75); }
-.mbr-empty-title { font-size: 16px; font-weight: 600; color: var(--text); }
-.mbr-empty-sub { font-size: 13px; color: var(--text-3); }
-
-/* ══════════════ Full profile ══════════════ */
-.mp2 { padding-top: 8px; }
-.mp2-back { display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: var(--accent); background: none; margin-bottom: 20px; }
-.mp2-back:hover { text-decoration: underline; }
-
-.mp2-header { display: flex; gap: 24px; align-items: flex-start; padding-bottom: 22px; }
+.mp2-header { display: flex; align-items: center; gap: 28px; padding-bottom: 28px; }
 .mp2-photo {
-  width: 128px; height: 128px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
-  background: var(--accent); color: #fff; font-size: 40px; font-weight: 700;
+  width: 136px; height: 136px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
+  background: #DCE8FF; color: var(--text); font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 44px; font-weight: 500;
   display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border); box-shadow: var(--shadow-md);
 }
 .mp2-photo img { width: 100%; height: 100%; object-fit: cover; }
-.mp2-headinfo { flex: 1; min-width: 0; padding-top: 6px; }
-.mp2-nameRow { display: flex; align-items: center; gap: 10px; }
-.mp2-nameIcon { color: var(--text-2); }
-.mp2-name { font-size: 32px; font-weight: 800; color: var(--text); letter-spacing: -0.7px; text-transform: uppercase; }
-.mp2-statusdot { width: 10px; height: 10px; border-radius: 50%; }
-.mp2-statusdot.on { background: var(--green); }
-.mp2-statusdot.off { background: var(--text-3); }
-.mp2-menuWrap { position: relative; margin-left: 4px; }
-.mp2-menu-btn { width: 32px; height: 32px; border-radius: 50%; background: none; border: 1px solid var(--border); color: var(--text-2); font-size: 16px; font-weight: 700; line-height: 1; }
-.mp2-menu-btn:hover { background: var(--surface-2); }
-.mp2-menu-backdrop { position: fixed; inset: 0; z-index: 40; }
-.mp2-menu { position: absolute; top: 100%; left: 0; z-index: 50; margin-top: 6px; min-width: 180px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-md); padding: 5px; display: flex; flex-direction: column; }
-.mp2-menu button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; background: none; font-size: 13.5px; font-weight: 500; color: var(--text); text-align: left; }
-.mp2-menu button:hover { background: var(--surface-2); }
-.mp2-menu button svg { color: var(--text-3); }
-.mp2-menu button.danger, .mp2-menu button.danger svg { color: var(--red); }
-.mp2-meta { font-size: 14px; color: var(--text-2); margin-top: 10px; }
-.mp2-meta strong { color: var(--text); font-weight: 600; }
-.mp2-actions { display: flex; gap: 8px; margin-top: 16px; }
-
-.mp2-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
-.mp2-tab { padding: 12px 4px; margin-right: 26px; background: none; font-size: 15px; font-weight: 600; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 0.12s, border-color 0.12s; }
-.mp2-tab:hover { color: var(--text); }
-.mp2-tab.on { color: var(--accent); border-bottom-color: var(--accent); }
-
-.mp2-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
-.mp2-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 28px; }
-.mp2-card-title { font-size: 18px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; padding-bottom: 8px; margin-bottom: 4px; }
-
-.mp2-row { display: flex; gap: 24px; padding: 16px 0; border-top: 1px solid var(--border); }
-.mp2-row.last { border-bottom: none; }
-.mp2-row-label { width: 130px; flex-shrink: 0; font-size: 14px; color: var(--text-3); text-align: right; padding-top: 1px; }
-.mp2-row-value { flex: 1; font-size: 15px; color: var(--text); font-weight: 500; line-height: 1.5; }
-.mp2-row-empty { color: var(--text-3); font-style: italic; font-weight: 400; }
-.mp2-row-extra { margin-top: 4px; }
-.mp2-link { color: var(--accent); font-weight: 500; }
-.mp2-link:hover { text-decoration: underline; }
-.mp2-statusbadge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 11px; border-radius: 999px; }
-.mp2-statusbadge.on { background: var(--green-soft); color: var(--green); }
-.mp2-statusbadge.off { background: var(--surface-2); color: var(--text-2); }
-
-.mp2-col { display: flex; flex-direction: column; gap: 16px; }
-.mp2-muted { color: var(--text-3); font-weight: 400; }
-
-.mp2-side { display: flex; flex-direction: column; gap: 16px; }
-
-/* Clickable family members */
-.mp2-family { display: flex; flex-direction: column; gap: 4px; }
-.mp2-family-item {
-  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
-  background: none; border: none; padding: 8px; border-radius: 10px; cursor: pointer;
-  transition: background 0.12s;
+.mp2-headinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.mp2-name {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 64px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.045em; color: var(--text); overflow-wrap: anywhere;
 }
-.mp2-family-item:hover { background: var(--surface-2); }
+
+/* Where they stand: the same pills as the cards' groups, one colour each. */
+.mp2-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; animation: mp2In 0.25s ease backwards; }
+.mp2-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 999px;
+  font-size: 13px; font-weight: 600;
+}
+.mp2-pill.member { background: #EEF3FF; color: #1F5EFF; }
+.mp2-pill.prospect { background: #E3F3F0; color: #0F766E; }
+.mp2-pill.active, .mp2-pill.inactive { padding-left: 11px; }
+.mp2-pill.active { background: #E7F6EE; color: #1A7F4B; }
+.mp2-pill.inactive { background: #F1F4F7; color: var(--text-2); }
+.mp2-pill.active::before, .mp2-pill.inactive::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mp2-meta { margin: 12px 0 0; font-size: 14.5px; color: var(--text-2); }
+.mp2-meta strong { color: var(--text); font-weight: 600; }
+
+/* Print and ⋯, the same round size, at the right of the header. */
+.mp2-head-actions { align-self: flex-start; display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.mp2-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 18px; border: none; border-radius: 999px;
+  background: #E8ECF1; font-size: 14px; font-weight: 500; color: var(--text); transition: background 0.12s;
+}
+.mp2-chip:hover { background: #DFE5EC; }
+.mp2-chip svg { color: var(--text-2); }
+.mp2-menuWrap { position: relative; }
+.mp2-menu-btn {
+  width: 42px; height: 42px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
+  display: flex; align-items: center; justify-content: center; transition: background 0.12s;
+}
+.mp2-menu-btn:hover, .mp2-menu-btn[aria-expanded="true"] { background: #DFE5EC; }
+.mp2-menu-backdrop { position: fixed; inset: 0; z-index: 40; }
+.mp2-menu {
+  position: absolute; top: 100%; right: 0; z-index: 50; margin-top: 8px; min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid #E2E7EC; border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(11, 53, 88, 0.18); transform-origin: top right;
+  animation: mp2Menu 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes mp2Menu { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
+.mp2-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border: none; border-radius: 12px;
+  background: none; font-size: 14px; font-weight: 500; color: var(--text); text-align: left;
+}
+.mp2-menu button:hover { background: #F5F6F8; }
+.mp2-menu button svg { color: var(--text-2); }
+.mp2-menu button.danger, .mp2-menu button.danger svg { color: #A3262B; }
+.mp2-menu button.danger:hover { background: #FEE9EA; }
+.mp2-menu-sep { height: 1px; margin: 6px 8px; background: #EEF1F4; }
+.mp2-menu-label { margin: 0; padding: 4px 12px 2px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+/* The choice that holds is ticked; the tick keeps its own column so the words line up. */
+.mp2-menu-tick { flex: none; width: 14px; display: inline-flex; justify-content: center; }
+.mp2-menu button.on { font-weight: 600; }
+.mp2-menu button.on .mp2-menu-tick svg { color: #1F5EFF; }
+
+/* The tabs: the shared switcher (components/Segmented), its thumb sliding to the one showing. */
+.mp2-tabs { align-self: flex-start; margin-bottom: 24px; }
+.mp2-tabs button { padding: 0 22px; }
+.mp2-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+.mp2-col, .mp2-side { display: flex; flex-direction: column; gap: 16px; }
+.mp2-card { padding: 26px 30px 14px; border-radius: 28px; background: var(--surface); }
+.mp2-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; }
+.mp2-card-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 24px; font-weight: 500;
+  letter-spacing: -0.025em; color: var(--text);
+}
+
+.mp2-row { display: flex; gap: 24px; padding: 15px 0; border-top: 1px solid #F1F4F7; }
+.mp2-row-label { width: 150px; flex-shrink: 0; padding-top: 2px; font-size: 13.5px; font-weight: 500; color: var(--text-2); }
+.mp2-row-value { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 500; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.mp2-row-empty { color: #8DA0B3; font-style: normal; font-weight: 400; }
+.mp2-row-extra { margin-top: 4px; font-size: 13.5px; font-weight: 400; color: var(--text-2); }
+.mp2-link { color: #1F5EFF; font-weight: 500; }
+/* Copy, at the row's right end; a green tick once it has. */
+.mp2-copy {
+  flex: none; align-self: center; width: 36px; height: 36px; margin: -6px 0; border: none; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #F1F4F7; color: var(--text-2); transition: background 0.15s, color 0.15s;
+}
+.mp2-copy:hover { background: #E8ECF1; color: var(--text); }
+.mp2-copy.done { background: #E7F6EE; color: #1A7F4B; }
+.mp2-copy svg { animation: mp2CopyPop 0.24s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes mp2CopyPop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
+.mp2-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mp2-copy svg { animation: none; } }
+.mp2-link:hover { text-decoration: underline; }
+.mp2-muted { color: var(--text-2); font-weight: 400; }
+
+.mp2-sidecard { padding: 22px 22px 18px; border-radius: 24px; background: var(--surface); }
+.mp2-side-title {
+  margin: 0 0 12px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 19px; font-weight: 500;
+  letter-spacing: -0.02em; color: var(--text);
+}
+.mp2-side-text { font-size: 14.5px; line-height: 1.5; color: var(--text); }
+.mp2-side-empty { margin: 0; font-size: 14px; color: var(--text-2); }
+.mp2-notes { margin: 0; padding: 14px 0 12px; border-top: 1px solid #F1F4F7; font-size: 15.5px; line-height: 1.7; color: var(--text); white-space: pre-wrap; }
+.mp2-card > .mbr-card-tags, .mp2-card > .mp2-side-empty { padding: 14px 0 12px; border-top: 1px solid #F1F4F7; }
+
+/* The family, and whoever they shepherd or are shepherded by. */
+.mp2-family { display: flex; flex-direction: column; gap: 2px; }
+.mp2-family-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: none; border-radius: 16px;
+  background: none; text-align: left; cursor: pointer; transition: background 0.12s;
+}
+.mp2-family-item:hover { background: #F5F6F8; }
 .mp2-family-avatar {
-  width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
-  background: var(--accent-soft); color: var(--accent);
-  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+  background: #DCE8FF; color: var(--text);
+  display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
 }
 .mp2-family-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.mp2-family-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.mp2-family-name { font-size: 14px; font-weight: 600; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp2-family-role { font-size: 12px; color: var(--text-3); }
-.mp2-family-caret { color: var(--text-3); flex-shrink: 0; }
-
+.mp2-family-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.mp2-family-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp2-family-role { font-size: 13px; color: var(--text-2); }
+.mp2-family-caret { flex-shrink: 0; color: var(--text-2); }
 .mp2-addfam {
-  display: flex; align-items: center; gap: 6px; width: 100%; justify-content: center;
-  margin-top: 10px; padding: 9px; border-radius: 9px; font-size: 13px; font-weight: 600;
-  color: var(--accent); background: var(--accent-soft); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; margin-top: 10px;
+  border: none; border-radius: 999px; background: #E8ECF1;
+  font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: background 0.12s;
 }
-.mp2-addfam:hover { filter: brightness(0.97); }
+.mp2-addfam:hover { background: #DFE5EC; }
 
-/* Add-family modal tabs */
-.af-tabs { display: flex; gap: 6px; margin: 14px 0 10px; }
-.af-tab { flex: 1; padding: 9px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; }
-.af-tab.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-
-/* Section label inside the add/edit modal */
-.mbr-section-label {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
-  color: var(--text-3); margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--border);
-}
-.mp2-sidecard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
-.mp2-side-title { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); margin-bottom: 12px; }
-.mp2-side-text { font-size: 14px; color: var(--text); line-height: 1.5; }
-.mp2-side-empty { font-size: 13px; color: var(--text-3); }
-.mp2-notes { font-size: 15px; color: var(--text); line-height: 1.7; white-space: pre-wrap; padding-top: 8px; }
-
-@media (max-width: 860px) { .mp2-grid { grid-template-columns: 1fr; } }
-
-/* Photo row in modal */
-.mbr-photo-row { display: flex; align-items: center; gap: 16px; }
-.mbr-photo-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.mbr-photo-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mbr-photo-remove { font-size: 13px; font-weight: 600; color: var(--red); background: none; padding: 6px 8px; }
-.mbr-photo-hint { font-size: 12px; color: var(--text-3); max-width: 320px; line-height: 1.45; }
-
-@media (max-width: 900px) { .mbr-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 620px) {
-  .mbr-container { padding: 28px 20px; }
-  .mbr-title { font-size: 38px; }
-  .mbr-search-row { flex-direction: column; }
-  .mbr-add { padding: 12px; justify-content: center; }
-  .mbr-grid { grid-template-columns: 1fr; }
-}
-
-/* ── Manage Groups: deacon picking ── */
-/* A deacon row doubles as the selector for the assignment panel. */
-.mg-row.pick { cursor: pointer; transition: background 0.12s, box-shadow 0.12s; }
-.mg-row.pick:hover { background: var(--surface-2); }
-.mg-row.pick.on { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.mg-row.pick.on .mg-row-name { color: var(--accent); font-weight: 600; }
-.mg-row.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-.mg-assign-none {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; text-align: center; padding: 48px 24px; color: var(--text-3);
-}
-.mg-assign-none p { margin: 0; font-size: 14px; line-height: 1.6; max-width: 240px; }
-
-.mg-bigadd {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  width: 100%; padding: 18px;
-  border: 1px dashed var(--border); border-radius: var(--radius-lg);
-  background: var(--surface); color: var(--accent);
-  font-size: 15px; font-weight: 600;
-  transition: background 0.12s, border-color 0.12s;
-}
-.mg-bigadd:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
-.mg-bigadd:disabled { opacity: 0.5; }
-
-/* Disclosure for the import-only fields nobody edits */
-.mbr-more {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; padding: 12px 14px; margin: 4px 0 2px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--text-2);
-  font-size: 14px; font-weight: 600;
-  transition: border-color 0.12s, color 0.12s;
-}
-.mbr-more:hover { border-color: var(--text-3); color: var(--text); }
-
-/* ── Edit-in-place profile cards ── */
-.mp2-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-/* The pencil is quiet until the card is hovered — one per card would otherwise
-   put a row of blue icons down the page. */
+/* ── Editing a card in place: the pencil shows on hover; the values become filled fields. ── */
 .mp2-card-edit {
-  flex-shrink: 0; width: 32px; height: 32px; margin: -4px -4px 0 0;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-sm); background: none; color: var(--text-3);
-  opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s;
+  flex-shrink: 0; width: 38px; height: 38px; border: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #E8ECF1; color: var(--text);
+  opacity: 0; transition: opacity 0.12s, background 0.12s;
 }
 .mp2-card:hover .mp2-card-edit { opacity: 1; }
-.mp2-card-edit:hover { background: var(--accent-soft); color: var(--accent); }
-.mp2-card-edit:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
-/* No accent border: the card should look the same, editing or not. */
-
-/* Controls sit in the value column at the row's own size. The global select
-   rule paints Pillar's chevron via background-image with !important — set
-   background-COLOR here, never the shorthand, which would wipe it out. */
+.mp2-card-edit:hover { background: #DFE5EC; }
+.mp2-card-edit:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Controls sit in the value column. The global select rule paints Pillar's
+   chevron via background-image with !important — set background-COLOR here,
+   never the shorthand, which would wipe it out. */
 .mp2-card .mp2-row-value > input,
 .mp2-card .mp2-row-value > select,
 .mp2-card .mp2-row-value > textarea {
-  width: 100%; max-width: 420px;
-  padding: 7px 11px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background-color: var(--surface);
-  color: var(--text); font: inherit; font-size: 15px; font-weight: 500;
-  transition: border-color 0.14s, box-shadow 0.14s;
+  width: 100%; max-width: 440px; height: 44px; box-sizing: border-box; padding: 0 14px;
+  border: 1px solid transparent; border-radius: 14px; background-color: #F1F5FB;
+  font: inherit; font-size: 15px; font-weight: 500; color: var(--text);
+  transition: background-color 0.14s, border-color 0.14s, box-shadow 0.14s;
 }
-.mp2-card .mp2-row-value > select { padding-right: 34px; }
-.mp2-card .mp2-row-value > textarea { max-width: none; resize: vertical; line-height: 1.5; }
+.mp2-card .mp2-row-value > select { padding-right: 40px; cursor: pointer; }
+.mp2-card .mp2-row-value > textarea { max-width: none; height: auto; padding: 12px 14px; resize: vertical; line-height: 1.5; }
 .mp2-card .mp2-row-value > input:focus,
 .mp2-card .mp2-row-value > select:focus,
 .mp2-card .mp2-row-value > textarea:focus {
-  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,107,255,0.1);
+  outline: none; background-color: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12);
 }
-.mp2-edit-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.mp2-card .mp2-row-value > input::placeholder, .mp2-card .mp2-row-value > textarea::placeholder { color: #5F7690; }
+.mp2-edit-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 0 12px; }
+/* Editing, the labels sit level with the taller fields beside them. */
+.mp2-card.editing .mp2-row { align-items: center; }
+.mp2-card.editing .mp2-row-label { padding-top: 0; }
+/* A date in a card being edited: the date picker, filled like the fields beside it. */
+.mp2-card .mp2-row-value > .field-group { max-width: 440px; }
+.mp2-card .mp2-row-value .cdp-trigger {
+  height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 14px; background: #F1F5FB;
+  font-size: 15px; font-weight: 500;
+}
+.mp2-card .mp2-row-value .cdp-trigger:hover { background: #E9EFF8; }
+.mp2-card .mp2-row-value .cdp-trigger.open { background: #fff; border-color: var(--accent); }
+.mp2-edit-foot .btn-ghost, .mp2-edit-foot .btn-primary { height: 42px; padding: 0 20px; border: none; border-radius: 999px; font-size: 14px; }
+.mp2-edit-foot .btn-ghost { background: #E8ECF1; color: var(--text); font-weight: 500; }
+.mp2-edit-foot .btn-ghost:hover:not(:disabled) { background: #DFE5EC; }
+.mp2-edit-foot .btn-primary { background: var(--text); color: #fff; font-weight: 600; }
+.mp2-edit-foot .btn-primary:hover:not(:disabled) { background: #082A47; }
+
+.mp2-back:focus-visible, .mp2-menu-btn:focus-visible, .mp2-menu button:focus-visible, .mp2-chip:focus-visible,
+.mp2-family-item:focus-visible, .mp2-addfam:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* ── The member form: the photo, and the details nobody edits folded away ── */
+.mbr-photo-row { display: flex; align-items: center; gap: 18px; }
+.mbr-photo-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.mbr-photo-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mbr-photo-btns .btn-ghost {
+  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border: none; border-radius: 999px;
+  background: #E8ECF1; font-size: 13.5px; font-weight: 500; color: var(--text);
+}
+.mbr-photo-btns .btn-ghost:hover:not(:disabled) { background: #DFE5EC; }
+.mbr-photo-remove { height: 38px; padding: 0 12px; border: none; border-radius: 999px; background: none; font-size: 13.5px; font-weight: 600; color: #A3262B; }
+.mbr-photo-remove:hover { background: #FEE9EA; }
+.mbr-photo-hint { max-width: 340px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.mbr-more {
+  align-self: flex-start; flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px;
+  border: none; border-radius: 999px; background: #E8ECF1;
+  font-size: 14px; font-weight: 500; color: var(--text); transition: background 0.12s;
+}
+.mbr-more:hover { background: #DFE5EC; }
+
+/* ══════════════ Divorce ══════════════ */
+.dv-lede { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--text); }
+/* Who keeps the household, and who starts their own. */
+.dv-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dv-person { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 20px; background: #F5F6F8; min-width: 0; }
+.dv-person-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dv-person-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-person-what { font-size: 13px; color: var(--text-2); }
+/* Each child, and the parent they go with. */
+.dv-kids { display: flex; flex-direction: column; gap: 8px; }
+.dv-kids .gf-q { margin-bottom: 4px; }
+.dv-kid { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 20px; background: #F5F6F8; }
+.dv-kid-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.dv-kid .seg { flex: none; background: #E8ECF1; }
+.dv-kid .seg button { height: 36px; padding: 0 16px; font-size: 14px; }
+@media (max-width: 560px) {
+  .dv-pair { grid-template-columns: 1fr; }
+  .dv-kid { flex-wrap: wrap; }
+  .dv-kid .seg { width: 100%; display: grid; }
+}
+
+/* ══════════════ Manage groups ══════════════ */
+.mg-modal {
+  margin: auto; width: 94vw; max-width: 980px; max-height: calc(100vh - 60px);
+  border-radius: 32px; box-shadow: 0 30px 80px rgba(11, 53, 88, 0.28);
+  animation: mSheet 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.mg-body { display: flex; flex: 1; min-height: 0; overflow: hidden; margin-top: 18px; }
+
+/* The groups, down a soft rail. */
+.mg-side {
+  width: 250px; flex-shrink: 0; margin: 0 0 20px 24px; padding: 14px 10px; border-radius: 24px; background: #F5F6F8;
+  overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+}
+.mg-new {
+  display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; margin-bottom: 10px;
+  border: none; border-radius: 999px; background: var(--text); color: #fff; font-size: 14px; font-weight: 600;
+}
+.mg-new:hover { background: #082A47; }
+.mg-group {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; border: none;
+  border-radius: 14px; background: none; text-align: left; cursor: pointer; transition: background 0.12s;
+}
+.mg-group:hover { background: #EEF2F6; }
+.mg-group.on { background: var(--surface); box-shadow: 0 2px 8px rgba(11, 53, 88, 0.06); }
+.mg-group-name { font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-group-count { flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.mg-main { flex: 1; min-width: 0; padding: 6px 32px 24px; overflow-y: auto; }
+.mg-main-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; }
+.mg-main-head h3 {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 28px; font-weight: 500;
+  letter-spacing: -0.03em; color: var(--text);
+}
+.mg-main-sub { font-size: 14px; color: var(--text-2); }
+
+/* Two columns when a deacon list needs its households beside it. */
+.mg-content { display: flex; flex-direction: column; }
+.mg-content.split { flex-direction: row; gap: 28px; align-items: flex-start; }
+.mg-content .mg-col { flex: 1; min-width: 0; }
+.mg-content.split .mg-col-assign { padding-left: 28px; border-left: 1px solid #EEF1F4; }
+
+/* Search to add someone: a filled field with the icon inside. */
+.mg-add { position: relative; display: flex; align-items: center; margin-bottom: 16px; }
+.mg-add-ic { position: absolute; left: 18px; z-index: 1; color: var(--text-2); pointer-events: none; }
+.mg-add input {
+  width: 100%; height: 50px; box-sizing: border-box; padding: 0 16px 0 46px;
+  border: 1px solid transparent; border-radius: 16px; background: #F1F5FB;
+  font-size: 15px; color: var(--text); transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+.mg-add input::placeholder { color: #5F7690; }
+.mg-add input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.modal.sf .mg-add input { height: 50px; padding: 0 16px 0 46px; }
+.mg-add-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; max-height: 260px; overflow-y: auto; padding: 6px;
+  border: 1px solid #E2E7EC; border-radius: 18px; background: var(--surface); box-shadow: 0 14px 34px rgba(11, 53, 88, 0.14);
+}
+.mg-add-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 11px 12px; border: none;
+  border-radius: 12px; background: none; cursor: pointer; font-size: 14.5px; color: var(--text);
+}
+.mg-add-item:hover { background: #F1F5FB; }
+.mg-add-item svg { color: #1F5EFF; }
+
+.mg-list { display: flex; flex-direction: column; gap: 2px; }
+.mg-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 16px; transition: background 0.12s; }
+.mg-row:hover { background: #F5F6F8; }
+.mg-avatar {
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+  background: #DCE8FF; color: var(--text); display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700;
+}
+.mg-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.mg-row-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-row-count { color: var(--text-2); font-weight: 600; }
+.mg-remove {
+  flex-shrink: 0; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: none; color: var(--text-2);
+  opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.mg-row:hover .mg-remove, .mg-remove:focus-visible { opacity: 1; }
+.mg-remove:hover:not(:disabled) { background: #FEE9EA; color: #A3262B; }
+.mg-empty { margin: 0; padding: 14px 4px; font-size: 14px; color: var(--text-2); }
+
+/* A deacon row doubles as the picker for the households panel. */
+.mg-row.pick { cursor: pointer; }
+.mg-row.pick.on { background: #EEF3FF; }
+.mg-row.pick.on .mg-row-name { font-weight: 600; }
+.mg-row.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.mg-assign h4 {
+  margin: 0 0 6px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 22px; font-weight: 500;
+  letter-spacing: -0.02em; color: var(--text);
+}
+.mg-assign-sub { margin: 0 0 16px; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.mg-assign-none {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 48px 24px; text-align: center; color: var(--text-2);
+}
+.mg-assign-none p { margin: 0; max-width: 240px; font-size: 14px; line-height: 1.6; }
+.mg-bigadd {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 52px; margin-bottom: 14px;
+  border: none; border-radius: 999px; background: #E8ECF1; color: var(--text);
+  font-size: 15px; font-weight: 500; transition: background 0.12s;
+}
+.mg-bigadd:hover:not(:disabled) { background: #DFE5EC; }
+.mg-bigadd:disabled { opacity: 0.5; }
+
+.mg-new:focus-visible, .mg-group:focus-visible, .mg-add-item:focus-visible, .mg-bigadd:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+@media (max-width: 820px) {
+  .mg-content.split { flex-direction: column; gap: 0; }
+  .mg-content.split .mg-col-assign { margin-top: 24px; padding: 22px 0 0; border-left: none; border-top: 1px solid #EEF1F4; }
+}
+@media (max-width: 640px) {
+  .mg-body { flex-direction: column; }
+  .mg-side { width: auto; margin: 0 16px 12px; flex-direction: row; flex-wrap: wrap; }
+  .mg-main { padding: 6px 16px 20px; }
+}
+
+/* ── Narrower windows ── */
+@media (max-width: 900px) {
+  .mbr-container { padding: 28px 24px 56px; }
+  .mbr-title { font-size: 72px; }
+  .dq { min-height: 190px; }
+  .dq-value { font-size: 92px; }
+  .mp2-grid { grid-template-columns: 1fr; }
+  .mp2-name { font-size: 48px; }
+}
+
+/* ── Coming in: the title and search rise, the tiles one after another (their
+   counts run up), then the cards settle in; turning a page or picking a tile
+   deals them in again. A profile rises in the same way. ── */
+@keyframes mbrRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes mbrPop  { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.mbr-hero-l { animation: mbrRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mbr-find   { animation: mbrRise 0.6s 0.07s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mbr-tiles > .dq { animation: mbrRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mbr-tiles > .dq:nth-child(1) { animation-delay: 0.12s; }
+.mbr-tiles > .dq:nth-child(2) { animation-delay: 0.18s; }
+.mbr-tiles > .dq:nth-child(3) { animation-delay: 0.24s; }
+.mbr-tiles > .dq:nth-child(4) { animation-delay: 0.30s; }
+.mbr-results-head { animation: mbrRise 0.5s 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mbr-card { animation: mbrPop 0.5s calc(0.08s + var(--d, 0ms)) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+/* A profile — opened, or moved to from someone in the family — rises in: the
+   picture, the name, the tabs, then the tab showing. Picking a tab brings its
+   cards in the same way. */
+@keyframes mbrPhoto { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes mp2In { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.mp2-back { animation: mbrRise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mp2-photo { animation: mbrPhoto 0.45s 0.04s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mp2-headinfo { animation: mbrRise 0.5s 0.08s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mp2-tabs { animation: mbrRise 0.5s 0.14s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mp2-pane { animation: mbrRise 0.45s 0.18s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mp2-pane .mp2-side > * { animation: mbrRise 0.45s 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+/* A card turning into its fields, and back. */
+.mp2-card.editing .mp2-row-value > *, .mp2-card.editing .mp2-edit-foot { animation: mp2In 0.22s ease backwards; }
+.dq-label svg { animation: dqTick 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes dqTick { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .mbr-hero-l, .mbr-find, .mbr-tiles > .dq, .mbr-results-head, .mbr-card, .mp2-back, .mp2-photo, .mp2-headinfo,
+  .mp2-tabs, .mp2-pane, .mp2-pane .mp2-side > *, .mp2-menu, .mp2-pills,
+  .mp2-card.editing .mp2-row-value > *, .mp2-card.editing .mp2-edit-foot, .dq-label svg { animation: none; }
+}

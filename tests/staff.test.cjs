@@ -75,8 +75,8 @@ const { saveChurchMember } = require(xform(path.join(PILLAR, 'src/lib/members.js
   const page = fs.readFileSync(path.join(PILLAR, 'src/pages/members/MembersPage.jsx'), 'utf8');
   await t('the member page always has a Church Staff card: editable once the column exists, a note before', () => {
     // the office couldn't find it when it hid until the SQL had run (user, 2026-09-21)
-    assert.ok(/\{'staff_title' in member \? \(\s*<EditableCard title="Church Staff"/.test(page), 'editable when the record has the column');
-    assert.ok(/\) : \(\s*<div className="mp2-card">\s*<div className="mp2-card-head"><h2 className="mp2-card-title">Church Staff<\/h2><\/div>/.test(page),
+    assert.ok(/\{'staff_title' in member \? \(\s*<EditableCard title="Church staff"/.test(page), 'editable when the record has the column');
+    assert.ok(/\) : \(\s*<div className="mp2-card">\s*<div className="mp2-card-head"><h2 className="mp2-card-title">Church staff<\/h2><\/div>/.test(page),
       'and still there, as a plain card, when it doesn\'t');
     assert.ok(/Staff positions turn on once member-directory-open\.sql has been run in Supabase/.test(page), 'saying what turns it on');
     assert.ok(/key: 'staff_title', label: 'Position', placeholder: 'e\.g\. Communications Director', maxLength: 80/.test(page));
@@ -86,7 +86,7 @@ const { saveChurchMember } = require(xform(path.join(PILLAR, 'src/lib/members.js
   await t('the add/edit form (the phone\'s too) has the position, once the column exists', () => {
     assert.ok(/\.\.\.\('staff_title' in member \? \{ staff_title: member\.staff_title \|\| '' \} : \{\}\)/.test(page),
       'only a record with the column carries it, so an older database never gets sent it');
-    assert.ok(/\{'staff_title' in f && \(\s*<label className="field-group"><span>Church Staff Position<\/span>\s*<input value=\{f\.staff_title\} maxLength=\{80\}/.test(page));
+    assert.ok(/\{'staff_title' in f && \(\s*<label className="field-group"><span>Church staff position<\/span>\s*<input value=\{f\.staff_title\} maxLength=\{80\}/.test(page));
   });
 
   await t('Pillar, the app and the banner agree on the name', () => {

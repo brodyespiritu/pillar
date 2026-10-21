@@ -9,21 +9,58 @@ import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { normalizeRole } from '../../lib/admin';
 import { printHtml } from '../../lib/printDoc';
+import { copyText } from '../../lib/clipboard';
 import {
-  fetchChurchMembers, saveChurchMember, deleteChurchMember, STATUSES, initials, fileToAvatarDataUrl,
+  fetchChurchMembers, saveChurchMember, deleteChurchMember, initials, fileToAvatarDataUrl,
   readClipboardImage, removeWhiteBackground,
-  FAMILY_POSITIONS, GENDERS, MARITAL_STATUSES, MEMBER_STATUSES, RECORD_TYPES, JOINED_HOW_OPTIONS,
+  FAMILY_POSITIONS, GENDERS, MARITAL_STATUSES, JOINED_HOW_OPTIONS, PROSPECT_RECORD, INACTIVE,
   fmtMDY, ageFromBirthday, familyMembers,
   parseCsv, mapIndividualList, importMembers,
-  allGroups, inGroup, assignedToDeacon, deaconOf, DEACON_GROUP, groupByFamily,
-  markMemberAsProspect, restoreProspectToMember, isHiddenProspect,
-  markMemberInactive, reactivateMember, isInactive, isArchived,
+  allGroups, inGroup, assignedToDeacon, deaconOf, DEACON_GROUP, groupByFamily, spouseOf,
+  isHiddenProspect, isInactive,
   createNewHousehold, newHouseholdPatch,
 } from '../../lib/members';
 import ManageGroupsModal from './ManageGroupsModal';
+import DateField from '../../components/DateField';
+import Segmented from '../../components/Segmented';
+import { useCountUp } from '../../lib/useCountUp';
 import AddFamilyModal from './AddFamilyModal';
+import DivorceSheet from './DivorceSheet';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Members.css';
+
+/*
+ * The Directory (user, 2026-10-21: "Redesign directory page to our new
+ * design"), drawn like the Care List: a large title with the search beside it,
+ * tall tiles with big counts — Add member, then Everyone, Prospects and
+ * Inactive, which are the lists — and the people as white cards.
+ */
+const LISTS = {
+  all:       { label: 'Everyone',  tone: 'blue' },
+  prospects: { label: 'Prospects', tone: 'soft' },
+  inactive:  { label: 'Inactive',  tone: 'navy' },
+};
+
+/*
+ * Where someone stands, in two switches (user, 2026-10-21: "Either someone is an
+ * active member or prospect, or inactive member or prospect"). They write the
+ * same two fields Mark as prospect and Mark as inactive always did —
+ * record_type and status — so the member app reads them exactly as before.
+ * The import's other status fields (Member Status, Record Type's other values,
+ * Status Code, Active) are no longer shown; their data is left as it is.
+ */
+const KINDS = [{ key: 'Member', label: 'Member' }, { key: PROSPECT_RECORD, label: 'Prospect' }];
+const STANDINGS = [{ key: 'Active', label: 'Active' }, { key: INACTIVE, label: 'Inactive' }];
+const kindOf = m => (isHiddenProspect(m) ? PROSPECT_RECORD : 'Member');
+const standingOf = m => (isInactive(m) ? INACTIVE : 'Active');
+
+/* "Jane Doe" → "Jane" and "Doe": the surname takes the titles' serif italic. */
+function splitName(name = '') {
+  const t = String(name).trim();
+  const i = t.lastIndexOf(' ');
+  return i === -1 ? ['', t] : [t.slice(0, i), t.slice(i + 1)];
+}
 
 export default function MembersPage() {
   const location = useLocation();
@@ -36,6 +73,7 @@ export default function MembersPage() {
   const [viewing, setViewing] = useState(null);
   const [importing, setImporting] = useState(false);
   const [page, setPage] = useState(0);
+  const [list, setList] = useState('all');           // all | prospects | inactive
   const [groupFilter, setGroupFilter] = useState('');
   const [groupsOpen, setGroupsOpen] = useState(false);
   const importRef = useRef(null);
@@ -83,20 +121,6 @@ export default function MembersPage() {
     }
   }
 
-  async function makeProspect(m) {
-    const ok = await confirmDialog({
-      title: 'Mark as prospect',
-      message: `Move ${m.name} out of the member directory and keep them on the prospect list? Their record isn't deleted — view them any time with the "Prospects" filter.`,
-      confirmLabel: 'Mark as prospect',
-    });
-    if (!ok) return;
-    const { error } = await markMemberAsProspect(m.id);
-    if (error) return alertDialog(`Could not update ${m.name}: ${error.message}`);
-    flashSaved();
-    setViewing(null);
-    await load();
-  }
-
   /*
    * Out of their parents' household and into their own — the eighteenth
    * birthday case. Nothing is deleted; they keep the record, the roll and the
@@ -122,27 +146,17 @@ export default function MembersPage() {
     setViewing(v => (v && v.id === m.id ? { ...v, ...newHouseholdPatch(v) } : v));
   }
 
-  async function restoreMember(m) {
-    // One "Restore" for both states — whichever parked them, this brings them back.
-    const { error } = isInactive(m) ? await reactivateMember(m.id) : await restoreProspectToMember(m.id);
-    if (!error) flashSaved();
-    if (error) return alertDialog(`Could not restore ${m.name}: ${error.message}`);
-    setViewing(null);
-    await load();
-  }
-
-  async function makeInactive(m) {
-    const ok = await confirmDialog({
-      title: 'Mark as inactive',
-      message: `Move ${m.name} out of the member directory? Nothing is deleted — their whole profile is kept and you can find them again under Reports → Inactive, or the "Inactive" filter here.`,
-      confirmLabel: 'Mark as inactive',
-    });
-    if (!ok) return;
-    const { error } = await markMemberInactive(m.id);
-    if (!error) flashSaved();
-    if (error) return alertDialog(`Could not update ${m.name}: ${error.message}`);
-    setViewing(null);
-    await load();
+  /* Member or prospect, active or inactive: shown at once, saved behind it,
+     put back if the save is refused. */
+  async function setStanding(m, patch) {
+    setViewing(v => (v && v.id === m.id ? { ...v, ...patch } : v));
+    const { error } = await saveChurchMember({ ...patch, id: m.id });
+    if (error) {
+      setViewing(v => (v && v.id === m.id ? { ...v, record_type: m.record_type, status: m.status } : v));
+      return alertDialog(`Could not update ${m.name}: ${error.message}`);
+    }
+    flashSaved();
+    load();
   }
 
   /*
@@ -154,8 +168,8 @@ export default function MembersPage() {
     setEdit(null);
     await load();
     // Prospects stay visible, so only an Inactive save needs explaining.
-    if (!saved || !isInactive(saved) || groupFilter === '__inactive') return;
-    setGroupFilter('__inactive');
+    if (!saved || !isInactive(saved) || list === 'inactive') return;
+    setList('inactive');
     alertDialog(`${saved.name} is saved as inactive, so they are kept out of the main member list. Showing the Inactive list now.`);
   }
 
@@ -167,24 +181,31 @@ export default function MembersPage() {
   }
 
   const groups = useMemo(() => allGroups(data.rows.filter(m => !isInactive(m))), [data.rows]);
-  const prospectCount = useMemo(() => data.rows.filter(isHiddenProspect).length, [data.rows]);
-  const inactiveCount = useMemo(() => data.rows.filter(isInactive).length, [data.rows]);
+  const counts = useMemo(() => ({
+    all: data.rows.filter(m => !isInactive(m)).length,
+    prospects: data.rows.filter(isHiddenProspect).length,
+    inactive: data.rows.filter(isInactive).length,
+  }), [data.rows]);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     /* Prospects sit in the directory with everyone else, a Prospect pill on
        their picture — hiding them meant 119 imported people were invisible
        with no hint why. Inactive still steps out of the way, and each still
-       has its own filter. */
-    let out = groupFilter === '__prospects' ? data.rows.filter(isHiddenProspect)
-      : groupFilter === '__inactive'  ? data.rows.filter(isInactive)
+       has its own tile. */
+    let out = list === 'prospects' ? data.rows.filter(isHiddenProspect)
+      : list === 'inactive' ? data.rows.filter(isInactive)
       : data.rows.filter(m => !isInactive(m));
-    if (groupFilter && !groupFilter.startsWith('__')) out = out.filter(m => inGroup(m, groupFilter));
+    if (groupFilter) out = out.filter(m => inGroup(m, groupFilter));
     if (q) out = out.filter(m => [m.name, m.phone, m.email, m.tags, m.family, m.family_name]
       .filter(Boolean).some(v => v.toLowerCase().includes(q)));
     return out;
-  }, [data.rows, search, groupFilter]);
+  }, [data.rows, search, list, groupFilter]);
 
-  useEffect(() => { setPage(0); }, [search, groupFilter]);
+  useEffect(() => { setPage(0); }, [search, list, groupFilter]);
+  /* Opening someone, or moving from one person to the next, starts at the top. */
+  const scrollRef = useRef(null);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [viewing?.id]);
+  const shownCount = useCountUp(rows.length);
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
   const pageRows = rows.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
@@ -197,10 +218,11 @@ export default function MembersPage() {
   return (
     <div className="mbr-wrap">
       <TopNav />
-      <main className="mbr-scroll">
+      <main className="mbr-scroll" ref={scrollRef}>
         <div className="mbr-container">
           {viewing ? (
             <MemberProfile
+              key={viewing.id}
               member={viewing}
               allRows={data.rows}
               onOpenMember={m => setViewing(m)}
@@ -208,83 +230,108 @@ export default function MembersPage() {
               onBack={() => setViewing(null)}
               onEdit={() => setEdit(viewing)}
               onNewHousehold={familyMembers(data.rows, viewing).length ? () => newHousehold(viewing) : null}
-              onMakeProspect={() => makeProspect(viewing)}
-              onMakeInactive={() => makeInactive(viewing)}
-              onRestoreMember={() => restoreMember(viewing)}
+              onStanding={patch => setStanding(viewing, patch)}
               onDelete={() => removeMember(viewing)}
             />
           ) : (<>
+            {/* ── Title, and finding someone ── */}
             <header className="mbr-hero">
-              <span className="mbr-pill">My Church</span>
-              <h1 className="mbr-title">Directory</h1>
-              <p className="mbr-subtitle">Everyone in the church, members and prospects — search, view, and keep everyone's details up to date.</p>
-
-              <div className="mbr-search-row">
+              <div className="mbr-hero-l">
+                <span className="mbr-pill">My Church</span>
+                <h1 className="mbr-title">Church <em>Directory</em></h1>
+              </div>
+              <div className="mbr-find">
                 <div className="mbr-search">
                   <Icon d={P.search} size={18} className="mbr-search-icon" />
-                  <input placeholder="Search by name, phone, or email…" value={search} onChange={e => setSearch(e.target.value)} />
-                </div>
-                <div className="mbr-groupfilter">
-                  <Icon d={P.users} size={16} className="mbr-groupfilter-ic" />
-                  <select value={groupFilter} onChange={e => setGroupFilter(e.target.value)} aria-label="Filter by group">
-                    <option value="">All groups</option>
-                    {groups.map(g => <option key={g} value={g}>{g}</option>)}
-                    {prospectCount > 0 && <option value="__prospects">Prospects ({prospectCount})</option>}
-                    {inactiveCount > 0 && <option value="__inactive">Inactive ({inactiveCount})</option>}
-                  </select>
-                </div>
-                {isAdmin && (
-                  <>
-                    <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />
-                    <button className="mbr-import" onClick={() => setGroupsOpen(true)}>
-                      <Icon d={P.layers} size={16} />Manage Groups
+                  <input type="search" placeholder="Search by name, phone, or email" aria-label="Search the directory"
+                    value={search} onChange={e => setSearch(e.target.value)} />
+                  {search && (
+                    <button type="button" className="mbr-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
+                      <Icon d={P.close} size={16} />
                     </button>
-                  </>
-                )}
-                <button className="mbr-add" onClick={() => setEdit({})}><Icon d={P.plus} size={16} />Add Member</button>
+                  )}
+                </div>
+                <div className="mbr-find-row">
+                  <div className="mbr-select">
+                    <select value={groupFilter} onChange={e => setGroupFilter(e.target.value)} aria-label="Filter by group">
+                      <option value="">All groups</option>
+                      {groups.map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  </div>
+                  {isAdmin && (
+                    <>
+                      <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />
+                      <button type="button" className="mbr-chip" onClick={() => setGroupsOpen(true)} disabled={importing}>
+                        {importing ? 'Importing…' : 'Manage groups'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </header>
+
+            {/* ── Add, and the three lists ── */}
+            <div className="mbr-tiles">
+              <button type="button" className="dq dq-add" onClick={() => setEdit({})}>
+                <span className="dq-label">Add member</span>
+                <span className="dq-add-foot">
+                  <span className="dq-plus" aria-hidden="true">+</span>
+                  <span className="dq-hint">A member, a family, a prospect</span>
+                </span>
+              </button>
+              {Object.keys(LISTS).map(k => (
+                <ListTile key={k} k={k} value={counts[k]} on={list === k} onPick={() => setList(k)} />
+              ))}
+            </div>
 
             {/* A half-loaded directory is what made added members "disappear" —
                 never let it look complete again. */}
             {data.partial && (
               <div className="mbr-partial">
-                <Icon d={P.shield} size={15} />
-                Only part of the directory loaded, so some members are missing from this list.
-                <button type="button" onClick={load}>Retry</button>
+                <span>Only part of the directory loaded, so some members are missing from this list.</span>
+                <button type="button" onClick={load}>Try again</button>
               </div>
             )}
 
-            {data.missing ? (
-              <div className="mbr-empty-state">
-                <div className="mbr-empty-icon"><Icon d={P.person} size={28} /></div>
-                <p className="mbr-empty-title">Set up the directory</p>
-                <p className="mbr-empty-sub">Run supabase/members-schema.sql to enable the members directory.</p>
+            {/* ── The people ── */}
+            <section className="mbr-results">
+              <div className="mbr-results-head">
+                <h2 className="mbr-results-title">
+                  {LISTS[list].label}{groupFilter && <span className="mbr-results-group">in {groupFilter}</span>}
+                  <span className="mbr-count">{shownCount}</span>
+                </h2>
+                {rows.length > PAGE_SIZE && (
+                  <div className="mbr-pager">
+                    <button type="button" className="mbr-pager-btn" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={safePage === 0} aria-label="Previous page">
+                      <Icon d={P.chevL} size={18} />
+                    </button>
+                    <span className="mbr-pager-info">
+                      {safePage * PAGE_SIZE + 1}–{Math.min(rows.length, safePage * PAGE_SIZE + PAGE_SIZE)} of {rows.length}
+                    </span>
+                    <button type="button" className="mbr-pager-btn" onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1} aria-label="Next page">
+                      <Icon d={P.chevR} size={18} />
+                    </button>
+                  </div>
+                )}
               </div>
-            ) : rows.length === 0 ? (
-              <div className="mbr-empty-state">
-                <div className="mbr-empty-icon"><Icon d={P.person} size={28} /></div>
-                <p className="mbr-empty-title">{search ? 'Nobody matches your search' : 'Nobody in the directory yet'}</p>
-                <p className="mbr-empty-sub">{search ? 'Try a different name or number.' : 'Add your first member to get started.'}</p>
-              </div>
-            ) : (<>
-              <div className="mbr-grid">
-                {pageRows.map(m => <MemberCard key={m.id} member={m} onOpen={() => setViewing(m)} />)}
-              </div>
-              {rows.length > PAGE_SIZE && (
-                <div className="mbr-pager">
-                  <button className="mbr-pager-btn" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={safePage === 0} aria-label="Previous page">
-                    <Icon d={P.chevL} size={18} />
-                  </button>
-                  <span className="mbr-pager-info">
-                    {safePage * PAGE_SIZE + 1}–{Math.min(rows.length, safePage * PAGE_SIZE + PAGE_SIZE)} of {rows.length}
-                  </span>
-                  <button className="mbr-pager-btn" onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1} aria-label="Next page">
-                    <Icon d={P.chevR} size={18} />
-                  </button>
+
+              {data.missing ? (
+                <div className="mbr-state">
+                  <p className="mbr-state-title">Set up the directory</p>
+                  <p>Run supabase/members-schema.sql to turn on the church directory.</p>
+                </div>
+              ) : rows.length === 0 ? (
+                <div className="mbr-state">
+                  <p className="mbr-state-title">{search ? 'Nobody matches your search' : list === 'all' && !groupFilter ? 'Nobody in the directory yet' : 'Nobody here'}</p>
+                  <p>{search ? 'Try a different name or number.' : list === 'all' && !groupFilter ? 'Add your first member to get started.' : 'Pick another tile or group to see more people.'}</p>
+                </div>
+              ) : (
+                /* Keyed by the page and list, so turning a page deals the cards in again. */
+                <div className="mbr-grid" key={`${list}-${groupFilter}-${safePage}`}>
+                  {pageRows.map((m, i) => <MemberCard key={m.id} member={m} delay={i * 35} onOpen={() => setViewing(m)} />)}
                 </div>
               )}
-            </>)}
+            </section>
           </>)}
         </div>
       </main>
@@ -302,169 +349,206 @@ export default function MembersPage() {
   );
 }
 
-/* ── Member card (care-card style + avatar top-right) ── */
-function MemberCard({ member, onOpen }) {
+/* A list's tile: its own colour always; the one showing has a tick and a ring. */
+function ListTile({ k, value, on, onPick }) {
+  const l = LISTS[k];
+  const shown = useCountUp(value);
+  return (
+    <button type="button" className={`dq dq-${l.tone}${on ? ' on' : ''}`} aria-pressed={on} onClick={onPick}>
+      <span className="dq-label">{l.label}{on && <Icon d={P.check} size={18} />}</span>
+      <span className="dq-value">{shown}</span>
+    </button>
+  );
+}
+
+/* ── A person: the name large, their picture, how to reach them, their groups. ── */
+function MemberCard({ member, delay = 0, onOpen }) {
   const meta = [member.phone, member.email].filter(Boolean).join(' · ');
   const tags = (member.tags || '').split(',').map(t => t.trim()).filter(Boolean);
   return (
-    <button className="mbr-card" onClick={onOpen}>
+    <button type="button" className="mbr-card" onClick={onOpen} style={{ '--d': `${delay}ms` }}>
       <div className="mbr-card-top">
         <div className="mbr-card-headtext">
           <h3 className="mbr-card-name">{member.name}</h3>
-          {member.status === 'Inactive' && <span className="mbr-status">Inactive</span>}
+          {member.family && <p className="mbr-card-family">{member.family}</p>}
         </div>
         <div className="mbr-avwrap">
           <div className="mbr-avatar">
             {member.photo_url
-              ? <img src={member.photo_url} alt={member.name} />
+              ? <img src={member.photo_url} alt="" />
               : <span>{initials(member.name)}</span>}
           </div>
           {isHiddenProspect(member) && <span className="mbr-ppill">Prospect</span>}
         </div>
       </div>
-      <p className="mbr-card-meta">{meta || 'No contact info'}</p>
-      {member.family && <p className="mbr-card-family"><Icon d={P.users} size={13} />{member.family}</p>}
-      {tags.length > 0 && <div className="mbr-card-tags">{tags.map(t => <span key={t} className="mbr-tag">{t}</span>)}</div>}
+      <p className={`mbr-card-meta${meta ? '' : ' none'}`}>{meta || 'No phone or email'}</p>
+      <div className="mbr-card-foot">
+        <div className="mbr-card-tags">
+          {isInactive(member) && <span className="mbr-tag off">Inactive</span>}
+          {tags.slice(0, 3).map(t => <span key={t} className="mbr-tag">{t}</span>)}
+          {tags.length > 3 && <span className="mbr-tag more">+{tags.length - 3}</span>}
+        </div>
+        <span className="mbr-card-go" aria-hidden="true"><Icon d={P.arrowRight} size={18} /></span>
+      </div>
     </button>
+  );
+}
+
+/* Two choices in the ⋯ menu under a small heading; the one that holds is ticked. */
+function MenuChoices({ label, options, value, onPick }) {
+  return (
+    <div role="group" aria-label={label}>
+      <div className="mp2-menu-sep" role="separator" />
+      <p className="mp2-menu-label">{label}</p>
+      {options.map(o => {
+        const on = o.key === value;
+        return (
+          <button key={o.key} role="menuitemradio" aria-checked={on} className={on ? 'on' : ''}
+            onClick={() => onPick(o.key)}>
+            <span className="mp2-menu-tick" aria-hidden="true">{on && <Icon d={P.check} size={15} />}</span>
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
 /* ── Full member profile ── */
 const PROFILE_TABS = ['Info', 'Notes', 'Groups', 'Attachments'];
 
-function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onChanged, onBack, onEdit, onMakeProspect, onMakeInactive, onRestoreMember, onDelete }) {
+function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onChanged, onBack, onEdit, onStanding, onDelete }) {
   const [tab, setTab] = useState('Info');
   const [menu, setMenu] = useState(false);
   const [addFam, setAddFam] = useState(false);
+  const [divorcing, setDivorcing] = useState(false);
   const tags = (member.tags || '').split(',').map(t => t.trim()).filter(Boolean);
-  const fmt = d => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
+  /* A bare date ("1984-01-14") is read as that day here, not as midnight UTC —
+     which in the Americas is the evening before, and put birthdays a day early. */
+  const fmt = d => {
+    if (!d) return null;
+    const x = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d);
+    return x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
   const mapUrl = member.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(member.address)}` : null;
   const age = ageFromBirthday(member.birthday);
   const family = familyMembers(allRows, member);
+  const spouse = spouseOf(allRows, member);
   const myDeacon = deaconOf(allRows, member);
   const iShepherd = inGroup(member, DEACON_GROUP) ? assignedToDeacon(allRows, member.id) : [];
   const yesNo = v => (v === true ? 'Yes' : v === false ? 'No' : null);
-  const trueFalse = v => (v === true ? 'True' : v === false ? 'False' : null);
 
   return (
     <div className="mp2">
-      <button className="mp2-back" onClick={onBack}><Icon d={P.chevL} size={18} />Back to directory</button>
+      <button type="button" className="mp2-back" onClick={onBack}><Icon d={P.chevL} size={18} />Directory</button>
 
-      {/* Header */}
+      {/* The picture, the name, where they stand, the dates — and Print and ⋯ at
+          the right. Where they stand is changed from the ⋯ menu (user,
+          2026-10-21: "put member/prospect active/inactive options in the three dots"). */}
       <div className="mp2-header">
-        <div className="mbr-avwrap">
-          <div className="mp2-photo">
-            {member.photo_url ? <img src={member.photo_url} alt={member.name} /> : <span>{initials(member.name)}</span>}
-          </div>
-          {isHiddenProspect(member) && <span className="mbr-ppill lg">Prospect</span>}
+        <div className="mp2-photo">
+          {member.photo_url ? <img src={member.photo_url} alt={member.name} /> : <span>{initials(member.name)}</span>}
         </div>
         <div className="mp2-headinfo">
-          <div className="mp2-nameRow">
-            <Icon d={P.person} size={22} className="mp2-nameIcon" />
-            <h1 className="mp2-name">{member.name}</h1>
-            <span className={`mp2-statusdot ${member.status === 'Inactive' ? 'off' : 'on'}`} title={member.status} />
-            <div className="mp2-menuWrap">
-              <button className="mp2-menu-btn" onClick={() => setMenu(m => !m)}>⋯</button>
-              {menu && (<>
-                <div className="mp2-menu-backdrop" onClick={() => setMenu(false)} />
-                <div className="mp2-menu">
-                  <button onClick={() => { setMenu(false); onEdit(); }}><Icon d={P.edit} size={14} />Edit Member</button>
-                  {/* Parked either way — one Restore brings them back. Neither
-                      deletes anything, and neither touches the Guest page. */}
-                  {isArchived(member)
-                    ? <button onClick={() => { setMenu(false); onRestoreMember?.(); }}>
-                        <Icon d={P.person} size={14} />Restore to Members
-                      </button>
-                    : <>
-                        <button onClick={() => { setMenu(false); onMakeProspect?.(); }}>
-                          <Icon d={P.location} size={14} />Mark as Prospect
-                        </button>
-                        <button onClick={() => { setMenu(false); onMakeInactive?.(); }}>
-                          <Icon d={P.archive} size={14} />Mark as Inactive
-                        </button>
-                      </>}
-                  {/* Only where there is a household to leave — offering it to
-                      someone already on their own says nothing. */}
-                  {onNewHousehold && (
-                    <button onClick={() => { setMenu(false); onNewHousehold(); }}>
-                      <Icon d={P.users} size={14} />Create New Household
-                    </button>
-                  )}
-                  <button className="danger" onClick={() => { setMenu(false); onDelete(); }}><Icon d={P.trash} size={14} />Remove Member</button>
-                </div>
-              </>)}
-            </div>
+          <h1 className="mp2-name">{splitName(member.name)[0]} <em>{splitName(member.name)[1]}</em></h1>
+          {/* Keyed by where they stand, so a change from the menu shows itself. */}
+          <div className="mp2-pills" key={`${kindOf(member)}-${standingOf(member)}`}>
+            <span className={`mp2-pill ${isHiddenProspect(member) ? 'prospect' : 'member'}`}>{isHiddenProspect(member) ? 'Prospect' : 'Member'}</span>
+            <span className={`mp2-pill ${isInactive(member) ? 'inactive' : 'active'}`}>{isInactive(member) ? 'Inactive' : 'Active'}</span>
           </div>
           <p className="mp2-meta">
             {member.birthday && <>Birthday <strong>{fmt(member.birthday)}</strong> · </>}
             {member.updated_at && <>Updated <strong>{fmt(member.updated_at)}</strong> · </>}
             Added on <strong>{fmt(member.created_at) || '—'}</strong>
           </p>
-          <div className="mp2-actions">
-            {/* Each card carries its own pencil now. The full form stays
-                reachable from the ⋯ menu, since the photo lives only there. */}
-            <button className="btn-ghost sm" onClick={() => printMember(member)}><Icon d={P.print} size={14} />Print</button>
+        </div>
+        <div className="mp2-head-actions">
+          <button type="button" className="mp2-chip" onClick={() => printMember(member)}><Icon d={P.print} size={16} />Print</button>
+          <div className="mp2-menuWrap">
+            <button type="button" className="mp2-menu-btn" onClick={() => setMenu(m => !m)} aria-label="More for this member"
+              aria-haspopup="menu" aria-expanded={menu}>
+              <Icon d={P.more} size={20} />
+            </button>
+            {menu && (<>
+              <div className="mp2-menu-backdrop" onClick={() => setMenu(false)} />
+              <div className="mp2-menu" role="menu">
+                {/* The full form stays here, since the photo lives only there;
+                    each card on the page carries its own pencil. */}
+                <button role="menuitem" onClick={() => { setMenu(false); onEdit(); }}><Icon d={P.edit} size={14} />Edit member</button>
+                <MenuChoices label="Member or prospect" options={KINDS} value={kindOf(member)}
+                  onPick={k => { setMenu(false); if (k !== kindOf(member)) onStanding({ record_type: k }); }} />
+                <MenuChoices label="Active or inactive" options={STANDINGS} value={standingOf(member)}
+                  onPick={k => { setMenu(false); if (k !== standingOf(member)) onStanding({ status: k }); }} />
+                <div className="mp2-menu-sep" role="separator" />
+                {/* Only where there is a household to leave — offering it to
+                    someone already on their own says nothing. */}
+                {onNewHousehold && (
+                  <button role="menuitem" onClick={() => { setMenu(false); onNewHousehold(); }}>
+                    <Icon d={P.users} size={14} />Create new household
+                  </button>
+                )}
+                {/* Only for someone who heads a household with a spouse. */}
+                {spouse && (
+                  <button role="menuitem" onClick={() => { setMenu(false); setDivorcing(true); }}>
+                    <Icon d={P.forward} size={14} />Divorce
+                  </button>
+                )}
+                <button role="menuitem" className="danger" onClick={() => { setMenu(false); onDelete(); }}><Icon d={P.trash} size={14} />Remove member</button>
+              </div>
+            </>)}
           </div>
         </div>
       </div>
 
       {/* Tabs */}
-      <nav className="mp2-tabs">
-        {PROFILE_TABS.map(t => (
-          <button key={t} className={`mp2-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>{t}</button>
-        ))}
-      </nav>
+      <Segmented role="tablist" label="Member" className="mp2-tabs"
+        options={PROFILE_TABS.map(t => ({ key: t, label: t }))} value={tab} onChange={setTab} />
+
+      {/* Keyed by the tab, so each one rises in as it is picked. */}
+      <div className="mp2-pane" key={tab}>
 
       {/* Body */}
       {tab === 'Info' && (
         <div className="mp2-grid">
           <div className="mp2-col">
-            <EditableCard title="Contact Information" member={member} onSaved={onChanged}
+            <EditableCard title="Contact information" member={member} onSaved={onChanged}
               fields={[
                 { key: 'name',    label: 'Name' },
-                { key: 'address', label: 'Home Address' },
+                { key: 'address', label: 'Home address' },
                 { key: 'phone',   label: 'Phone', placeholder: '(555) 123-4567' },
                 { key: 'email',   label: 'Email', placeholder: 'jane@email.com' },
               ]}>
               <Row label="Name" value={member.name} />
-              <Row label="Home Address" value={member.address}
+              <Row label="Home address" value={member.address}
                 extra={mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer" className="mp2-link">View Map</a>} />
-              <Row label="Phone" value={member.phone && <a href={`tel:${member.phone}`} className="mp2-link">{member.phone}</a>} />
-              <Row label="Email" value={member.email && <a href={`mailto:${member.email}`} className="mp2-link">{member.email}</a>} last />
+              <Row label="Phone" value={member.phone && <a href={`tel:${member.phone}`} className="mp2-link">{member.phone}</a>} copy={member.phone} />
+              <Row label="Email" value={member.email && <a href={`mailto:${member.email}`} className="mp2-link">{member.email}</a>} copy={member.email} last />
             </EditableCard>
 
-            <EditableCard title="Personal Information" member={member} onSaved={onChanged}
+            <EditableCard title="Personal information" member={member} onSaved={onChanged}
               fields={[
-                { key: 'family_position', label: 'Family Position', type: 'select', options: FAMILY_POSITIONS },
+                { key: 'family_position', label: 'Family position', type: 'select', options: FAMILY_POSITIONS },
                 { key: 'birthday',        label: 'Birthday', type: 'date' },
                 { key: 'gender',          label: 'Gender', type: 'select', options: GENDERS },
-                { key: 'marital_status',  label: 'Marital Status', type: 'select', options: MARITAL_STATUSES },
-                { key: 'member_status',   label: 'Member Status', type: 'select', options: MEMBER_STATUSES },
-                { key: 'record_type',     label: 'Record Type', type: 'select', options: RECORD_TYPES },
-                { key: 'joined_how',      label: 'Joined How', type: 'select', options: JOINED_HOW_OPTIONS },
-                { key: 'date_joined',     label: 'Date Joined', type: 'date' },
-                { key: 'include_directory', label: 'Include on Directory', type: 'bool' },
-                { key: 'status_code',     label: 'Status Code' },
-                { key: 'active',          label: 'Active', type: 'bool' },
+                { key: 'marital_status',  label: 'Marital status', type: 'select', options: MARITAL_STATUSES },
+                { key: 'joined_how',      label: 'Joined how', type: 'select', options: JOINED_HOW_OPTIONS },
+                { key: 'date_joined',     label: 'Date joined', type: 'date' },
+                { key: 'include_directory', label: 'In the app’s directory', type: 'bool' },
               ]}>
-              <Row label="Family Position" value={member.family_position} />
-              <Row label="Birthday" value={member.birthday && <>{fmtMDY(member.birthday)}{age != null && <span className="mp2-muted"> / {age} years old</span>}</>} />
+              <Row label="Family position" value={member.family_position} />
+              <Row label="Birthday" value={member.birthday && <>{fmtMDY(member.birthday)}{age != null && <span className="mp2-muted"> · {age} years old</span>}</>} />
               <Row label="Gender" value={member.gender} />
-              <Row label="Marital Status" value={member.marital_status} />
-              <Row label="Member Status" value={member.member_status} />
-              <Row label="Record Type" value={member.record_type} />
-              <Row label="Joined How" value={member.joined_how} />
-              <Row label="Date Joined" value={fmtMDY(member.date_joined)} />
-              <Row label="Include on Directory" value={yesNo(member.include_directory)} />
-              <Row label="Status Code" value={member.status_code} />
-              <Row label="Active" value={trueFalse(member.active)} last />
+              <Row label="Marital status" value={member.marital_status} />
+              <Row label="Joined how" value={member.joined_how} />
+              <Row label="Date joined" value={fmtMDY(member.date_joined)} />
+              <Row label="In the app’s directory" value={yesNo(member.include_directory)} last />
             </EditableCard>
 
             {/* Church staff (2026-09-21): a position here puts a "Church Staff" banner with that title on
                 their profile in the member app. The card is always here, so it can be found: until
                 member-directory-open.sql has added the column it says so instead of offering an edit. */}
             {'staff_title' in member ? (
-              <EditableCard title="Church Staff" member={member} onSaved={onChanged}
+              <EditableCard title="Church staff" member={member} onSaved={onChanged}
                 fields={[{ key: 'staff_title', label: 'Position', placeholder: 'e.g. Communications Director', maxLength: 80 }]}>
                 <Row label="Position" value={member.staff_title} last
                   extra={member.staff_title
@@ -473,7 +557,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
               </EditableCard>
             ) : (
               <div className="mp2-card">
-                <div className="mp2-card-head"><h2 className="mp2-card-title">Church Staff</h2></div>
+                <div className="mp2-card-head"><h2 className="mp2-card-title">Church staff</h2></div>
                 <Row label="Position" value={null} last
                   extra="Staff positions turn on once member-directory-open.sql has been run in Supabase (SQL Editor)." />
               </div>
@@ -494,7 +578,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
                         <span className="mp2-family-name">{fm.name}</span>
                         {fm.family_position && <span className="mp2-family-role">{fm.family_position}</span>}
                       </span>
-                      <Icon d={P.chevron} size={16} className="mp2-family-caret" />
+                      <Icon d={P.chevR} size={16} className="mp2-family-caret" />
                     </button>
                   ))}
                 </div>
@@ -525,7 +609,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
                           <span className="mp2-family-name">{g.label}</span>
                           {g.members.length > 1 && <span className="mp2-family-role">{g.members.length} in household</span>}
                         </span>
-                        <Icon d={P.chevron} size={16} className="mp2-family-caret" />
+                        <Icon d={P.chevR} size={16} className="mp2-family-caret" />
                       </button>
                     ))}
                   </div>
@@ -533,7 +617,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
                   <button type="button" className="mp2-family-item" onClick={() => onOpenMember?.(myDeacon)}>
                     <span className="mp2-family-avatar">{myDeacon.photo_url ? <img src={myDeacon.photo_url} alt={myDeacon.name} /> : <span>{initials(myDeacon.name)}</span>}</span>
                     <span className="mp2-family-text"><span className="mp2-family-name">{myDeacon.name}</span><span className="mp2-family-role">Deacon</span></span>
-                    <Icon d={P.chevron} size={16} className="mp2-family-caret" />
+                    <Icon d={P.chevR} size={16} className="mp2-family-caret" />
                   </button>
                 )}
               </div>
@@ -556,9 +640,15 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
         </EditableCard>
       )}
       {tab === 'Attachments' && (
-        <div className="mp2-card"><h2 className="mp2-card-title">Attachments</h2><p className="mp2-side-empty">No attachments — file uploads coming soon.</p></div>
+        <div className="mp2-card"><div className="mp2-card-head"><h2 className="mp2-card-title">Attachments</h2></div><p className="mp2-side-empty">No attachments — file uploads coming soon.</p></div>
       )}
+      </div>
 
+      {divorcing && spouse && (
+        <DivorceSheet member={member} spouse={spouse} rows={allRows}
+          onClose={() => setDivorcing(false)}
+          onDone={() => { setDivorcing(false); flashSaved('Separated into two households'); onChanged?.(); }} />
+      )}
       {addFam && (
         <AddFamilyModal
           current={member}
@@ -630,9 +720,9 @@ function EditableCard({ title, member, fields, onSaved, children }) {
               {f.type === 'select'
                 ? <SelectWithValue value={draft[f.key]} onChange={v => set(f.key, v)} options={f.options} />
                 : f.type === 'bool'
-                ? <select value={draft[f.key] ? 'Yes' : 'No'} onChange={e => set(f.key, e.target.value === 'Yes')}>
-                    <option>Yes</option><option>No</option>
-                  </select>
+                ? <Segmented label={f.label} options={YES_NO} value={draft[f.key] ? 'yes' : 'no'} onChange={k => set(f.key, k === 'yes')} />
+                : f.type === 'date'
+                ? <DateField value={draft[f.key] || ''} onChange={v => set(f.key, v)} />
                 : f.type === 'textarea'
                 ? <textarea rows={4} value={draft[f.key] || ''} onChange={e => set(f.key, e.target.value)} placeholder={f.placeholder} />
                 : <input type={f.type || 'text'} value={draft[f.key] || ''} maxLength={f.maxLength}
@@ -650,6 +740,8 @@ function EditableCard({ title, member, fields, onSaved, children }) {
   );
 }
 
+const YES_NO = [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }];
+
 /* A <select> that always includes the current value, even if it isn't one of
    the presets (CSV imports may bring values like "STATEMENT"). */
 function SelectWithValue({ value, onChange, options, placeholder = 'Select…' }) {
@@ -662,7 +754,7 @@ function SelectWithValue({ value, onChange, options, placeholder = 'Select…' }
   );
 }
 
-function Row({ label, value, extra, last }) {
+function Row({ label, value, extra, last, copy }) {
   return (
     <div className={`mp2-row ${last ? 'last' : ''}`}>
       <span className="mp2-row-label">{label}</span>
@@ -670,7 +762,31 @@ function Row({ label, value, extra, last }) {
         {value || <em className="mp2-row-empty">Not set</em>}
         {extra && <div className="mp2-row-extra">{extra}</div>}
       </span>
+      {copy && <CopyButton text={copy} what={label.toLowerCase()} />}
     </div>
+  );
+}
+
+/* A phone number or email, copied in one press (user, 2026-10-21: "next to
+   phone number and email, on the right side, add a copy icon"). The icon turns
+   to a green tick for a moment to say it worked. */
+function CopyButton({ text, what }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
+  async function copy() {
+    if (await copyText(text)) setCopied(true);
+    else alertDialog(`Couldn't copy the ${what}. Select it and copy it instead.`);
+  }
+  return (
+    <button type="button" className={`mp2-copy${copied ? ' done' : ''}`} onClick={copy}
+      aria-label={copied ? `${what} copied` : `Copy ${what}`} title={copied ? 'Copied' : `Copy ${what}`}>
+      {/* Keyed, so the tick and the copy icon each pop in as they swap. */}
+      <Icon key={copied ? 'done' : 'copy'} d={copied ? P.check : P.copy} size={16} />
+    </button>
   );
 }
 
@@ -699,16 +815,17 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
   const [f, setF] = useState({
     name: member.name || '', phone: member.phone || '', email: member.email || '',
     address: member.address || '', photo_url: member.photo_url || '', birthday: member.birthday || '',
-    family: member.family || '', tags: member.tags || '', status: member.status || 'Active', notes: member.notes || '',
+    family: member.family || '', tags: member.tags || '', status: standingOf(member), notes: member.notes || '',
     family_name: member.family_name || '', family_position: member.family_position || '',
     gender: member.gender || '', marital_status: member.marital_status || '',
-    member_status: member.member_status || 'Member', record_type: member.record_type || 'Member',
     joined_how: member.joined_how || '', date_joined: member.date_joined || '',
-    include_directory: member.include_directory ?? true, status_code: member.status_code || 'Active',
-    active: member.active ?? true,
+    include_directory: member.include_directory ?? true,
     // church staff position — only on a record that has the column (member-directory-open.sql)
     ...('staff_title' in member ? { staff_title: member.staff_title || '' } : {}),
   });
+  /* Member or prospect. An imported "Visitor" counts as a member here and is
+     only rewritten if the switch is actually moved. */
+  const [kind, setKind] = useState(kindOf(member));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -767,7 +884,8 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
   async function save() {
     if (!f.name.trim()) { setError('Name is required.'); return; }
     setSaving(true); setError('');
-    const { data, error } = await saveChurchMember({ ...f, id: member.id });
+    const record = !editing || kind !== kindOf(member) ? { record_type: kind } : {};
+    const { data, error } = await saveChurchMember({ ...f, ...record, id: member.id });
     setSaving(false);
     if (error) { setError(error.message); return; }
     onSaved(data);
@@ -779,11 +897,11 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()} role="dialog" aria-label={editing ? 'Edit member' : 'Add member'}>
         <div className="modal-grab" />
         <div className="modal-head">
-          <h2>{editing ? 'Edit Member' : 'Add Member'}</h2>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <h2>{editing ? 'Edit' : 'Add'} <em>member</em></h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
         <div className="modal-body">
           <div className="mbr-photo-row">
@@ -803,7 +921,7 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
               {f.photo_url && (
                 <div className="mbr-photo-btns">
                   <button type="button" className="btn-ghost sm" onClick={onRemoveWhite} disabled={uploading}>
-                    <Icon d={P.layers} size={14} />Remove white bg
+                    <Icon d={P.layers} size={14} />Remove white background
                   </button>
                   <button type="button" className="mbr-photo-remove" onClick={() => set('photo_url', '')}>Remove</button>
                 </div>
@@ -812,7 +930,7 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
             </div>
           </div>
 
-          <label className="field-group"><span>Full Name <b>*</b></span>
+          <label className="field-group"><span>Full name</span>
             <input value={f.name} onChange={e => set('name', e.target.value)} placeholder="Jane Doe" autoFocus />
           </label>
           <div className="field-row">
@@ -820,30 +938,28 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
             <label className="field-group"><span>Email</span><input value={f.email} onChange={e => set('email', e.target.value)} placeholder="jane@email.com" /></label>
           </div>
           <label className="field-group"><span>Address</span><input value={f.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St, City, State" /></label>
-          {/* Status and Record Type together: one says whether they are current,
-              the other whether they are a member or a prospect. Both drive what
-              the directory shows, so they lead rather than sit in a sub-section. */}
+          {/* Member or prospect, active or inactive — the two things that decide
+              where they show in the directory, so they lead. */}
           <div className="field-row">
-            <label className="field-group"><span>Status</span>
-              <select value={f.status} onChange={e => set('status', e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>
-            </label>
-            <label className="field-group"><span>Record Type</span>
-              <SelectWithValue value={f.record_type} onChange={v => set('record_type', v)} options={RECORD_TYPES} placeholder="Select…" />
-            </label>
+            <div className="field-group"><span>Member or prospect</span>
+              <Segmented wide label="Member or prospect" options={KINDS} value={kind} onChange={setKind} />
+            </div>
+            <div className="field-group"><span>Active or inactive</span>
+              <Segmented wide label="Active or inactive" options={STANDINGS} value={f.status} onChange={v => set('status', v)} />
+            </div>
           </div>
           <div className="field-row">
-            <label className="field-group"><span>Family / Household Name</span><input value={f.family_name} onChange={e => set('family_name', e.target.value)} placeholder="e.g. Smith Family" /></label>
-            <label className="field-group"><span>Family Position</span>
+            <label className="field-group"><span>Household name</span><input value={f.family_name} onChange={e => set('family_name', e.target.value)} placeholder="e.g. Smith Family" /></label>
+            <label className="field-group"><span>Family position</span>
               <SelectWithValue value={f.family_position} onChange={v => set('family_position', v)} options={FAMILY_POSITIONS} placeholder="Select…" />
             </label>
           </div>
-          <label className="field-group"><span>Birthday</span><input type="date" value={f.birthday} onChange={e => set('birthday', e.target.value)} /></label>
+          <DateField label="Birthday" value={f.birthday} onChange={v => set('birthday', v)} openOn="1980-01-01" />
 
           {/*
            * The rest came in with the CallMultiplier import and is almost never
-           * touched: across 1,171 members, Status Code is "Active" for every
-           * single one, and Gender, Marital Status and Joined How are filled in
-           * for fewer than five people between them. Folded away rather than
+           * touched: Gender, Marital Status and Joined How are filled in for
+           * fewer than five people between them. Folded away rather than
            * deleted — the columns still hold whatever the import brought.
            */}
           <button type="button" className="mbr-more" onClick={() => setShowMore(v => !v)}>
@@ -856,30 +972,29 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
               <label className="field-group"><span>Gender</span>
                 <SelectWithValue value={f.gender} onChange={v => set('gender', v)} options={GENDERS} placeholder="Select…" />
               </label>
-              <label className="field-group"><span>Marital Status</span>
+              <label className="field-group"><span>Marital status</span>
                 <SelectWithValue value={f.marital_status} onChange={v => set('marital_status', v)} options={MARITAL_STATUSES} placeholder="Select…" />
               </label>
             </div>
             <div className="field-row">
-              <label className="field-group"><span>Member Status</span>
-                <SelectWithValue value={f.member_status} onChange={v => set('member_status', v)} options={MEMBER_STATUSES} placeholder="Select…" />
-              </label>
-              <label className="field-group"><span>Joined How</span>
+              <label className="field-group"><span>Joined how</span>
                 <SelectWithValue value={f.joined_how} onChange={v => set('joined_how', v)} options={JOINED_HOW_OPTIONS} placeholder="Select…" />
               </label>
+              <DateField label="Date joined" value={f.date_joined || ''} onChange={v => set('date_joined', v)} />
             </div>
-            <div className="field-row">
-              <label className="field-group"><span>Date Joined</span><input type="date" value={f.date_joined || ''} onChange={e => set('date_joined', e.target.value)} /></label>
-              <label className="field-group"><span>Include on Directory</span>
-                <select value={f.include_directory ? 'Yes' : 'No'} onChange={e => set('include_directory', e.target.value === 'Yes')}><option>Yes</option><option>No</option></select>
-              </label>
-            </div>
-            <label className="field-group"><span>Status Code</span><input value={f.status_code} onChange={e => set('status_code', e.target.value)} placeholder="Active" /></label>
+            <label className="sf-toggle">
+              <span className="sf-toggle-text">
+                <strong>In the app’s directory</strong>
+                Shown in the church directory members see in the app.
+              </span>
+              <input type="checkbox" checked={!!f.include_directory} onChange={e => set('include_directory', e.target.checked)} />
+              <span className="sf-toggle-track" aria-hidden="true"><span /></span>
+            </label>
           </>)}
 
-          <label className="field-group"><span>Groups / Tags</span><input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="e.g. Choir, Small Group A" /></label>
+          <label className="field-group"><span>Groups</span><input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="e.g. Choir, Small Group A" /></label>
           {'staff_title' in f && (
-            <label className="field-group"><span>Church Staff Position</span>
+            <label className="field-group"><span>Church staff position</span>
               <input value={f.staff_title} maxLength={80} onChange={e => set('staff_title', e.target.value)}
                 placeholder="e.g. Communications Director — blank if not on staff" />
             </label>
@@ -890,7 +1005,7 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
         <div className="modal-foot">
           {editing && <button className="btn-danger" onClick={remove}><Icon d={P.trash} size={15} />Delete</button>}
           <button className="btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save Changes' : 'Add Member'}</button>
+          <button className="btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add member'}</button>
         </div>
       </div>
     </div>

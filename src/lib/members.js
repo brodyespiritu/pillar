@@ -287,6 +287,47 @@ export async function createNewHousehold(member) {
     .single();
 }
 
+/* The person this one shares a household with as Head and Spouse, if any. */
+export function spouseOf(rows, member) {
+  const pos = (member.family_position || '').toLowerCase();
+  if (pos !== 'head' && pos !== 'spouse') return null;
+  const other = pos === 'head' ? 'spouse' : 'head';
+  return familyMembers(rows, member).find(f => (f.family_position || '').toLowerCase() === other) || null;
+}
+
+/*
+ * A divorce (user, 2026-10-21: "add 'Divorce' option which separates them from
+ * their spouse. If the family has children, ask where to move the children").
+ *
+ * The two stop sharing a household. One keeps it — its id and its name — and
+ * the other becomes the Head of a new household of their own, exactly as
+ * createNewHousehold() moves a grown child out. Each child goes with the parent
+ * chosen for them; anyone else in the household stays where they are. Nothing
+ * is deleted.
+ *
+ * The one who keeps the household is the Head when one of them is; otherwise
+ * `stayer`, who is then made its Head. Done one step at a time and stopped at
+ * the first refusal, so a failure says how far it got.
+ *
+ *   childrenWith   { [childId]: parentId }
+ */
+export async function separateSpouses(stayer, mover, children = [], childrenWith = {}) {
+  const patch = newHouseholdPatch(mover);
+  const r1 = await supabase.from('church_members').update(patch).eq('id', mover.id);
+  if (r1.error) return { error: r1.error, done: 0 };
+  const moving = children.filter(c => childrenWith[c.id] === mover.id).map(c => c.id);
+  if (moving.length) {
+    const r2 = await supabase.from('church_members')
+      .update({ family_id: patch.family_id, family_name: patch.family_name }).in('id', moving);
+    if (r2.error) return { error: r2.error, done: 1 };
+  }
+  if ((stayer.family_position || '').toLowerCase() !== 'head') {
+    const r3 = await supabase.from('church_members').update({ family_position: 'Head' }).eq('id', stayer.id);
+    if (r3.error) return { error: r3.error, done: 2 };
+  }
+  return { error: null };
+}
+
 /* ── CSV import ── */
 
 /* Minimal RFC-4180 CSV parser: handles quoted fields, embedded commas,

@@ -3,7 +3,9 @@ import { P, Icon } from '../../lib/icons';
 import {
   initials, newFamilyId, lastNameFamily, updateFamilyLink, saveChurchMember,
 } from '../../lib/members';
+import Segmented from '../../components/Segmented';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Members.css';
 
 const POSITIONS = ['Spouse', 'Child', 'Other'];
@@ -66,11 +68,11 @@ export default function AddFamilyModal({ current, rows, onClose, onAdded }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()} role="dialog" aria-label="Add to the family">
         <div className="modal-grab" />
         <div className="modal-head">
-          <h2>Add to {current.name}'s family</h2>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <h2>Add to {current.name}’s <em>family</em></h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="modal-body">
@@ -80,13 +82,11 @@ export default function AddFamilyModal({ current, rows, onClose, onAdded }) {
             </select>
           </label>
 
-          <div className="af-tabs">
-            <button className={`af-tab ${mode === 'existing' ? 'on' : ''}`} onClick={() => setMode('existing')}>Link existing person</button>
-            <button className={`af-tab ${mode === 'new' ? 'on' : ''}`} onClick={() => setMode('new')}>Create new</button>
-          </div>
+          <Segmented wide label="Who" value={mode} onChange={setMode}
+            options={[{ key: 'existing', label: 'Someone in the directory' }, { key: 'new', label: 'Someone new' }]} />
 
           {mode === 'existing' ? (
-            <div className="mg-add" style={{ marginTop: 4 }}>
+            <div className="mg-add">
               <Icon d={P.search} size={16} className="mg-add-ic" />
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search members by name…" autoFocus />
               {candidates.length > 0 && (
@@ -102,7 +102,7 @@ export default function AddFamilyModal({ current, rows, onClose, onAdded }) {
             </div>
           ) : (
             <>
-              <label className="field-group"><span>Full Name <b>*</b></span>
+              <label className="field-group"><span>Full name</span>
                 <input value={nf.name} onChange={e => setNf(v => ({ ...v, name: e.target.value }))} placeholder="Jane Doe" autoFocus />
               </label>
               <div className="field-row">

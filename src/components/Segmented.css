@@ -1,0 +1,26 @@
+/* The track is a grid of equal columns, so the thumb is one column wide and
+   moves by whole columns: translateX(index × its own width). */
+.seg {
+  position: relative; isolation: isolate; display: inline-grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  padding: 4px; border-radius: 999px; background: #E8ECF1;
+}
+.seg.wide { display: grid; width: 100%; }
+.seg-thumb {
+  position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px;
+  width: calc((100% - 8px) / var(--n)); border-radius: 999px;
+  background: #fff; box-shadow: 0 1px 3px rgba(11, 53, 88, 0.14);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.2s;
+}
+.seg.none .seg-thumb { opacity: 0; transition: none; }
+.seg button {
+  position: relative; z-index: 1; height: 40px; padding: 0 18px; border: none; border-radius: 999px;
+  background: none; font-size: 14.5px; font-weight: 500; color: var(--text-2); white-space: nowrap;
+  transition: color 0.2s;
+}
+.seg button:hover:not(.on):not(:disabled) { color: var(--text); }
+.seg button.on { color: var(--text); }
+.seg button:disabled { cursor: default; }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .seg-thumb { transition: none; } }

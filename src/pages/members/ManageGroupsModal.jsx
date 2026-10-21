@@ -6,6 +6,7 @@ import {
   setDeaconForFamily, assignedToDeacon, groupByFamily, initials, DEACON_GROUP,
 } from '../../lib/members';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Members.css';
 
 /* Manage Groups — create groups, add/remove members, and (for Deacons)
@@ -43,10 +44,10 @@ export default function ManageGroupsModal({ rows, onClose, onChanged, onImport }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal mg-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal sf mg-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="Manage groups">
         <div className="modal-head">
-          <h2>Manage Groups</h2>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <h2>Manage <em>groups</em></h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="mg-body">
