@@ -1,282 +1,205 @@
 /*
- * Phone home screen.
+ * Home on a phone, in the new look (HomeMobile.jsx): the computer's Home made
+ * for one hand. The page's light grey, a navy band at the top for the date,
+ * the greeting and search, then the same tiles as the computer's — white, navy
+ * and soft blue, no outlines, the fill says what each is — and the week in a
+ * white card. Inter Tight for the large type, a last word in Instrument Serif
+ * italic.
  *
- * A white page with soft grey-blue groups on it, big radii, and type that is
- * bolder and more widely spaced than a typical mobile layout. Nothing carries a
- * border; the fill does the separating.
+ * The band runs up under the status bar: the phone app draws the clock and
+ * battery in white (mobile/App.js), so the top of the screen has to be dark.
+ * The shell hands the inset over as --pillar-safe-top; in a browser env() does.
  *
- * corner-shape lands the true iOS superellipse where the browser supports it
- * and is ignored everywhere else, leaving the large border-radius alone as a
- * close approximation. It is applied only to rounded rectangles — putting it on
- * a 50% radius would square off the avatar.
- *
- * Type and targets are deliberately large. The congregation using this skews
- * older, so body copy sits at 17px and no row is shorter than 72px.
+ * Type and targets stay large — the congregation skews older: 17px text, rows
+ * of 72px, nothing smaller than a 48px tap target.
  */
 
 .hm-wrap {
   display: flex; flex-direction: column;
   height: 100vh; height: 100dvh;
-  overflow: hidden; background: #FFFFFF;
+  overflow: hidden; background: var(--page);
 }
 .hm-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 
-/* ═══ Hero ═══ */
-
-/*
- * Runs to the very top of the screen and under the status bar. The native shell
- * injects --pillar-safe-top; in a browser or an installed PWA the env() value
- * takes over. Either way the gradient starts at pixel zero.
- */
+/* ═══ The band ═══ */
 .hm-hero {
-  position: relative;
-  /* Above what follows it: the cards below have their own background, and a
-     later sibling paints over an earlier one — the shadow would fall behind
-     them and never be seen. */
-  z-index: 1;
-  background: linear-gradient(180deg, #2C3A4B 0%, #38485B 100%);
+  position: relative; z-index: 1;   /* its search results float over the tiles */
+  background: var(--text); color: #fff;
   border-radius: 0 0 36px 36px;
-  corner-shape: squircle;
-  padding:
-    calc(18px + var(--pillar-safe-top, env(safe-area-inset-top, 0px)))
-    22px 32px;
-  /* Offset down and slightly right, as if the light were high on the left. The
-     band runs edge to edge, so the sideways spill is off screen and what the
-     offset actually does is weight the bottom-right corner a little heavier
-     than the left — enough to read as direction, not as a drop shadow. */
-  box-shadow: 5px 9px 20px rgba(20, 28, 38, 0.18);
+  padding: calc(16px + var(--pillar-safe-top, env(safe-area-inset-top, 0px))) 20px 26px;
+  animation: hmDrop 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
-
-.hm-hero-row { display: flex; align-items: center; margin-bottom: 24px; }
-
-/* The one deliberate circle on the page. */
+.hm-hero-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+.hm-date {
+  padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.12);
+  font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Your initials: your profile. */
 .hm-avatar {
-  width: 52px; height: 52px; flex-shrink: 0;
+  flex: none; width: 48px; height: 48px; min-height: 48px; padding: 0; border: none; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.20);
-  color: #FFFFFF; font-size: 17px; font-weight: 700; letter-spacing: 0.02em;
+  background: #1F5EFF; color: #fff; font-size: 16px; font-weight: 700; letter-spacing: 0.02em;
+  transition: transform 0.12s, background 0.12s;
+}
+.hm-avatar:active { transform: scale(0.94); background: #1A50DB; }
+
+.hm-title {
+  margin: 0 0 22px; font-family: 'Inter Tight', 'Inter', sans-serif;
+  font-size: 34px; line-height: 1.06; font-weight: 500; letter-spacing: -0.04em; color: #fff;
+  text-wrap: balance;
+}
+.hm-title em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.015em; color: #BFD3FF;
 }
 
-.hm-greet {
-  margin: 0 0 26px;
-  font-size: 35px; line-height: 1.12; font-weight: 800; letter-spacing: -0.03em;
-  color: #FFFFFF;
-}
-
-/* Deliberately tall — a thin field on a saturated gradient reads as an
- * afterthought, and this is the fastest way into anything in Pillar. */
+/* Search: the white pill, the round blue go. */
 .hm-search {
   position: relative; z-index: 45;
-  display: flex; align-items: center; gap: 14px;
-  background: #FFFFFF;
-  border-radius: 24px;
-  corner-shape: squircle;
-  padding: 21px 22px;
-  box-shadow: 0 6px 22px rgba(11, 33, 60, 0.20);
-  color: var(--text-3);
+  display: flex; align-items: center; gap: 10px;
+  min-height: 58px; box-sizing: border-box; padding: 6px 6px 6px 18px;
+  border-radius: 999px; background: #fff; color: var(--text-2);
 }
+.hm-search-lens { flex: none; }
 .hm-search input {
-  flex: 1; min-width: 0; border: none; background: none; outline: none;
+  flex: 1; min-width: 0; border: none; background: none; outline: none; padding: 0;
   font-size: 17px; font-weight: 500; color: var(--text);
 }
-.hm-search input::placeholder { color: var(--text-3); font-weight: 500; }
+.hm-search input::placeholder { color: var(--text-2); font-weight: 400; }
 .hm-search-x {
-  width: 32px; height: 32px; min-height: 32px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  border: none; border-radius: 11px;
-  corner-shape: squircle;
-  background: var(--surface-2); color: var(--text-3);
+  flex: none; width: 32px; height: 32px; min-height: 32px; padding: 0; border: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #EEF2F5; color: var(--text-2);
 }
+.hm-search-go {
+  flex: none; width: 46px; height: 46px; min-height: 46px; padding: 0; border: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #1F5EFF; color: #fff;
+  transition: opacity 0.15s, transform 0.12s;
+}
+.hm-search-go:disabled { opacity: 0.35; }
+.hm-search-go:active:not(:disabled) { transform: scale(0.94); }
 
 .hm-search-backdrop { position: fixed; inset: 0; z-index: 40; }
 .hm-search-menu {
-  position: absolute; z-index: 46; left: 22px; right: 22px; top: calc(100% - 20px);
-  background: #FFFFFF;
-  border-radius: 26px;
-  corner-shape: squircle;
-  padding: 10px; max-height: 58vh; overflow-y: auto;
+  position: absolute; z-index: 46; left: 16px; right: 16px; top: calc(100% - 18px);
+  padding: 8px; max-height: 58vh; overflow-y: auto; border-radius: 26px; background: #fff;
   box-shadow: 0 18px 44px rgba(11, 33, 60, 0.22);
+  animation: hmRise 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .hm-search-item {
-  display: flex; align-items: center; gap: 15px; width: 100%;
-  min-height: 62px; padding: 10px 12px;
-  border: none; background: none; text-align: left;
-  border-radius: 18px;
-  corner-shape: squircle;
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 10px 12px;
+  border: none; border-radius: 18px; background: none; text-align: left;
 }
-.hm-search-item:active { background: var(--surface-2); }
+.hm-search-item:active { background: #F5F6F8; }
 .hm-search-ic {
-  width: 44px; height: 44px; flex-shrink: 0;
-  border-radius: 15px;
-  corner-shape: squircle;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--accent-soft); color: var(--accent);
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #DCE8FF; color: var(--text);
 }
 .hm-search-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.hm-search-name {
-  font-size: 16.5px; font-weight: 700; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.hm-search-sub {
-  font-size: 14px; color: var(--text-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.hm-search-empty { padding: 20px; text-align: center; color: var(--text-3); font-size: 15.5px; }
+.hm-search-name { font-size: 16.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-search-sub { font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-search-empty { margin: 0; padding: 20px; text-align: center; color: var(--text-2); font-size: 15.5px; }
 
-/* ═══ Body ═══ */
-
-.hm-body { padding: 26px 22px; }
-
-.hm-h {
-  margin: 38px 0 16px;
-  font-size: 24px; font-weight: 800; letter-spacing: -0.025em; color: var(--text);
-}
-
-/* ── The one thing waiting on you ── */
-.hm-prompt {
-  display: flex; align-items: center; gap: 17px; width: 100%;
-  min-height: 84px; padding: 18px 20px;
-  border: none;
-  border-radius: 28px;
-  corner-shape: squircle;
-  background: var(--accent-soft); text-align: left;
-}
-.hm-prompt:active { background: #E1ECFF; }
-.hm-prompt-ic {
-  width: 48px; height: 48px; flex-shrink: 0;
-  border-radius: 16px;
-  corner-shape: squircle;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--accent); color: #FFFFFF;
-}
-.hm-prompt-txt { flex: 1; min-width: 0; font-size: 17.5px; font-weight: 700; color: var(--text); }
-.hm-prompt-go { flex-shrink: 0; color: var(--accent); }
-
-.hm-prompt.calm { background: var(--green-soft); }
-.hm-prompt.calm:active { background: #D6F2EA; }
-.hm-prompt.calm .hm-prompt-ic { background: var(--green); }
-.hm-prompt.calm .hm-prompt-go { color: var(--green); }
-
-/* ── Quick actions ── */
-
-/* Scrolls sideways inside its own track, with the negative margins letting the
- * first and last chip sit flush with the page gutter. */
-/*
- * Four actions, two by two.
- *
- * They were a horizontal scroller, which needed 439px of the 331px a 375px
- * phone actually has — so the fourth was always off the right edge, and the
- * commonest destinations were the ones you had to go looking for. Two rows of
- * two fit every action on screen with no scrolling and give each roughly three
- * times the tap area.
- */
-.hm-chips {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 13px;
-}
-
-.hm-chip {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
-  min-height: 118px; padding: 20px;
-  border: none;
-  border-radius: 26px;
-  corner-shape: squircle;
-  /* Its own tint rather than one grey for all four, so the card is recognised
-     by colour before the label is read. */
-  background: var(--tint);
-  text-align: left;
-  transition: transform 0.14s cubic-bezier(0.32, 0.72, 0, 1);
-}
-.hm-chip:active { transform: scale(0.97); }
-
-/*
- * The icon sits straight on the tint. It used to have a white well behind it,
- * but against grounds this soft the well measured 1.12:1 — a container nobody
- * could see, which is decoration pretending to be structure. The icon carries
- * the same ink as the label, so it reads at better than 5:1 either way.
- */
-.hm-chip-ic {
-  width: 34px; height: 34px;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--ink);
-}
-.hm-chip-label { font-size: 16px; font-weight: 700; color: var(--ink); }
-
-/*
- * Assigned by position. Each pairs a soft ground with a darker version of the
- * same hue for the icon and label — the contrast is carried by the ink, so the
- * tints can stay quiet without the text getting hard to read.
- */
-.hm-chip.t0 { --tint: #E7F0FC; --ink: #1D4ED8; }
-.hm-chip.t1 { --tint: #E4F6EC; --ink: #067647; }
-.hm-chip.t2 { --tint: #EFEBFB; --ink: #4C41C4; }
-.hm-chip.t3 { --tint: #FDF0E0; --ink: #92500A; }
-.hm-chip.t4 { --tint: #FCE9EC; --ink: #B42318; }
-.hm-chip.t5 { --tint: #E6F4F6; --ink: #0E6B7A; }
-
-/* ── Rows ── */
-.hm-card-list {
-  display: flex; flex-direction: column;
-  background: var(--surface-2);
-  border-radius: 28px;
-  corner-shape: squircle;
-  overflow: hidden;
-}
-.hm-row {
-  display: flex; align-items: center; gap: 17px; width: 100%;
-  min-height: 84px; padding: 16px 20px;
-  border: none; background: none; text-align: left;
-}
-.hm-row + .hm-row { box-shadow: inset 0 1px 0 rgba(11, 53, 88, 0.07); }
-.hm-row:active { background: rgba(11, 53, 88, 0.05); }
-.hm-row-ic {
-  width: 48px; height: 48px; flex-shrink: 0;
-  border-radius: 16px;
-  corner-shape: squircle;
-  display: flex; align-items: center; justify-content: center;
-  background: #FFFFFF; color: var(--accent);
-}
-.hm-row-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.hm-row-name {
-  font-size: 17.5px; font-weight: 700; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.hm-row-sub {
-  font-size: 14.5px; color: var(--text-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.hm-row-go { flex-shrink: 0; color: var(--text-3); }
-
-/* The date block that replaces an icon on calendar rows. */
-.hm-date {
-  width: 54px; height: 54px; flex-shrink: 0;
-  border-radius: 17px;
-  corner-shape: squircle;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  background: #FFFFFF;
-}
-.hm-date-d {
-  font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--accent);
-}
-.hm-date-n { font-size: 20px; font-weight: 800; line-height: 1; color: var(--text); }
-
-.hm-empty {
-  margin: 0; padding: 30px 24px; text-align: center;
-  background: var(--surface-2);
-  border-radius: 28px;
-  corner-shape: squircle;
-  color: var(--text-3); font-size: 15.5px;
-}
-
-.hm-foot {
-  margin: 38px 0 8px; text-align: center;
-  font-size: 14px; color: var(--text-3);
-}
-
-/* Member requests (MemberRequests.jsx), under the greeting */
+/* What is waiting from the app (MemberRequests, PrayerRequests), under the band. */
 .hm-requests { padding: 0 16px; }
 .hm-requests .mr { margin-top: 16px; }
 .hm-requests .ar { position: static; width: auto; max-width: none; margin: 16px 0 0; }   /* TESTING — goes with AppReports */
+
+/* ═══ The tiles ═══ */
+.hm-body {
+  display: flex; flex-direction: column; gap: 28px;
+  padding: 20px 16px calc(112px + var(--pillar-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+.hm-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.hm-tile {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  min-height: 176px; box-sizing: border-box; padding: 20px; border: none; border-radius: 26px;
+  text-align: left; font-family: 'Inter Tight', 'Inter', sans-serif; color: var(--text);
+  transition: transform 0.14s;
+  animation: hmRise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.hm-tile:active { transform: scale(0.98); }
+.hm-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; font-weight: 500; }
+.hm-tile-top svg { opacity: 0.7; }
+.hm-tile-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hm-num {
+  font-size: 64px; font-weight: 500; line-height: 0.85; letter-spacing: -0.05em; font-variant-numeric: tabular-nums;
+}
+.hm-num-date { font-size: 36px; letter-spacing: -0.04em; }
+.hm-tile-sub { font-size: 14.5px; line-height: 1.35; font-family: 'Inter', sans-serif; }
+
+/* The Care List: across the top, in white, with what is most worth knowing. */
+.hm-care { grid-column: 1 / -1; min-height: 0; background: #fff; animation-delay: 0.08s; }
+.hm-care .hm-tile-sub { color: var(--text-2); }
+.hm-care-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.hm-care-lines { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-family: 'Inter', sans-serif; font-size: 14.5px; }
+.hm-care-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hm-care-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #C3CFDA; }
+.hm-care-dot.on { background: #1F5EFF; }
+
+.hm-guests { background: var(--text); color: #fff; animation-delay: 0.14s; }
+.hm-guests .hm-tile-sub { color: rgba(255, 255, 255, 0.78); }
+.hm-bdays { background: #DCE8FF; animation-delay: 0.2s; }
+.hm-bdays .hm-tile-sub {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ═══ The next seven days ═══ */
+.hm-week { display: flex; flex-direction: column; gap: 14px; animation: hmRise 0.5s 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.hm-week-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 0 4px; }
+.hm-h {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 30px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.035em; color: var(--text);
+}
+.hm-h em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.01em;
+}
+.hm-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: none; border-radius: 999px;
+  background: #E8ECF1; font-size: 15px; font-weight: 600; color: var(--text);
+}
+.hm-link:active { background: #DFE5EC; }
+
+.hm-events { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 26px; background: #fff; }
+.hm-event {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 10px 12px;
+  border: none; border-radius: 20px; background: none; text-align: left;
+  animation: hmRise 0.4s calc(0.3s + var(--i, 0) * 0.05s) cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.hm-event:active { background: #F5F6F8; }
+.hm-event-date {
+  flex: none; width: 54px; height: 54px; border-radius: 18px; background: #E8ECF1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.hm-event-wd { font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-2); }
+.hm-event-n {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 22px; font-weight: 600; line-height: 1;
+  letter-spacing: -0.03em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.hm-event-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hm-event-name { font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-event-sub { font-size: 14.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-event-go { flex: none; color: var(--text-2); }
+.hm-empty { margin: 0; padding: 28px 20px; border-radius: 26px; background: #fff; text-align: center; font-size: 15.5px; color: var(--text-2); }
+
+.hm-avatar:focus-visible, .hm-search-go:focus-visible, .hm-search-x:focus-visible, .hm-tile:focus-visible,
+.hm-link:focus-visible, .hm-event:focus-visible, .hm-search-item:focus-visible {
+  outline: 2px solid #1F5EFF; outline-offset: 2px;
+}
+.hm-avatar:focus-visible { outline-color: #fff; }
+
+/* A narrow phone: the count and the lines stack. */
+@media (max-width: 360px) {
+  .hm-title { font-size: 30px; }
+  .hm-care-body { flex-direction: column; align-items: flex-start; }
+  .hm-num { font-size: 56px; }
+}
+
+/* ── Coming in: the band settles, then the tiles, then the week ── */
+@keyframes hmDrop { from { transform: translateY(-14px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes hmRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .hm-hero, .hm-tile, .hm-week, .hm-event, .hm-search-menu { animation: none; }
+  .hm-tile, .hm-avatar, .hm-search-go { transition: none; }
+}

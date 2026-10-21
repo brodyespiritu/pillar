@@ -5,7 +5,8 @@ import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import { fetchMembers, computeStats } from '../../lib/care';
 import { fetchGuests, computeGuestStats } from '../../lib/guests';
-import { fetchChurchMembers, isInactive } from '../../lib/members';
+import { fetchChurchMembers } from '../../lib/members';
+import { upcomingBirthdays, namesLine } from '../../lib/birthdays';
 import {
   fetchEvents, eventCoversDay, monthGrid, startOfMonth, addMonths, monthLabel, iso, parseISO, fmtTime, upcomingEvents,
 } from '../../lib/calendar';
@@ -58,7 +59,6 @@ export default function HomePage() {
   const [members, setMembers] = useState([]);
   const [guests, setGuests]   = useState([]);
   const [events, setEvents]   = useState([]);
-  const [memberCount, setMemberCount] = useState(0);
   const [directory, setDirectory] = useState([]);        // for the week's birthdays
   const [texts, setTexts] = useState(null);              // null while loading
   const [focus, setFocus] = useState('all');
@@ -70,7 +70,7 @@ export default function HomePage() {
       setMembers(m); setGuests(g); setEvents(e);
       try {
         const cm = await fetchChurchMembers();
-        if (!cm.missing) { setMemberCount(cm.rows.length); setDirectory(cm.rows); }
+        if (!cm.missing) setDirectory(cm.rows);
       } catch { /* ignore */ }
     })();
   }, []);
@@ -114,9 +114,8 @@ export default function HomePage() {
     return (
       <>
         <HomeMobile
-          greeting={greeting} firstName={firstName} profile={profile}
-          care={care}
-          memberCount={memberCount} events={events}
+          greeting={greeting} firstName={firstName} profile={profile} today={today}
+          care={care} guests={gstats} directory={directory} events={events}
         />
       </>
     );
@@ -358,25 +357,6 @@ function CareTile({ care, onOpen, className = '' }) {
  * seven days, and who; with none this week, the next one coming. Pressing it
  * opens whoever is next.
  */
-function upcomingBirthdays(people, from = new Date()) {
-  const day0 = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const out = [];
-  for (const m of people) {
-    if (isInactive(m)) continue;
-    const b = String(m.birthday || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!b) continue;
-    let next = new Date(day0.getFullYear(), +b[2] - 1, +b[3]);
-    if (next < day0) next = new Date(day0.getFullYear() + 1, +b[2] - 1, +b[3]);
-    out.push({ m, next, days: Math.round((next - day0) / 864e5) });
-  }
-  return out.sort((a, b) => a.days - b.days || String(a.m.name).localeCompare(String(b.m.name)));
-}
-const firstOf = n => String(n || '').trim().split(/\s+/)[0];
-const namesLine = list => {
-  const names = list.map(x => firstOf(x.m.name));
-  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
-};
-
 function BirthdayTile({ people, onOpen, className = '' }) {
   const all = useMemo(() => upcomingBirthdays(people), [people]);
   const week = all.filter(x => x.days < 7);
