@@ -287,12 +287,39 @@ export async function createNewHousehold(member) {
     .single();
 }
 
-/* The person this one shares a household with as Head and Spouse, if any. */
-export function spouseOf(rows, member) {
-  const pos = (member.family_position || '').toLowerCase();
-  if (pos !== 'head' && pos !== 'spouse') return null;
-  const other = pos === 'head' ? 'spouse' : 'head';
-  return familyMembers(rows, member).find(f => (f.family_position || '').toLowerCase() === other) || null;
+/*
+ * Everyone's place in a household, set in one go (user, 2026-10-21: "update
+ * the family's members positions in one sweep and it updates everyones profile
+ * within that family"). Only the ones that changed are written, one at a time,
+ * stopping at the first refusal so a failure can say how many went through.
+ *
+ *   changes   [{ id, family_position }]
+ */
+export async function setFamilyPositions(changes) {
+  let done = 0;
+  for (const c of changes) {
+    const { error } = await supabase.from('church_members').update({ family_position: c.family_position }).eq('id', c.id);
+    if (error) return { error, done };
+    done += 1;
+  }
+  return { error: null, done };
+}
+
+/*
+ * Who someone could be divorcing: the other grown-ups in their household — a
+ * Head or Spouse, or anyone not marked a child and not known to be under 18.
+ * Nearly all of the directory came in with no family position at all (862 of
+ * 919 people, 2026-10-21), so going by Head and Spouse alone found almost no
+ * one. Nobody, for someone who is a child themselves. Head first.
+ */
+const positionOf = m => (m.family_position || '').trim().toLowerCase();
+export function isChildMember(m) {
+  const age = ageFromBirthday(m.birthday);
+  return positionOf(m) === 'child' || (age != null && age < 18);
+}
+export function partnersOf(rows, member) {
+  if (isChildMember(member)) return [];
+  return familyMembers(rows, member).filter(m => !isChildMember(m));
 }
 
 /*
@@ -301,21 +328,21 @@ export function spouseOf(rows, member) {
  *
  * The two stop sharing a household. One keeps it — its id and its name — and
  * the other becomes the Head of a new household of their own, exactly as
- * createNewHousehold() moves a grown child out. Each child goes with the parent
- * chosen for them; anyone else in the household stays where they are. Nothing
- * is deleted.
+ * createNewHousehold() moves a grown child out. Everyone else in the household
+ * goes with whichever of the two was chosen for them. Nothing is deleted.
  *
  * The one who keeps the household is the Head when one of them is; otherwise
  * `stayer`, who is then made its Head. Done one step at a time and stopped at
  * the first refusal, so a failure says how far it got.
  *
- *   childrenWith   { [childId]: parentId }
+ *   others   everyone else in the household
+ *   goesWith { [personId]: stayer.id | mover.id }
  */
-export async function separateSpouses(stayer, mover, children = [], childrenWith = {}) {
+export async function separateSpouses(stayer, mover, others = [], goesWith = {}) {
   const patch = newHouseholdPatch(mover);
   const r1 = await supabase.from('church_members').update(patch).eq('id', mover.id);
   if (r1.error) return { error: r1.error, done: 0 };
-  const moving = children.filter(c => childrenWith[c.id] === mover.id).map(c => c.id);
+  const moving = others.filter(o => goesWith[o.id] === mover.id).map(o => o.id);
   if (moving.length) {
     const r2 = await supabase.from('church_members')
       .update({ family_id: patch.family_id, family_name: patch.family_name }).in('id', moving);

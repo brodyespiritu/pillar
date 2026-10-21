@@ -86,7 +86,7 @@ const { saveChurchMember } = require(xform(path.join(PILLAR, 'src/lib/members.js
   await t('the add/edit form (the phone\'s too) has the position, once the column exists', () => {
     assert.ok(/\.\.\.\('staff_title' in member \? \{ staff_title: member\.staff_title \|\| '' \} : \{\}\)/.test(page),
       'only a record with the column carries it, so an older database never gets sent it');
-    assert.ok(/\{'staff_title' in f && \(\s*<label className="field-group"><span>Church staff position<\/span>\s*<input value=\{f\.staff_title\} maxLength=\{80\}/.test(page));
+    assert.ok(/\{'staff_title' in f && \(<>\s*<p className="gf-q">Are they on staff\?<\/p>\s*<label className="field-group"><span>Church staff position<\/span>\s*<input value=\{f\.staff_title\} maxLength=\{80\}/.test(page));
   });
 
   await t('Pillar, the app and the banner agree on the name', () => {

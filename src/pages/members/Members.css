@@ -292,6 +292,8 @@
 .mp2-muted { color: var(--text-2); font-weight: 400; }
 
 .mp2-sidecard { padding: 22px 22px 18px; border-radius: 24px; background: var(--surface); }
+.mp2-side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.mp2-side-head .mp2-side-title { margin: 0; }
 .mp2-side-title {
   margin: 0 0 12px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 19px; font-weight: 500;
   letter-spacing: -0.02em; color: var(--text);
@@ -325,15 +327,14 @@
 }
 .mp2-addfam:hover { background: #DFE5EC; }
 
-/* ── Editing a card in place: the pencil shows on hover; the values become filled fields. ── */
+/* ── Editing a card in place: a pencil at each card's corner; the values become filled fields. ── */
 .mp2-card-edit {
   flex-shrink: 0; width: 38px; height: 38px; border: none; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; background: #E8ECF1; color: var(--text);
-  opacity: 0; transition: opacity 0.12s, background 0.12s;
+  transition: background 0.12s;
 }
-.mp2-card:hover .mp2-card-edit { opacity: 1; }
 .mp2-card-edit:hover { background: #DFE5EC; }
-.mp2-card-edit:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 2px; }
+.mp2-card-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Controls sit in the value column. The global select rule paints Pillar's
    chevron via background-image with !important — set background-COLOR here,
    never the shorthand, which would wipe it out. */
@@ -395,6 +396,19 @@
 }
 .mbr-more:hover { background: #DFE5EC; }
 
+/* ══════════════ Family positions ══════════════ */
+@media (min-width: 768px) { .modal.sheet.sf.fp-sheet { width: 680px; } }
+.fp-list { display: flex; flex-direction: column; gap: 6px; }
+.fp-row { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 20px; background: #F5F6F8; }
+.fp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.fp-name em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.fp-row .seg { flex: none; }
+.fp-row .seg button { height: 36px; padding: 0 13px; font-size: 13.5px; }
+@media (max-width: 640px) {
+  .fp-row { flex-wrap: wrap; }
+  .fp-row .seg { width: 100%; display: grid; }
+}
+
 /* ══════════════ Divorce ══════════════ */
 .dv-lede { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--text); }
 /* Who keeps the household, and who starts their own. */
@@ -403,6 +417,14 @@
 .dv-person-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .dv-person-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dv-person-what { font-size: 13px; color: var(--text-2); }
+/* Picking who they are separating from, when there is more than one grown-up. */
+.dv-choose { display: flex; flex-direction: column; gap: 6px; }
+.dv-person.pick { width: 100%; border: none; text-align: left; cursor: pointer; transition: background 0.15s, box-shadow 0.15s; }
+.dv-person.pick:hover { background: #EEF2F6; }
+.dv-person.pick.on { background: #EEF3FF; box-shadow: inset 0 0 0 2px #1F5EFF; }
+.dv-person.pick .dv-person-text { flex: 1; }
+.dv-tick { flex: none; color: #1F5EFF; animation: dqTick 0.24s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.dv-person.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Each child, and the parent they go with. */
 .dv-kids { display: flex; flex-direction: column; gap: 8px; }
 .dv-kids .gf-q { margin-bottom: 4px; }

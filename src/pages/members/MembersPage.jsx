@@ -16,7 +16,7 @@ import {
   FAMILY_POSITIONS, GENDERS, MARITAL_STATUSES, JOINED_HOW_OPTIONS, PROSPECT_RECORD, INACTIVE,
   fmtMDY, ageFromBirthday, familyMembers,
   parseCsv, mapIndividualList, importMembers,
-  allGroups, inGroup, assignedToDeacon, deaconOf, DEACON_GROUP, groupByFamily, spouseOf,
+  allGroups, inGroup, assignedToDeacon, deaconOf, DEACON_GROUP, groupByFamily, partnersOf,
   isHiddenProspect, isInactive,
   createNewHousehold, newHouseholdPatch,
 } from '../../lib/members';
@@ -26,6 +26,7 @@ import Segmented from '../../components/Segmented';
 import { useCountUp } from '../../lib/useCountUp';
 import AddFamilyModal from './AddFamilyModal';
 import DivorceSheet from './DivorceSheet';
+import FamilyPositionsSheet from './FamilyPositionsSheet';
 import '../care/Modal.css';
 import '../../styles/sheetForm.css';
 import './Members.css';
@@ -422,6 +423,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
   const [menu, setMenu] = useState(false);
   const [addFam, setAddFam] = useState(false);
   const [divorcing, setDivorcing] = useState(false);
+  const [positioning, setPositioning] = useState(false);
   const tags = (member.tags || '').split(',').map(t => t.trim()).filter(Boolean);
   /* A bare date ("1984-01-14") is read as that day here, not as midnight UTC —
      which in the Americas is the evening before, and put birthdays a day early. */
@@ -433,7 +435,7 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
   const mapUrl = member.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(member.address)}` : null;
   const age = ageFromBirthday(member.birthday);
   const family = familyMembers(allRows, member);
-  const spouse = spouseOf(allRows, member);
+  const partners = partnersOf(allRows, member);
   const myDeacon = deaconOf(allRows, member);
   const iShepherd = inGroup(member, DEACON_GROUP) ? assignedToDeacon(allRows, member.id) : [];
   const yesNo = v => (v === true ? 'Yes' : v === false ? 'No' : null);
@@ -487,8 +489,8 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
                     <Icon d={P.users} size={14} />Create new household
                   </button>
                 )}
-                {/* Only for someone who heads a household with a spouse. */}
-                {spouse && (
+                {/* For a grown-up who shares a household with another grown-up. */}
+                {partners.length > 0 && (
                   <button role="menuitem" onClick={() => { setMenu(false); setDivorcing(true); }}>
                     <Icon d={P.forward} size={14} />Divorce
                   </button>
@@ -566,7 +568,16 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
 
           <aside className="mp2-side">
             <div className="mp2-sidecard">
-              <p className="mp2-side-title">Family</p>
+              <div className="mp2-side-head">
+                <p className="mp2-side-title">Family</p>
+                {/* Everyone's position in the household, set in one go. */}
+                {family.length > 0 && (
+                  <button type="button" className="mp2-card-edit" onClick={() => setPositioning(true)}
+                    title="Edit family positions" aria-label="Edit family positions">
+                    <Icon d={P.edit} size={15} />
+                  </button>
+                )}
+              </div>
               {family.length ? (
                 <div className="mp2-family">
                   {family.map(fm => (
@@ -644,8 +655,13 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
       )}
       </div>
 
-      {divorcing && spouse && (
-        <DivorceSheet member={member} spouse={spouse} rows={allRows}
+      {positioning && (
+        <FamilyPositionsSheet member={member} family={family}
+          onClose={() => setPositioning(false)}
+          onDone={n => { setPositioning(false); flashSaved(n === 1 ? 'Position saved' : `${n} positions saved`); onChanged?.(); }} />
+      )}
+      {divorcing && partners.length > 0 && (
+        <DivorceSheet member={member} partners={partners} rows={allRows}
           onClose={() => setDivorcing(false)}
           onDone={() => { setDivorcing(false); flashSaved('Separated into two households'); onChanged?.(); }} />
       )}
@@ -807,6 +823,10 @@ function printMember(m) {
 }
 
 /* ── Add / Edit member ── */
+/* The cards of the member form, two questions each (user, 2026-10-21: "Only ask
+   two questions at a time. Like the other cards"). */
+const MEMBER_STEPS = ['Name', 'Contact', 'Standing', 'About', 'Joined', 'Groups', 'Notes'];
+
 /* Exported so the phone's directory can reuse it — it is a .modal.sheet, which
    mobileForms.css already restyles for a phone, so a second edit form would be
    two forms to keep in step for no gain. */
@@ -829,7 +849,7 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  const [step, setStep] = useState(0);
   const fileRef = useRef(null);
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
 
@@ -881,8 +901,21 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
     return () => document.removeEventListener('paste', onPaste);
   }, []);
 
+  /* Two questions to a card, as every form sheet asks them. A name first:
+     nothing goes on without one. */
+  function next() {
+    if (step === 0 && !f.name.trim()) { setError('Give their name first.'); return; }
+    setError('');
+    setStep(n => Math.min(n + 1, MEMBER_STEPS.length - 1));
+  }
+  function goTo(i) {
+    if (i > 0 && !f.name.trim()) { setError('Give their name first.'); return; }
+    setError('');
+    setStep(i);
+  }
+
   async function save() {
-    if (!f.name.trim()) { setError('Name is required.'); return; }
+    if (!f.name.trim()) { setStep(0); setError('Give their name first.'); return; }
     setSaving(true); setError('');
     const record = !editing || kind !== kindOf(member) ? { record_type: kind } : {};
     const { data, error } = await saveChurchMember({ ...f, ...record, id: member.id });
@@ -903,71 +936,87 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
           <h2>{editing ? 'Edit' : 'Add'} <em>member</em></h2>
           <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
-        <div className="modal-body">
-          <div className="mbr-photo-row">
-            <div className="mbr-avatar lg">
-              {f.photo_url ? <img src={f.photo_url} alt="" /> : <span>{initials(f.name)}</span>}
-            </div>
-            <div className="mbr-photo-actions">
-              <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhotoFile} />
-              <div className="mbr-photo-btns">
-                <button type="button" className="btn-ghost sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-                  <Icon d={P.person} size={14} />{uploading ? 'Processing…' : f.photo_url ? 'Change' : 'Upload'}
-                </button>
-                <button type="button" className="btn-ghost sm" onClick={onPasteClick} disabled={uploading}>
-                  <Icon d={P.paperclip} size={14} />Paste image
-                </button>
-              </div>
-              {f.photo_url && (
-                <div className="mbr-photo-btns">
-                  <button type="button" className="btn-ghost sm" onClick={onRemoveWhite} disabled={uploading}>
-                    <Icon d={P.layers} size={14} />Remove white background
-                  </button>
-                  <button type="button" className="mbr-photo-remove" onClick={() => set('photo_url', '')}>Remove</button>
-                </div>
-              )}
-              <span className="mbr-photo-hint">Upload, or copy a photo and press ⌘V. White around a circular avatar is removed automatically.</span>
-            </div>
-          </div>
+        <div className="gf-steps wrap">
+          {MEMBER_STEPS.map((label, i) => (
+            <button key={label} type="button" className={`gf-step ${step === i ? 'active' : ''} ${step > i ? 'done' : ''}`}
+              onClick={() => goTo(i)} aria-current={step === i ? 'step' : undefined}>
+              <span className="gf-step-num">{step > i ? <Icon d={P.check} size={13} /> : i + 1}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
 
-          <label className="field-group"><span>Full name</span>
-            <input value={f.name} onChange={e => set('name', e.target.value)} placeholder="Jane Doe" autoFocus />
-          </label>
-          <div className="field-row">
-            <label className="field-group"><span>Phone</span><input value={f.phone} onChange={e => set('phone', e.target.value)} placeholder="(555) 123-4567" /></label>
-            <label className="field-group"><span>Email</span><input value={f.email} onChange={e => set('email', e.target.value)} placeholder="jane@email.com" /></label>
-          </div>
-          <label className="field-group"><span>Address</span><input value={f.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St, City, State" /></label>
-          {/* Member or prospect, active or inactive — the two things that decide
-              where they show in the directory, so they lead. */}
-          <div className="field-row">
-            <div className="field-group"><span>Member or prospect</span>
-              <Segmented wide label="Member or prospect" options={KINDS} value={kind} onChange={setKind} />
-            </div>
-            <div className="field-group"><span>Active or inactive</span>
-              <Segmented wide label="Active or inactive" options={STANDINGS} value={f.status} onChange={v => set('status', v)} />
-            </div>
-          </div>
-          <div className="field-row">
-            <label className="field-group"><span>Household name</span><input value={f.family_name} onChange={e => set('family_name', e.target.value)} placeholder="e.g. Smith Family" /></label>
-            <label className="field-group"><span>Family position</span>
-              <SelectWithValue value={f.family_position} onChange={v => set('family_position', v)} options={FAMILY_POSITIONS} placeholder="Select…" />
+        {/* Keyed by the step, so each card of questions comes in fresh. */}
+        <div className="modal-body" key={step}>
+          {step === 0 && (<>
+            <p className="gf-q">What’s their name?</p>
+            <label className="field-group"><span>Full name</span>
+              <input value={f.name} onChange={e => set('name', e.target.value)} placeholder="Jane Doe" autoFocus
+                onKeyDown={e => { if (e.key === 'Enter') next(); }} />
             </label>
-          </div>
-          <DateField label="Birthday" value={f.birthday} onChange={v => set('birthday', v)} openOn="1980-01-01" />
+            <p className="gf-q">Add a photo?</p>
+            <div className="mbr-photo-row">
+              <div className="mbr-avatar lg">
+                {f.photo_url ? <img src={f.photo_url} alt="" /> : <span>{initials(f.name)}</span>}
+              </div>
+              <div className="mbr-photo-actions">
+                <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhotoFile} />
+                <div className="mbr-photo-btns">
+                  <button type="button" className="btn-ghost sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
+                    <Icon d={P.person} size={14} />{uploading ? 'Processing…' : f.photo_url ? 'Change' : 'Upload'}
+                  </button>
+                  <button type="button" className="btn-ghost sm" onClick={onPasteClick} disabled={uploading}>
+                    <Icon d={P.paperclip} size={14} />Paste image
+                  </button>
+                </div>
+                {f.photo_url && (
+                  <div className="mbr-photo-btns">
+                    <button type="button" className="btn-ghost sm" onClick={onRemoveWhite} disabled={uploading}>
+                      <Icon d={P.layers} size={14} />Remove white background
+                    </button>
+                    <button type="button" className="mbr-photo-remove" onClick={() => set('photo_url', '')}>Remove</button>
+                  </div>
+                )}
+                <span className="mbr-photo-hint">Upload, or copy a photo and press ⌘V. White around a circular avatar is removed automatically.</span>
+              </div>
+            </div>
+          </>)}
 
-          {/*
-           * The rest came in with the CallMultiplier import and is almost never
-           * touched: Gender, Marital Status and Joined How are filled in for
-           * fewer than five people between them. Folded away rather than
-           * deleted — the columns still hold whatever the import brought.
-           */}
-          <button type="button" className="mbr-more" onClick={() => setShowMore(v => !v)}>
-            <Icon d={showMore ? P.arrowUp : P.arrowDown} size={14} />
-            {showMore ? 'Hide extra details' : 'More details'}
-          </button>
+          {step === 1 && (<>
+            <p className="gf-q">How do we reach them?</p>
+            <div className="field-row">
+              <label className="field-group"><span>Phone</span><input value={f.phone} onChange={e => set('phone', e.target.value)} placeholder="(555) 123-4567" autoFocus /></label>
+              <label className="field-group"><span>Email</span><input value={f.email} onChange={e => set('email', e.target.value)} placeholder="jane@email.com" /></label>
+            </div>
+            <p className="gf-q">Where do they live?</p>
+            <label className="field-group"><span>Address</span><input value={f.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St, City, State" /></label>
+          </>)}
 
-          {showMore && (<>
+          {/* Member or prospect, active or inactive — the two things that decide
+              where they show in the directory — then their household. */}
+          {step === 2 && (<>
+            <p className="gf-q">Where do they stand?</p>
+            <div className="field-row">
+              <div className="field-group"><span>Member or prospect</span>
+                <Segmented wide label="Member or prospect" options={KINDS} value={kind} onChange={setKind} />
+              </div>
+              <div className="field-group"><span>Active or inactive</span>
+                <Segmented wide label="Active or inactive" options={STANDINGS} value={f.status} onChange={v => set('status', v)} />
+              </div>
+            </div>
+            <p className="gf-q">Which household are they in?</p>
+            <div className="field-row">
+              <label className="field-group"><span>Household name</span><input value={f.family_name} onChange={e => set('family_name', e.target.value)} placeholder="e.g. Smith Family" /></label>
+              <label className="field-group"><span>Family position</span>
+                <SelectWithValue value={f.family_position} onChange={v => set('family_position', v)} options={FAMILY_POSITIONS} placeholder="Select…" />
+              </label>
+            </div>
+          </>)}
+
+          {step === 3 && (<>
+            <p className="gf-q">When’s their birthday?</p>
+            <DateField label="Birthday" value={f.birthday} onChange={v => set('birthday', v)} openOn="1980-01-01" />
+            <p className="gf-q">A little more about them</p>
             <div className="field-row">
               <label className="field-group"><span>Gender</span>
                 <SelectWithValue value={f.gender} onChange={v => set('gender', v)} options={GENDERS} placeholder="Select…" />
@@ -976,12 +1025,17 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
                 <SelectWithValue value={f.marital_status} onChange={v => set('marital_status', v)} options={MARITAL_STATUSES} placeholder="Select…" />
               </label>
             </div>
+          </>)}
+
+          {step === 4 && (<>
+            <p className="gf-q">How and when did they join?</p>
             <div className="field-row">
               <label className="field-group"><span>Joined how</span>
                 <SelectWithValue value={f.joined_how} onChange={v => set('joined_how', v)} options={JOINED_HOW_OPTIONS} placeholder="Select…" />
               </label>
               <DateField label="Date joined" value={f.date_joined || ''} onChange={v => set('date_joined', v)} />
             </div>
+            <p className="gf-q">Show them in the app?</p>
             <label className="sf-toggle">
               <span className="sf-toggle-text">
                 <strong>In the app’s directory</strong>
@@ -992,20 +1046,38 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
             </label>
           </>)}
 
-          <label className="field-group"><span>Groups</span><input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="e.g. Choir, Small Group A" /></label>
-          {'staff_title' in f && (
-            <label className="field-group"><span>Church staff position</span>
-              <input value={f.staff_title} maxLength={80} onChange={e => set('staff_title', e.target.value)}
-                placeholder="e.g. Communications Director — blank if not on staff" />
-            </label>
-          )}
-          <label className="field-group"><span>Notes</span><textarea rows={3} value={f.notes} onChange={e => set('notes', e.target.value)} placeholder="Anything worth remembering…" /></label>
+          {step === 5 && (<>
+            <p className="gf-q">Which groups are they in?</p>
+            <label className="field-group"><span>Groups</span><input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="e.g. Choir, Small Group A" autoFocus /></label>
+            {'staff_title' in f && (<>
+              <p className="gf-q">Are they on staff?</p>
+              <label className="field-group"><span>Church staff position</span>
+                <input value={f.staff_title} maxLength={80} onChange={e => set('staff_title', e.target.value)}
+                  placeholder="e.g. Communications Director — blank if not on staff" />
+              </label>
+            </>)}
+          </>)}
+
+          {step === 6 && (<>
+            <p className="gf-q">Anything worth remembering?</p>
+            <label className="field-group"><span>Notes</span><textarea rows={5} value={f.notes} onChange={e => set('notes', e.target.value)} placeholder="Anything worth remembering…" autoFocus /></label>
+          </>)}
+
           {error && <p className="modal-error">{error}</p>}
         </div>
         <div className="modal-foot">
           {editing && <button className="btn-danger" onClick={remove}><Icon d={P.trash} size={15} />Delete</button>}
-          <button className="btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add member'}</button>
+          {step > 0
+            ? <button className="btn-ghost" onClick={() => { setError(''); setStep(step - 1); }}>Back</button>
+            : <button className="btn-ghost" onClick={onClose}>Cancel</button>}
+          {/* Someone being added is walked through to the end; someone being
+              edited can be saved from whichever card the change was on. */}
+          {step < MEMBER_STEPS.length - 1 && (
+            <button className={editing ? 'btn-ghost' : 'btn-primary'} onClick={next}>Next</button>
+          )}
+          {(editing || step === MEMBER_STEPS.length - 1) && (
+            <button className="btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add member'}</button>
+          )}
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { P, Icon } from '../../lib/icons';
-import { initials, separateSpouses, familyMembers } from '../../lib/members';
+import { initials, separateSpouses, familyMembers, isChildMember } from '../../lib/members';
 import Segmented from '../../components/Segmented';
 import '../care/Modal.css';
 import '../../styles/sheetForm.css';
@@ -11,28 +11,46 @@ import './Members.css';
  * their spouse. If the family has children, ask where to move the children
  * under which person").
  *
- * Says who keeps the household and who starts their own, then asks, child by
- * child, which parent they go with. Nothing is chosen for a child ahead of time
- * — it is never right to guess — so Separate waits until each one is answered.
+ * Two questions at most. Who they are separating from — asked only when the
+ * household has more than one other grown-up, since most of the directory
+ * carries no Head or Spouse to tell — then, person by person, which of the two
+ * everyone else in the household goes with. Nothing is chosen ahead of time;
+ * it is never right to guess, so Separate waits until each one is answered.
  */
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || n;
+/* "the Quill household", "the Lindqvist Family", or just "the household". */
+const householdOf = p => {
+  const name = String(p.family_name || '').trim();
+  return !name ? 'the household' : /family$/i.test(name) ? `the ${name}` : `the ${name} household`;
+};
+const Avatar = ({ m }) => (
+  <span className="mp2-family-avatar">{m.photo_url ? <img src={m.photo_url} alt="" /> : <span>{initials(m.name)}</span>}</span>
+);
 
-export default function DivorceSheet({ member, spouse, rows, onClose, onDone }) {
-  /* The Head keeps the household when one of them is; otherwise the person
-     this was opened from (separateSpouses makes them its Head). */
-  const stayer = (spouse.family_position || '').toLowerCase() === 'head' ? spouse : member;
-  const mover = stayer === member ? spouse : member;
-  const children = familyMembers(rows, member).filter(f => (f.family_position || '').toLowerCase() === 'child');
-  const parents = [stayer, mover].map(p => ({ key: p.id, label: firstName(p.name) }));
-
-  const [childrenWith, setChildrenWith] = useState({});
+export default function DivorceSheet({ member, partners, rows, onClose, onDone }) {
+  const [spouseId, setSpouseId] = useState(partners.length === 1 ? partners[0].id : null);
+  const [goesWith, setGoesWith] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const allChosen = children.every(c => childrenWith[c.id]);
+
+  const spouse = partners.find(p => p.id === spouseId) || null;
+  /* The Head keeps the household when one of them is; otherwise the person
+     this was opened from (separateSpouses makes them its Head). */
+  const stayer = spouse && (spouse.family_position || '').trim().toLowerCase() === 'head' ? spouse : member;
+  const mover = spouse && (stayer === member ? spouse : member);
+  const others = spouse ? familyMembers(rows, member).filter(m => m.id !== spouse.id) : [];
+  const allChildren = others.length > 0 && others.every(isChildMember);
+  const parents = spouse ? [stayer, mover].map(p => ({ key: p.id, label: firstName(p.name) })) : [];
+  const ready = !!spouse && others.every(o => goesWith[o.id]);
+
+  function pickSpouse(id) {
+    setSpouseId(id);
+    setGoesWith({});
+  }
 
   async function separate() {
     setBusy(true); setError('');
-    const { error: err, done } = await separateSpouses(stayer, mover, children, childrenWith);
+    const { error: err, done } = await separateSpouses(stayer, mover, others, goesWith);
     setBusy(false);
     if (err) {
       return setError(done
@@ -52,31 +70,47 @@ export default function DivorceSheet({ member, spouse, rows, onClose, onDone }) 
         </div>
 
         <div className="modal-body">
-          <p className="dv-lede">
-            {member.name} and {spouse.name} stop sharing a household. Nothing is deleted.
-          </p>
+          {partners.length > 1 && (<>
+            <p className="gf-q">Who is {firstName(member.name)} separating from?</p>
+            <div className="dv-choose" role="radiogroup" aria-label="Separating from">
+              {partners.map(p => (
+                <button key={p.id} type="button" role="radio" aria-checked={p.id === spouseId}
+                  className={`dv-person pick${p.id === spouseId ? ' on' : ''}`} onClick={() => pickSpouse(p.id)}>
+                  <Avatar m={p} />
+                  <span className="dv-person-text">
+                    <span className="dv-person-name">{p.name}</span>
+                    {p.family_position && <span className="dv-person-what">{p.family_position}</span>}
+                  </span>
+                  {p.id === spouseId && <Icon d={P.check} size={18} className="dv-tick" />}
+                </button>
+              ))}
+            </div>
+          </>)}
 
-          <div className="dv-pair">
-            {[stayer, mover].map(p => (
-              <div key={p.id} className="dv-person">
-                <span className="mp2-family-avatar">{p.photo_url ? <img src={p.photo_url} alt="" /> : <span>{initials(p.name)}</span>}</span>
-                <span className="dv-person-text">
-                  <span className="dv-person-name">{p.name}</span>
-                  <span className="dv-person-what">{p === stayer ? `Keeps the ${p.family_name || 'household'}` : 'Heads a new household'}</span>
-                </span>
-              </div>
-            ))}
-          </div>
+          {spouse && (<>
+            <p className="dv-lede">{member.name} and {spouse.name} stop sharing a household. Nothing is deleted.</p>
+            <div className="dv-pair">
+              {[stayer, mover].map(p => (
+                <div key={p.id} className="dv-person">
+                  <Avatar m={p} />
+                  <span className="dv-person-text">
+                    <span className="dv-person-name">{p.name}</span>
+                    <span className="dv-person-what">{p === stayer ? `Keeps ${householdOf(p)}` : 'Heads a new household'}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>)}
 
-          {children.length > 0 && (
+          {others.length > 0 && (
             <section className="dv-kids">
-              <p className="gf-q">Where do the children go?</p>
-              {children.map(c => (
-                <div key={c.id} className="dv-kid">
-                  <span className="mp2-family-avatar">{c.photo_url ? <img src={c.photo_url} alt="" /> : <span>{initials(c.name)}</span>}</span>
-                  <span className="dv-kid-name">{c.name}</span>
-                  <Segmented label={`Who ${c.name} goes with`} options={parents} value={childrenWith[c.id] || null}
-                    onChange={id => setChildrenWith(w => ({ ...w, [c.id]: id }))} />
+              <p className="gf-q">{allChildren ? 'Where do the children go?' : 'Where does everyone else go?'}</p>
+              {others.map(o => (
+                <div key={o.id} className="dv-kid">
+                  <Avatar m={o} />
+                  <span className="dv-kid-name">{o.name}</span>
+                  <Segmented label={`Who ${o.name} goes with`} options={parents} value={goesWith[o.id] || null}
+                    onChange={id => setGoesWith(w => ({ ...w, [o.id]: id }))} />
                 </div>
               ))}
             </section>
@@ -87,8 +121,8 @@ export default function DivorceSheet({ member, spouse, rows, onClose, onDone }) 
 
         <div className="modal-foot">
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn-primary" onClick={separate} disabled={busy || !allChosen}
-            title={allChosen ? undefined : 'Choose who each child goes with first'}>
+          <button className="btn-primary" onClick={separate} disabled={busy || !ready}
+            title={ready ? undefined : spouse ? 'Choose who each person goes with first' : 'Choose who they are separating from first'}>
             {busy ? 'Separating…' : 'Separate them'}
           </button>
         </div>
