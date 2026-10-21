@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import { supabase } from '../../lib/supabase';
@@ -8,7 +9,7 @@ import { useIsMobile } from '../../lib/useIsMobile';
 import { useCountUp } from '../../lib/useCountUp';
 import { confirmDialog, alertDialog } from '../../lib/dialog';
 import { flashSaved } from '../../lib/flash';
-import { ptoDays, normalizeRole } from '../../lib/admin';
+import { ptoDays, normalizeRole, isMaintenance } from '../../lib/admin';
 import { iso, addDays, startOfWeek } from '../../lib/calendar';
 import { fetchEntries, minutesOf } from '../../lib/timecards';
 import { fetchMyTimeOff, cancelTimeOff, offDates, fmtDays, daysWord } from '../../lib/staffOff';
@@ -34,6 +35,7 @@ export default function ProfilePage() {
   const { user, profile, signOut } = useAuth();
   const { openSettings } = useSettings();
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   const [me, setMe] = useState(profile || null);
   const [offs, setOffs] = useState({ rows: [], missing: false, loaded: false });
   const [weekMinutes, setWeekMinutes] = useState(null);
@@ -163,6 +165,12 @@ export default function ProfilePage() {
               <div><dt>Role</dt><dd>{normalizeRole(me?.role)}</dd></div>
             </dl>
             <div className="pf-actions">
+              {/* The timeclock, for whoever clocks in — and for an admin, to try it. */}
+              {(me?.part_time || isMaintenance(me) || normalizeRole(me?.role) === 'Admin') && (
+                <button type="button" className="pf-btn" onClick={() => navigate('/timeclock')}>
+                  <Icon d={P.clock} size={16} />Timeclock
+                </button>
+              )}
               {!isMobile && (
                 <button type="button" className="pf-btn" onClick={() => openSettings('security')}>
                   <Icon d={P.lock} size={16} />Change PIN

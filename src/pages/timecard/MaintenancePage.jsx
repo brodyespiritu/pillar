@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { alertDialog } from '../../lib/dialog';
@@ -6,6 +7,7 @@ import { tapConfirm, tapFailed } from '../../lib/haptics';
 import { iso, addDays, startOfWeek, startOfMonth, addMonths, monthLabel, monthGrid, WEEKDAYS } from '../../lib/calendar';
 import { fetchEntries, fetchOpen, clockIn, clockOut, minutesOf, fmtMinutes, fmtClock } from '../../lib/timecards';
 import { useCountUp } from '../../lib/useCountUp';
+import { isMaintenance } from '../../lib/admin';
 import './Maintenance.css';
 
 /*
@@ -19,6 +21,9 @@ import './Maintenance.css';
  *   - their timecard: this week, day by day, each shift and the day's hours;
  *   - their hours by month: a month of days, each with its hours, the month's
  *     total, back through earlier months. A day shows its shifts.
+ *
+ * Anyone else can open it as /timeclock, from their profile; for them the
+ * corner button is Done, back to Pillar, rather than Sign out.
  */
 const clockTime = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 /* "8:00–11:30 AM", "8:00 AM–12:15 PM": the AM or PM once when both ends share it. */
@@ -50,6 +55,8 @@ function byDay(entries, now) {
 
 export default function MaintenancePage() {
   const { profile, signOut } = useAuth();
+  const navigate = useNavigate();
+  const onlyThis = isMaintenance(profile);   // the maintenance team: this is all of Pillar
   const now = useNow();
   const [open, setOpen] = useState(null);          // my shift on the clock, if any
   const [week, setWeek] = useState([]);
@@ -113,7 +120,9 @@ export default function MaintenancePage() {
               <span className="mt-pill">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
               <h1 className="mt-title">{first ? <>Hi, <em>{first}</em></> : <>Your <em>time</em></>}</h1>
             </div>
-            <button type="button" className="mt-out" onClick={() => signOut()}>Sign out</button>
+            {onlyThis
+              ? <button type="button" className="mt-out" onClick={() => signOut()}>Sign out</button>
+              : <button type="button" className="mt-out" onClick={() => navigate('/profile')}>Done</button>}
           </div>
         </header>
 

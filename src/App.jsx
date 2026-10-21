@@ -140,6 +140,8 @@ export default function App() {
         <Route path="/reports"  element={<ReportsPage />} />
         <Route path="/timecard" element={<TimecardPage />} />
         <Route path="/profile"  element={<ProfilePage />} />
+        {/* The maintenance team's screen, for anyone else to open too — to try it (user, 2026-10-21: "Show the timeclock on my phone, Brody so I can test it"). */}
+        <Route path="/timeclock" element={<MaintenancePage />} />
         <Route path="/services" element={<ServicePlanner />} />
 
         {/* Bethesda App admin — gated to admins only */}
