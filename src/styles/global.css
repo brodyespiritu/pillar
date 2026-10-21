@@ -58,6 +58,16 @@ body {
     flex: none; height: 34px; display: flex; align-items: center; justify-content: center;
     font-size: 13px; font-weight: 500; letter-spacing: 0.1px; color: var(--text-2);
   }
+  /* No scroll bars anywhere in the app on a computer (user, 2026-10-21: "a
+     scroll bar appears on the right then goes away. It needs to stay away").
+     The pages rise in from a little below, so for a moment they are taller
+     than they settle at and the bar flashed up and away. Every page, sheet and
+     list still scrolls by trackpad, wheel and keys — only the bar is gone.
+     Keyed off the menu bar like the frame, so it covers what pages open over
+     themselves (menus, date pickers) and leaves the public pages alone. */
+  body:has(#root > * .tn-bar) * { scrollbar-width: none; }
+  body:has(#root > * .tn-bar) *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
   /* Rounded at the top only: the card runs on down past the bottom of the window. */
   #root > :has(.tn-bar) { flex: 1; min-height: 0; height: auto; border-radius: 36px 36px 0 0; overflow: hidden; }
   /* The menu's panel opens inside the card, not over the strip. */
