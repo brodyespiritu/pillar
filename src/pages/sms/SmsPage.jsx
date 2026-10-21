@@ -24,6 +24,8 @@ import '../guests/conversations.css';
 import { tallyReplies, parseHeadcount } from '../../lib/rsvp';
 import { groupCampaigns } from '../../lib/campaigns';
 import { buildHistory, sameText } from '../../lib/smsHistory';
+import { buildDinnerSheets } from '../../lib/dinnerSheet';
+import DocPreviewModal from '../../components/DocPreviewModal';
 import { pollOptions, pollChoice } from '../../lib/poll';
 import RsvpLink, { MenuEditor } from './RsvpLink';
 import DeaconMessages from './DeaconMessages';
@@ -375,6 +377,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   const [body, setBody] = useState(initialBody);
   const [sending, setSending] = useState(false);
   const [scheduling, setScheduling] = useState(false);   // modal open
+  const [sheets, setSheets] = useState(null);            // a dinner's printed sheets, open in the preview
   /* Who else is writing in this conversation (lib/smsTyping), and saying so
      for this person while the box has something in it. */
   const { profile } = useAuth();
@@ -475,6 +478,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   }, [body, thread.length, replyTo]);
 
   const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
+  /* The dinner Export prints: the one open in the feed, or else — writing a
+     dinner — the latest one sent (user, 2026-10-21: "For dinner texts, add an
+     option under the typing bar that says, 'Export'"). */
+  const exportDinner = picked ? (picked.type === 'Dinner' || picked.showTally ? picked : null)
+    : msgType === 'Dinner' ? lastDinner : null;
+
   /* Who has not answered the dinner open in the feed, for its Remind button. */
   const pickedWaiting = useMemo(
     () => (picked?.type === 'Dinner' ? silentRecipients(picked.body, threads).length : 0),
@@ -830,6 +839,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           <em>{waiting === 1 ? '1 person' : `${waiting} people`}</em>
         </button>
       )}
+      {exportDinner && (
+        <button type="button" className="pill sms-opt" onClick={() => setSheets(buildDinnerSheets(exportDinner))}
+          title={`Print everyone coming to "${exportDinner.label}", and the plates to go`}>
+          <Icon d={P.print} size={18} />Export
+        </button>
+      )}
       <button type="button" className="pill sms-opt" onClick={() => setScheduling(true)}
         disabled={sending || !body.trim() || !recipients.length}
         title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
@@ -945,6 +960,11 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
             <Icon d={P.doc} size={17} />Copy text
           </button>
         </div>
+      )}
+
+      {sheets && (
+        <DocPreviewModal docs={sheets.docs} filename={sheets.filename} title={`Dinner — ${sheets.heading}`}
+          onClose={() => setSheets(null)} />
       )}
 
       {scheduling && (

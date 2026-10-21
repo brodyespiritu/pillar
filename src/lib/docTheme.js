@@ -47,7 +47,8 @@ export const metric = (n, label) => `<td width="25%" valign="top" style="padding
       </td></tr></table></td>`;
 
 /* Page chrome: header, metric row, body sections, Confidential footer. */
-export function docShell({ docTitle, heading, subheading, today, metricsRow = '', body = '' }) {
+/* `footer: false` leaves off the Confidential line and its repeat of the date — a sheet to fill in has no need of it. */
+export function docShell({ docTitle, heading, subheading, today, metricsRow = '', body = '', footer = true }) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
   <title>${docTitle}</title>
   <style>
@@ -64,7 +65,7 @@ export function docShell({ docTitle, heading, subheading, today, metricsRow = ''
     <tr><td style="border-bottom:2px solid #111;padding-bottom:10px;">
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         <td valign="bottom"><div style="font-size:24pt;font-weight:700;letter-spacing:-0.5px;">${heading}</div>
-          <div style="font-size:9pt;color:${C.mute};margin-top:2px;">${subheading}</div></td>
+          ${subheading ? `<div style="font-size:9pt;color:${C.mute};margin-top:2px;">${subheading}</div>` : ''}</td>
         <td valign="bottom" align="right" style="font-size:9pt;color:#444;line-height:1.5;">
           <b style="color:#111;">Bethesda Baptist Church</b><br>${today}</td>
       </tr></table>
@@ -76,12 +77,13 @@ ${metricsRow ? `
       </tr></table>
     </td></tr>
 ` : ''}${body}
+${footer ? `
     <tr><td style="padding-top:22px;">
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-top:1px solid ${C.line};font-size:7.5pt;color:${C.faint};">
         <tr><td style="padding-top:8px;">Confidential</td><td align="right" style="padding-top:8px;">${today}</td></tr>
       </table>
     </td></tr>
-
+` : ''}
   </table></body></html>`;
 }
 
