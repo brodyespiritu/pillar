@@ -11,6 +11,7 @@
 //   slow     every call takes 2 s — for the "Loading…" and "Saving…" states
 //   fail     every write is refused — for the error paths
 //   nosetup  the tables a church may not have created yet answer "not in the schema cache" (PGRST205)
+//   maintenance  the signed-in staff member is on the maintenance team — Pillar is their timecard alone
 
 export const PILLAR_FIXTURES = 'pillar-fixtures';   // marker: a production bundle must never contain it
 
@@ -27,7 +28,7 @@ function readKnobs() {
     }
   } catch { /* no storage here: the knobs stay off */ }
   const on = new Set(raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
-  return { raw, empty: on.has('empty'), slow: on.has('slow'), fail: on.has('fail'), nosetup: on.has('nosetup') };
+  return { raw, empty: on.has('empty'), slow: on.has('slow'), fail: on.has('fail'), nosetup: on.has('nosetup'), maintenance: on.has('maintenance') };
 }
 export const FX = readKnobs();
 
@@ -345,6 +346,7 @@ export function tableSeed() {
   const staff = [
     /* careUpdates: so Email Prayer List can be previewed here (an admin grants it for real). */
     { id: FIXTURE_USER.id, name: 'Preview Admin', email: FIXTURE_USER.email, role: 'Admin', title: 'Office (sample)', phone: null,
+      ...(FX.maintenance ? { role: 'Staff', department: 'Maintenance' } : {}),
       onboarded: true, active: true, permissions: { careUpdates: true }, preferences: {}, invite_code: null, created_at: stamp(-400) },
     { id: 'fixture-staff-2', name: 'Sample Staff 2', email: 'sample.staff2@example.org', role: 'Staff', title: 'Youth (sample)', phone: null,
       onboarded: true, active: true, permissions: {}, preferences: {}, invite_code: null, created_at: stamp(-300) },

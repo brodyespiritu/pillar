@@ -65,6 +65,17 @@ export async function createUser(payload) {
   return { data };
 }
 
+/* The departments a staff member can be in. */
+export const DEPARTMENTS = ['Pastoral', 'Care', 'Worship', 'Communications', 'Youth', 'Children', 'Operations', 'Maintenance', 'Volunteers'];
+
+/*
+ * The maintenance team — department Maintenance — see only their timecard
+ * (user, 2026-10-21: "For our maintenance team, just show a clock in/out
+ * button, their timecard, and their previous hours worked in a month view"),
+ * and are always on the timecard.
+ */
+export const isMaintenance = s => /^maintenance$/i.test(String(s?.department || '').trim());
+
 /* ── Permissions model ── */
 export const MODULES = [
   { key: 'cares',      label: 'Cares' },

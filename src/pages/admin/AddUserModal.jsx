@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
-import { ROLES, MODULES, ACCESS, permsForRole, createUser } from '../../lib/admin';
+import { ROLES, MODULES, ACCESS, DEPARTMENTS, permsForRole, createUser } from '../../lib/admin';
 import './addUser.css';
 
 const STEPS = ['Account', 'Access', 'Profile', 'Security', 'Review'];
-const DEPARTMENTS = ['Pastoral', 'Care', 'Worship', 'Communications', 'Youth', 'Children', 'Operations', 'Volunteers'];
 const validEmail = e => /\S+@\S+\.\S+/.test(e);
 const genPassword = () => Array.from({ length: 12 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$'[Math.floor(Math.random() * 58)]).join('');
 

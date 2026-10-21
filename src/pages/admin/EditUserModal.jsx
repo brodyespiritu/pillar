@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { P, Icon } from '../../lib/icons';
-import { ROLES, normalizeRole, MODULES, ACCESS, permsForRole } from '../../lib/admin';
+import { ROLES, normalizeRole, MODULES, ACCESS, DEPARTMENTS, permsForRole } from '../../lib/admin';
 import { toE164, formatAsTyped, formatUsPhone, isValidUsPhone, phoneKey } from '../../lib/phone';
 import '../care/Modal.css';
 import './addUser.css';
@@ -81,7 +81,9 @@ export default function EditUserModal({ user, testMode, onClose, onSave }) {
               </select>
             </label>
             <label className="field-group"><span>Department</span>
-              <input value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Pastoral" />
+              {/* Any department, with the usual ones offered — Maintenance opens Pillar on the timecard alone. */}
+              <input value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Pastoral" list="eu-departments" />
+              <datalist id="eu-departments">{DEPARTMENTS.map(d => <option key={d} value={d} />)}</datalist>
             </label>
           </div>
           <label className="field-group"><span>Mobile phone</span>

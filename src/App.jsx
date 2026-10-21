@@ -23,6 +23,7 @@ import MembersPage from './pages/members/MembersPage';
 import ReportsPage from './pages/reports/ReportsPage';
 import TimecardPage from './pages/timecard/TimecardPage';
 import ProfilePage from './pages/profile/ProfilePage';
+import MaintenancePage from './pages/timecard/MaintenancePage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
 import AppHomePage from './pages/app/HomePage';
@@ -36,7 +37,7 @@ import WebsiteHomePage from './pages/website/WebsiteHomePage';
 import WebsiteCalendarPage from './pages/website/WebsiteCalendarPage';
 import { SettingsProvider } from './context/SettingsContext';
 import { ControlProvider } from './context/ControlContext';
-import { normalizeRole } from './lib/admin';
+import { normalizeRole, isMaintenance } from './lib/admin';
 import './context/control.css';
 
 /*
@@ -100,7 +101,20 @@ export default function App() {
   // First login → walk the user through account setup before anything else.
   if (profile && profile.onboarded === false) return <OnboardingWizard />;
 
-  const routes = (
+  /* The maintenance team see their timecard and nothing else (user, 2026-10-21:
+     "For our maintenance team, just show a clock in/out button, their
+     timecard, and their previous hours worked in a month view"). */
+  const routes = isMaintenance(profile) ? (
+    <Routes>
+      <Route path="/"  element={isRsvpHost ? <RsvpHome /> : <MaintenancePage />} />
+      {/* the public pages stay reachable, as they are signed out */}
+      <Route path="/rsvp" element={<RsvpHome />} />
+      <Route path="/rsvp/:token" element={<RsvpPage />} />
+      <Route path="/dinner" element={<RsvpPage />} />
+      <Route path="/form/:slug" element={<PublicForm />} />
+      <Route path="*"  element={<Navigate to="/" replace />} />
+    </Routes>
+  ) : (
     <SettingsProvider>
       <ControlProvider>
       {/* Phones get a bottom tab bar; it hides itself above 767px. */}

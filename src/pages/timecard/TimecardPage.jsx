@@ -4,7 +4,7 @@ import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { alertDialog, confirmDialog } from '../../lib/dialog';
-import { fetchStaff, normalizeRole } from '../../lib/admin';
+import { fetchStaff, normalizeRole, isMaintenance } from '../../lib/admin';
 import { iso, addDays, startOfWeek, WEEKDAYS } from '../../lib/calendar';
 import {
   fetchEntries, fetchOpen, clockIn, clockOut, saveEntry, deleteEntry, setPartTime,
@@ -32,6 +32,9 @@ import './TimecardPage.css';
 const initialsOf = n => String(n || '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 const clockTime = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const hhmmOf = d => { const x = new Date(d); return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+
+/* On the timecard: chosen as part-time, or on the maintenance team. */
+const onTimecard = s => !!s && (!!s.part_time || isMaintenance(s));
 
 function useNow(ms = 30000) {
   const [now, setNow] = useState(() => new Date());
@@ -70,9 +73,10 @@ export default function TimecardPage() {
 
   const me = staff.find(s => s.id === profile?.id);
   const myOpen = open.find(e => e.staff_id === profile?.id);
-  /* Who shows: everyone on the timecard for an admin; for anyone else, themself. */
+  /* Who shows: everyone on the timecard — part-time, or the maintenance team —
+     for an admin; for anyone else, themself. */
   const people = useMemo(() => {
-    const onCard = staff.filter(s => s.part_time).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const onCard = staff.filter(onTimecard).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     return isAdmin ? onCard : onCard.filter(s => s.id === profile?.id);
   }, [staff, isAdmin, profile?.id]);
 
@@ -152,7 +156,7 @@ export default function TimecardPage() {
             </div>
           ) : (<>
             {/* ── Clocking in and out, for someone on the timecard, on their phone ── */}
-            {me?.part_time && isMobile && (
+            {onTimecard(me) && isMobile && (
               <section className={`tc-clock${myOpen ? ' on' : ''}`} aria-live="polite">
                 <div className="tc-clock-l">
                   <span className="tc-clock-label">{myOpen ? `On the clock since ${clockTime(myOpen.clock_in)}` : 'Off the clock'}</span>
@@ -165,7 +169,7 @@ export default function TimecardPage() {
               </section>
             )}
 
-            {!loading && !me?.part_time && !isAdmin && (
+            {!loading && !onTimecard(me) && !isAdmin && (
               <div className="tc-empty">
                 <h2>Timecards are for part-time staff</h2>
                 <p>If you clock your hours, ask an admin to add you to the timecard.</p>
@@ -173,7 +177,7 @@ export default function TimecardPage() {
             )}
 
             {/* ── The week ── */}
-            {(isAdmin || me?.part_time) && (
+            {(isAdmin || onTimecard(me)) && (
               <section className="tc-card" aria-label={`Hours, ${range}`}>
                 <div className="tc-card-head">
                   <h2>{isAdmin ? 'Everyone' : 'Your week'}<span>{range}</span></h2>
@@ -339,8 +343,9 @@ function ManageSheet({ staff, onClose, onChanged }) {
             {[...list].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(s => (
               <label key={s.id} className="tc-manage-row">
                 <span className="tc-av sm">{initialsOf(s.name)}</span>
-                <span className="tc-manage-name">{s.name}<em>{s.title || s.role || ''}</em></span>
-                <input type="checkbox" checked={!!s.part_time} onChange={() => toggle(s)} />
+                <span className="tc-manage-name">{s.name}<em>{isMaintenance(s) ? 'Maintenance' : s.title || s.role || ''}</em></span>
+                {/* The maintenance team is always on it. */}
+                <input type="checkbox" checked={onTimecard(s)} disabled={isMaintenance(s)} onChange={() => toggle(s)} />
                 <span className="sf-toggle-track" aria-hidden="true"><span /></span>
               </label>
             ))}
