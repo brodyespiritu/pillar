@@ -181,7 +181,9 @@ export default function SmsMobile({ owner, contacts, groups, members, threads, l
           <p className="sm-empty">Nothing has come back yet.</p>
         ) : (
           <div className="sm-list">
-            {campaigns.map(c => (
+            {/* The eight most recent, as on a computer (user, 2026-10-21: "only keep
+                the previous 8 recent conversations"). */}
+            {campaigns.slice(0, 8).map(c => (
               <button key={c.key} className="sm-camp" onClick={() => { tapOpen(); setOpenCamp(c); }}>
                 <span className={`sm-dot ${c.unread ? 'on' : ''}`} />
                 <span className="sm-camp-txt">

@@ -14,7 +14,9 @@ import {
   fetchScheduled, scheduleBroadcast, cancelScheduled,
 } from '../../lib/broadcast';
 import { fetchChurchMembers, initials } from '../../lib/members';
-import { fetchThreads, sendText, markRead, setRsvp, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
+import { fetchThreads, mergeMessage, sendText, markRead, setRsvp, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
+import { useSmsLive } from '../../lib/smsLive';
+import { useTyping, typingLine } from '../../lib/smsTyping';
 /* The conversation primitives — .cv-scroll, .cv-msg, .cv-bubble, .cv-compose,
    .cv-send, .cv-ava, .cv-placeholder — are shared with the Guests conversations
    modal. None of that file's shell selectors match this markup. */
@@ -74,6 +76,7 @@ const PANE_TABS = ['responses', 'deacons'];
  * anyone else on the same computer.
  */
 let lastLoad = { owner: null };
+const RECENTS = 8;
 const remembered = (owner, key, fallback) => (owner && lastLoad.owner === owner && key in lastLoad ? lastLoad[key] : fallback);
 
 export default function SmsPage() {
@@ -132,6 +135,21 @@ export default function SmsPage() {
   }
   useEffect(() => { load(); }, []);
 
+  /* Live (user, 2026-10-21: "make sure it updates in real time"): a text in or
+     out is folded into its conversation as it happens, and the sent messages
+     are read again when they change — no reload, no waiting for a refresh. */
+  useSmsLive({
+    onMessage: m => setThreads(t => {
+      const next = { ...t, rows: mergeMessage(t.rows || [], m) };
+      if (lastLoad.owner === owner) lastLoad.threads = next;
+      return next;
+    }),
+    onLibrary: () => fetchLibrary().then(l => {
+      if (lastLoad.owner === owner) lastLoad.library = l;
+      setLibrary(l);
+    }),
+  });
+
   /* Drafts waiting on the Workflow section, for its badge. Kept current by the
      section while it is open; worked out once, after the rest, otherwise. */
   const [wfWaiting, setWfWaiting] = useState(0);
@@ -146,6 +164,10 @@ export default function SmsPage() {
     () => buildHistory(threads.rows, library.rows, contacts.rows),
     [threads.rows, library.rows, contacts.rows],
   );
+  /* The eight most recent (user, 2026-10-21: "only keep the previous 8 recent
+     conversations"). Only the list is shorter — every send is still in the
+     Library, and still opens. */
+  const recents = history.slice(0, RECENTS);
 
   const missing = contacts.missing && groups.missing;
 
@@ -201,13 +223,13 @@ export default function SmsPage() {
             </nav>
 
             <p className="sms-hist-h" id="sms-hist-h">Recents</p>
-            {history.length === 0 ? (
+            {recents.length === 0 ? (
               <p className="sms-hist-empty">
                 {libraryLoaded ? 'Texts you send appear here, with their responses.' : 'Loading…'}
               </p>
             ) : (
               <ul className="sms-hist-list" aria-labelledby="sms-hist-h">
-                {history.map(h => {
+                {recents.map(h => {
                   const on = tab === 'broadcast' && view === h.key;
                   return (
                     <li key={h.key}>
@@ -289,6 +311,62 @@ const whenLabel = d => d.toLocaleString('en-US',
    keeps the dots going until it is done. */
 const TYPING_MS = 1400;
 
+const firstNameOf = n => String(n || '').trim().split(/\s+/)[0] || 'Someone';
+
+/*
+ * When a response lands above it, the typing bubble glides down to its new
+ * place rather than jumping there (user, 2026-10-21: "make sure the typing
+ * bubble animates down if responses are actively coming in"): where it was is
+ * remembered, and after each change it is drawn from there to where it is now.
+ * It also brings itself into view as it appears.
+ */
+function useSlideDown(ref) {
+  const was = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const now = el.offsetTop;
+    const before = was.current;
+    was.current = now;
+    if (before === null) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (now <= before || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    el.animate?.([{ transform: `translateY(${before - now}px)` }, { transform: 'translateY(0)' }],
+      { duration: 340, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+  });
+}
+
+/* The same, in a one-to-one conversation (Responses), in its own bubbles. */
+function CvTypingBubble({ names }) {
+  const ref = useRef(null);
+  useSlideDown(ref);
+  return (
+    <div className="cv-msg in sms-typing-cv" aria-live="polite" ref={ref}>
+      <div className="cv-bubble sms-typing-bubble">
+        <span>{typingLine(names)}</span>
+        <span className="sms-dots" aria-hidden="true"><i /><i /><i /></span>
+      </div>
+    </div>
+  );
+}
+
+/* Another staff member writing in this conversation: their name, then the
+   three dots, in a bubble on the left under the latest response. */
+function TypingBubble({ names }) {
+  const ref = useRef(null);
+  useSlideDown(ref);
+  return (
+    <div className="sms-in sms-typing" aria-live="polite" ref={ref}>
+      <span className="sms-in-ava person" aria-hidden="true">{names[0].slice(0, 1).toUpperCase()}</span>
+      <div className="sms-in-col">
+        <div className="sms-in-bubble sms-typing-bubble">
+          <span>{typingLine(names)}</span>
+          <span className="sms-dots" aria-hidden="true"><i /><i /><i /></span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
   threads = [], threadsReady = true, history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
   /* view: 'new' is this session's conversation; anything else is the key of a
@@ -297,6 +375,13 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   const [body, setBody] = useState(initialBody);
   const [sending, setSending] = useState(false);
   const [scheduling, setScheduling] = useState(false);   // modal open
+  /* Who else is writing in this conversation (lib/smsTyping), and saying so
+     for this person while the box has something in it. */
+  const { profile } = useAuth();
+  const me = useMemo(() => ({ id: owner, name: firstNameOf(profile?.name) }), [owner, profile?.name]);
+  const { names: typists, typing, stopped } = useTyping(`send:${view}`, me);
+  useEffect(() => { if (body.trim()) typing(); else stopped(); }, [body, typing, stopped]);
+
   /* Scheduled texting maintenance: the composer greys out, locks, and says until
      when. The send functions refuse during a window regardless — this is so
      nobody writes a whole message only to be told so when they press send. */
@@ -548,11 +633,19 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
 
   /* The newest turn stays in view as the thread grows, and a past send opens
      at its latest reply, the way a chat opens at the bottom. */
+  const pickedKey = picked?.key || null;
+  const pickedCount = picked?.replies.length || 0;
+  const shownKey = useRef(null);
   useEffect(() => {
-    if (picked ? false : !thread.length) return;
+    if (!pickedKey && !thread.length) return;
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    end.current?.scrollIntoView({ behavior: still || picked ? 'auto' : 'smooth', block: 'end' });
-  }, [thread, picked]);
+    /* Opening a past send lands at its latest reply at once; a reply arriving
+       live, while it is open, is followed smoothly. Keyed on the send and its
+       count of replies — the send itself is rebuilt on every change. */
+    const opening = !!pickedKey && shownKey.current !== pickedKey;
+    shownKey.current = pickedKey;
+    end.current?.scrollIntoView({ behavior: still || opening ? 'auto' : 'smooth', block: 'end' });
+  }, [thread, pickedKey, pickedCount]);
 
   const patch = (id, change) => setThread(t => t.map(x => (x.id === id ? { ...x, ...change } : x)));
 
@@ -792,16 +885,18 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
                   : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}` : '',
                 start: () => startRemind(picked),
               } : null}
-              pending={pending} replyingTo={replyTo?.id}
+              pending={pending} replyingTo={replyTo?.id} typists={typists}
               onMenu={(e, r, at) => { e.preventDefault(); setCtx({ ...at, reply: r }); }} endRef={end} />
           ) : started ? (
             <div className="sms-thread" aria-live="polite">
               {thread.map(t => <Turn key={t.id} turn={t} />)}
+              {typists.length > 0 && <TypingBubble names={typists} />}
               <div ref={end} />
             </div>
           ) : (
             <div className="sms-chat-start">
               <h1 className="sms-chat-title">What should we send today?</h1>
+              {typists.length > 0 && <div className="sms-typing-start"><TypingBubble names={typists} /></div>}
             </div>
           )}
         </div>
@@ -895,8 +990,13 @@ function Answer({ quote, body, meta, failed = false }) {
   );
 }
 
-function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = null, onMenu, endRef }) {
+function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = null, onMenu, endRef, typists = [] }) {
   const replies = [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  /* Replies already here when the send was opened sit still; one arriving live
+     pops in (and pushes the typing bubble down beneath it). */
+  const seen = useRef({ key: null, ids: new Set() });
+  if (seen.current.key !== item.key) seen.current = { key: item.key, ids: new Set(replies.map(r => r.id)) };
+  useEffect(() => { for (const r of replies) seen.current.ids.add(r.id); });
   const meta = [
     item.to ? `To ${item.to}` : null,
     item.people ? peopleWord(item.people) : null,
@@ -931,7 +1031,7 @@ function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = nul
           <p className="sms-past-empty">No responses yet.</p>
         ) : replies.map((r, i) => (
           <div key={r.id || `${r.created_at}-${i}`} className="sms-reply-group">
-            <div className="sms-in reply">
+            <div className={`sms-in reply${seen.current.ids.has(r.id) ? '' : ' fresh'}`}>
               <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
               <div className="sms-in-col">
                 <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
@@ -964,6 +1064,9 @@ function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = nul
         {item.showTally && item.tally && (
           <p className="sms-past-tally"><b>{item.tally.total}</b> coming so far</p>
         )}
+
+        {/* Someone on staff writing in this conversation: right under the latest response. */}
+        {typists.length > 0 && <TypingBubble names={typists} />}
       </div>
       <div ref={endRef} />
     </div>
@@ -1721,6 +1824,9 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
    */
   const [drafts, setDrafts] = useState({});
   const [sendErrs, setSendErrs] = useState({});
+  const { user, profile } = useAuth();
+  const me = useMemo(() => ({ id: user?.id, name: firstNameOf(profile?.name) }), [user?.id, profile?.name]);
+  const { names: typists, typing, stopped } = useTyping(pickedPhone ? `person:${pickedPhone}` : null, me);
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [checkedAt, setCheckedAt] = useState(null);
@@ -1922,7 +2028,7 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [pickedPhone, person?.messages?.length]);
+  }, [pickedPhone, person?.messages?.length, typists.length]);
 
   /* The picker never had a way out by keyboard, and its old full-screen
      backdrop cannot come back — an in-flow picker underneath one is
@@ -1938,6 +2044,7 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
 
   const draft = person ? (drafts[person.key] ?? '') : '';
   const sendErr = person ? (sendErrs[person.key] ?? '') : '';
+  useEffect(() => { if (draft.trim()) typing(); else stopped(); }, [draft, typing, stopped]);
   /* A website reservation is given a deliberately impossible number — ten
      digits with a leading zero. Telnyx accepts it and fails. */
   const webOnly = person ? normPhone(person.number).startsWith('0') : false;
@@ -2302,6 +2409,7 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
                       </div>
                     );
                   })}
+                  {typists.length > 0 && <CvTypingBubble names={typists} />}
                 </div>
 
                 {webOnly ? (

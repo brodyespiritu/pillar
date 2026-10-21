@@ -59,20 +59,11 @@ async function fetchAllMessages() {
   return { rows, error };
 }
 
-export async function fetchThreads() {
-  const { rows: all, error } = await fetchAllMessages();
-  if (error && !all.length) {          // keep what we have rather than showing nothing
-    return { rows: [], missing: /relation|column|does not exist/i.test(error.message || '') };
-  }
-  const data = all;
-
-  const map = new Map();
-  for (const m of data || []) {
-    const key = normPhone(m.to_number);
-    if (!key) continue;
-    let t = map.get(key);
-    if (!t) { t = { key, number: m.to_number, name: '', messages: [], hasInbound: false, unreadIds: [] }; map.set(key, t); }
-    t.messages.push(m);
+/* One conversation from its messages, oldest first: who, when it last moved,
+   and what is still unread. */
+function threadOf(key, messages) {
+  const t = { key, number: '', name: '', messages, hasInbound: false, unreadIds: [] };
+  for (const m of messages) {
     if (m.to_name && !t.name) t.name = m.to_name;
     if (m.to_number) t.number = m.to_number;
     const dir = m.direction || 'out';
@@ -81,8 +72,39 @@ export async function fetchThreads() {
     t.lastBody = m.body;
     t.lastDir = dir;
   }
-  const rows = [...map.values()].sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+  return t;
+}
+const byLatest = (a, b) => new Date(b.lastAt) - new Date(a.lastAt);
+
+export async function fetchThreads() {
+  const { rows: all, error } = await fetchAllMessages();
+  if (error && !all.length) {          // keep what we have rather than showing nothing
+    return { rows: [], missing: /relation|column|does not exist/i.test(error.message || '') };
+  }
+  const map = new Map();
+  for (const m of all || []) {
+    const key = normPhone(m.to_number);
+    if (!key) continue;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(m);
+  }
+  const rows = [...map.entries()].map(([key, msgs]) => threadOf(key, msgs)).sort(byLatest);
   return { rows, missing: false };
+}
+
+/*
+ * One message, new or changed, folded into the conversations already loaded
+ * (user, 2026-10-21: "make sure it updates in real time"). There are tens of
+ * thousands of messages, so a live change is placed where it belongs rather
+ * than everything being fetched again.
+ */
+export function mergeMessage(rows, m) {
+  const key = normPhone(m?.to_number);
+  if (!key) return rows;
+  const old = rows.find(t => t.key === key);
+  const msgs = (old ? old.messages.filter(x => x.id !== m.id) : []).concat(m)
+    .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+  return [threadOf(key, msgs), ...rows.filter(t => t.key !== key)].sort(byLatest);
 }
 
 /*

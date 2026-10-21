@@ -262,6 +262,20 @@
   to { opacity: 1; transform: none; }
 }
 
+/* Another staff member writing in this conversation (lib/smsTyping): their
+   name and the three dots, in a bubble on the left right under the latest
+   response; a reply arriving live pops in above it. */
+.sms-in.reply.fresh .sms-in-bubble { animation: sms-pop 0.3s ease-out both; }
+/* Nothing in the conversation yet: under the question. */
+.sms-typing-start { display: flex; justify-content: center; margin-top: 22px; }
+.sms-in-bubble.sms-typing-bubble {
+  flex-direction: row; align-items: center; gap: 10px; padding: 11px 16px;
+  background: var(--surface); color: var(--text-2); box-shadow: 0 2px 10px rgba(11, 53, 88, 0.08);
+}
+.sms-typing .sms-in-ava.person { background: #E8ECF1; color: var(--text); }
+.sms-typing-bubble .sms-dots i { width: 6px; height: 6px; }
+.cv-msg .cv-bubble.sms-typing-bubble { display: inline-flex; align-items: center; gap: 10px; color: var(--text-2); animation: sms-pop 0.24s ease-out both; }
+
 /* The box at the foot of the conversation, centred beside the history. It
    holds its own scroll when a dinner menu or a poll check makes it tall. */
 .sms-chat-dock {
