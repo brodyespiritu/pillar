@@ -9,6 +9,7 @@ import { useIsMobile } from '../../lib/useIsMobile';
 import '../care/Modal.css';
 import './Calendar.css';
 import './locations.css';
+import '../../styles/sheetForm.css';
 
 export default function EventWizard({ calendar, initialDate, event, onClose, onSaved }) {
   const { user } = useAuth();
@@ -114,11 +115,11 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()}>
         <div className="modal-grab" />
         <div className="modal-head">
-          <h2>{editing ? 'Edit Event' : 'New Event'}</h2>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <h2>{editing ? 'Edit' : 'New'} <em>Event</em></h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="gf-steps">
@@ -131,7 +132,8 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
           ))}
         </div>
 
-        <div className="modal-body">
+        {/* Keyed by the step, so each step's contents come in fresh. */}
+        <div className="modal-body" key={step}>
           {show('title') && (<>
             <p className="gf-q">What is it called?</p>
             <label className="field-group"><span>Title <b>*</b></span>
@@ -186,9 +188,9 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
           {show('category') && (<>
             <p className="gf-q">What kind of event?</p>
             <div className="cw-cats">
-              {CATEGORIES.map(c => (
-                <button key={c.key} className={`cw-cat ${f.category === c.key ? 'on' : ''}`}
-                  style={{ '--cc': c.color }} onClick={() => set('category', c.key)}>
+              {CATEGORIES.map((c, i) => (
+                <button key={c.key} type="button" className={`cw-cat ${f.category === c.key ? 'on' : ''}`}
+                  style={{ '--cc': c.color, '--i': i }} onClick={() => set('category', c.key)}>
                   <span className="cw-cat-dot" />{c.key}
                 </button>
               ))}

@@ -12,7 +12,7 @@ import { templateToEvent } from '../../lib/eventTemplates';
 import { isDesktop } from '../../lib/email';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { fetchStaff } from '../../lib/admin';
-import { fetchStaffOff, offLabel, shortTime, twoWeeks } from '../../lib/staffOff';
+import { fetchStaffOff, offLabel, offOnDay, shortTime, twoWeeks } from '../../lib/staffOff';
 import { buildCalendarDoc } from './calendarPdf';
 import DocPreviewModal from '../../components/DocPreviewModal';
 import CalendarMobile from './CalendarMobile';
@@ -73,6 +73,7 @@ export default function CalendarPage() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
+  const [dayList, setDayList] = useState(null);       // a busy day in Month, listed in full
   const [dnd, setDnd] = useState(!!saved.dnd);
   const [locationsOpen, setLocationsOpen] = useState(false);
   /* Staff off: the entries, the staff list their names are read against, and
@@ -363,7 +364,7 @@ export default function CalendarPage() {
           <div className={`cal-body${dnd ? ' dnd' : ''}`}>
             <main className="cal-main">
               {view === 'Month' && (
-                <MonthView cursor={cursor} events={shown} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />
+                <MonthView cursor={cursor} events={shown} onDay={d => setWizard({ date: iso(d) })} onMore={setDayList} onEvent={setProfile} onMenu={openMenu} />
               )}
               {view === 'Week' && (
                 <TwoWeekView cursor={cursor} events={shown} offs={shownOffs} staff={staff}
@@ -404,6 +405,12 @@ export default function CalendarPage() {
         ]} />
       )}
 
+      {dayList && (
+        <DayList day={dayList} events={shown} offs={shownOffs} staff={staff}
+          onClose={() => setDayList(null)} onEvent={setProfile} onMenu={openMenu}
+          onOff={entry => setOffForm({ entry })}
+          onAdd={() => { setWizard({ date: iso(dayList) }); setDayList(null); }} />
+      )}
       {wizard && (
         <EventWizard calendar={wizardCalendar} initialDate={wizard.date} event={wizard.event}
           onClose={() => setWizard(null)} onSaved={() => { setWizard(null); load(); }} />
@@ -493,7 +500,7 @@ function MiniMonth({ cursor, view, onPick }) {
 }
 
 /* ── Month view (week-row spanning bars) ── */
-function MonthView({ cursor, events, onDay, onEvent, onMenu }) {
+function MonthView({ cursor, events, onDay, onMore, onEvent, onMenu }) {
   const grid = monthGrid(cursor);
   const curMonth = cursor.getMonth();
   /* Six rows only when the month needs them. */
@@ -505,12 +512,12 @@ function MonthView({ cursor, events, onDay, onEvent, onMenu }) {
       <div className="mv-weekdays">
         {WEEKDAYS.map(d => <div key={d} className="mv-weekday">{d}</div>)}
       </div>
-      {weeks.map((week, wi) => <MonthWeek key={iso(week[0])} row={wi} week={week} events={events} curMonth={curMonth} onDay={onDay} onEvent={onEvent} onMenu={onMenu} />)}
+      {weeks.map((week, wi) => <MonthWeek key={iso(week[0])} row={wi} week={week} events={events} curMonth={curMonth} onDay={onDay} onMore={onMore} onEvent={onEvent} onMenu={onMenu} />)}
     </div>
   );
 }
 
-function MonthWeek({ row, week, events, curMonth, onDay, onEvent, onMenu }) {
+function MonthWeek({ row, week, events, curMonth, onDay, onMore, onEvent, onMenu }) {
   const weekStart = week[0], weekEnd = week[6];
   const wsISO = iso(weekStart), weISO = iso(weekEnd);
 
@@ -534,14 +541,18 @@ function MonthWeek({ row, week, events, curMonth, onDay, onEvent, onMenu }) {
     lanes[lane].push(seg); seg.lane = lane;
   });
   const MAX_LANES = 3;
-  const hidden = segs.filter(s => s.lane >= MAX_LANES);
+  /* What doesn't fit, counted per day: each day says "+2 more" under itself,
+     and a click on it (or on the day) lists the whole day instead of starting
+     a new event (user, 2026-10-21). */
+  const hiddenOn = week.map((_, c) => segs.filter(x => x.lane >= MAX_LANES && c >= x.col && c < x.col + x.span).length);
 
   return (
     <div className="mw">
       <div className="mw-days">
         {week.map(d => (
           <div key={iso(d)} data-drop-date={iso(d)}
-            className={`mw-day${d.getMonth() === curMonth ? '' : ' out'}${isToday(d) ? ' today' : ''}`} onClick={() => onDay(d)}>
+            className={`mw-day${d.getMonth() === curMonth ? '' : ' out'}${isToday(d) ? ' today' : ''}`}
+            onClick={() => (hiddenOn[week.indexOf(d)] ? onMore(d) : onDay(d))}>
             <span className="mw-num">{d.getDate()}</span>
           </div>
         ))}
@@ -561,11 +572,12 @@ function MonthWeek({ row, week, events, curMonth, onDay, onEvent, onMenu }) {
             <span className="mw-bar-title">{seg.ev.title}</span>
           </button>
         ))}
-        {hidden.length > 0 && (
-          <div className="mw-more" style={{ gridColumn: '1 / span 7', gridRow: MAX_LANES + 1 }}>
-            +{hidden.length} more
-          </div>
-        )}
+        {hiddenOn.map((n, c) => n > 0 && (
+          <button key={c} type="button" className="mw-more" style={{ gridColumn: c + 1, gridRow: MAX_LANES + 1 }}
+            onClick={e => { e.stopPropagation(); onMore(week[c]); }}>
+            +{n} more
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -600,6 +612,63 @@ function useNow() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
   return now;
+}
+
+/*
+ * Everything on one day, listed in full — what opens from "+3 more" in Month
+ * (user, 2026-10-21: "make sure to list all those events instead of an input
+ * card"). All-day things first, then by time; who is off at the top. A new
+ * event for the day is one button away.
+ */
+function DayList({ day, events, offs, staff, onClose, onEvent, onMenu, onOff, onAdd }) {
+  useEffect(() => {
+    const esc = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+  const d = iso(day);
+  const list = events.filter(ev => coversDay(ev, d))
+    .sort((a, b) => (a.start_time ? 1 : 0) - (b.start_time ? 1 : 0) || (a.start_time || '').localeCompare(b.start_time || ''));
+  const away = offOnDay(offs, day);
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal sheet sf dl" role="dialog" aria-label={longDate(day)} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{day.toLocaleDateString('en-US', { weekday: 'long' })}, <em>{day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</em></h2>
+          <button type="button" className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
+        </div>
+        <div className="modal-body">
+          <p className="dl-count">{list.length} {list.length === 1 ? 'event' : 'events'}</p>
+          {away.length > 0 && (
+            <div className="dl-away">
+              {away.map(r => (
+                <button key={r.id} type="button" className="dl-off" onClick={() => onOff(r)}>
+                  <Icon d={P.person} size={14} />{offLabel(r, staff)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="dl-list">
+            {list.map(ev => (
+              <button key={ev.id} type="button" className="dl-ev" style={{ '--cc': catColor(ev.category) }}
+                onClick={() => onEvent(ev)} onContextMenu={e => onMenu(e, ev)}>
+                <span className="dl-time">{ev.start_time ? timeSpan(ev.start_time, ev.end_time) : 'All day'}</span>
+                <span className="dl-main">
+                  <span className="dl-title">{ev.title}</span>
+                  {ev.location && <span className="dl-loc">{ev.location}</span>}
+                </span>
+                <span className="dl-cat">{ev.category}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
+          <button type="button" className="btn-primary" onClick={onAdd}>New event this day</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const isBarEvent = ev => !ev.start_time || (ev.end_date && ev.end_date > ev.start_date);

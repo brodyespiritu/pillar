@@ -6,9 +6,11 @@ import {
 } from '../../lib/care';
 import { fetchChurchMembers } from '../../lib/members';
 import { placeSuggest } from '../../lib/places';
+import { useIsMobile } from '../../lib/useIsMobile';
+import FloatingList from '../../components/FloatingList';
 import './Modal.css';
 import '../guests/Guests.css';
-import './MemberForm.css';
+import '../../styles/sheetForm.css';
 
 const BLANK = {
   full_name: '', phone: '', email: '', address: '', family_member: '',
@@ -49,6 +51,10 @@ export default function MemberForm({ member, onClose, onSaved }) {
   const [autoType, setAutoType] = useState(false);   // surgery type came from notes
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState('');
+  /* On a computer the lists float over the sheet so nothing is cut off; a
+     phone's sheet keeps them in flow (mobileForms.css). */
+  const floating = !useIsMobile();
+  const nameRef = useRef(null);
 
   useEffect(() => {
     fetchChurchMembers().then(d => setDirectory(d.rows || []));
@@ -144,7 +150,7 @@ export default function MemberForm({ member, onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet cf-modal" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()}>
         <div className="modal-grab" />
         <div className="modal-head">
           <h2>{member ? 'Edit' : 'Add'} Care <em>Member</em></h2>
@@ -162,12 +168,14 @@ export default function MemberForm({ member, onClose, onSaved }) {
           ))}
         </div>
 
-        <form className="modal-body" onSubmit={e => { e.preventDefault(); isLast ? submit() : next(); }}>
+        {/* Keyed by the step, so each step's contents come in fresh. */}
+        <form className="modal-body" key={key} onSubmit={e => { e.preventDefault(); isLast ? submit() : next(); }}>
           <p className="gf-q">{STEP_QUESTIONS[key]}</p>
 
           {key === 'who' && (<>
             <Field label="Full Name" required>
               <input
+                ref={nameRef}
                 value={form.full_name}
                 onChange={e => { set('full_name', e.target.value); setShowSug(true); }}
                 onFocus={() => { if (form.full_name.trim()) setShowSug(true); }}
@@ -178,18 +186,19 @@ export default function MemberForm({ member, onClose, onSaved }) {
                 autoFocus
               />
             </Field>
-            {showSug && suggestions.length > 0 && (
-              /* In-flow (not floating) so the modal grows and nothing clips —
-                 every suggestion is visible without scrolling. */
-              <div className="cf-ac-list">
-                {suggestions.map(m => (
-                  <button type="button" key={m.id} className="cf-ac-item" onMouseDown={() => pickDirectory(m)}>
-                    <span className="cf-ac-name">{m.name}</span>
-                    <span className="cf-ac-sub">{[m.phone, m.email].filter(Boolean).join(' · ') || 'No contact info'}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            {showSug && suggestions.length > 0 && (() => {
+              const items = suggestions.map(m => (
+                <button type="button" key={m.id} className="cf-ac-item" onMouseDown={() => pickDirectory(m)}>
+                  <span className="cf-ac-name">{m.name}</span>
+                  <span className="cf-ac-sub">{[m.phone, m.email].filter(Boolean).join(' · ') || 'No contact info'}</span>
+                </button>
+              ));
+              /* Phones: in flow, so the sheet grows and nothing clips. Computers:
+                 floating over everything. */
+              return floating
+                ? <FloatingList anchor={nameRef} open role="listbox">{items}</FloatingList>
+                : <div className="cf-ac-list">{items}</div>;
+            })()}
           </>)}
 
           {key === 'reach' && (
@@ -210,10 +219,10 @@ export default function MemberForm({ member, onClose, onSaved }) {
 
           {key === 'type' && (
             <div className="cp-grid">
-              {CATEGORIES.map(c => (
+              {CATEGORIES.map((c, i) => (
                 <button key={c} type="button"
                   className={`cp-card ${form.category === c ? 'on' : ''}`}
-                  style={{ '--tc': CATEGORY_COLORS[c] || '#6B7280' }}
+                  style={{ '--tc': CATEGORY_COLORS[c] || '#6B7280', '--i': i }}
                   onClick={() => set('category', c)}>
                   <span className="cp-icon"><Icon d={CATEGORY_ICONS[c] || P.person} size={16} /></span>
                   <span className="cp-name">{c}</span>
@@ -327,6 +336,8 @@ function HospitalField({ value, onChange }) {
   const [sug, setSug] = useState([]);
   const [show, setShow] = useState(false);
   const skip = useRef(false);
+  const inputRef = useRef(null);
+  const floating = !useIsMobile();
 
   useEffect(() => {
     if (skip.current) { skip.current = false; return; }
@@ -346,6 +357,7 @@ function HospitalField({ value, onChange }) {
   return (
     <div className="cf-ac">
       <input
+        ref={inputRef}
         value={value}
         onChange={e => { onChange(e.target.value); setShow(true); }}
         onFocus={() => { if (sug.length) setShow(true); }}
@@ -354,16 +366,17 @@ function HospitalField({ value, onChange }) {
         placeholder="Start typing a hospital…"
         autoComplete="off"
       />
-      {show && sug.length > 0 && (
-        <div className="cf-ac-menu">
-          {sug.map(s => (
-            <button type="button" key={s.placeId} className="cf-ac-item" onMouseDown={() => pick(s)}>
-              <span className="cf-ac-name">{s.main}</span>
-              <span className="cf-ac-sub">{s.secondary}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {show && sug.length > 0 && (() => {
+        const items = sug.map(s => (
+          <button type="button" key={s.placeId} className="cf-ac-item" onMouseDown={() => pick(s)}>
+            <span className="cf-ac-name">{s.main}</span>
+            <span className="cf-ac-sub">{s.secondary}</span>
+          </button>
+        ));
+        return floating
+          ? <FloatingList anchor={inputRef} open role="listbox">{items}</FloatingList>
+          : <div className="cf-ac-menu">{items}</div>;
+      })()}
     </div>
   );
 }
@@ -372,6 +385,8 @@ function HospitalField({ value, onChange }) {
    can never be clipped small the way the native popup was. */
 function CareDatePicker({ label, value, onChange }) {
   const [open, setOpen] = useState(false);
+  const trigRef = useRef(null);
+  const floating = !useIsMobile();
   const [view, setView] = useState(() => {
     const m = String(value || '').match(/^(\d{4})-(\d{2})/);
     const now = new Date();
@@ -397,13 +412,42 @@ function CareDatePicker({ label, value, onChange }) {
   return (
     <div className="field-group">
       <span>{label}</span>
-      <button type="button" className={`cdp-trigger ${open ? 'open' : ''}`} onClick={() => setOpen(o => !o)}>
+      <button type="button" ref={trigRef} className={`cdp-trigger ${open ? 'open' : ''}`} onClick={() => setOpen(o => !o)}
+        onBlur={() => { if (floating) setTimeout(() => setOpen(false), 120); }}>
         <Icon d={P.calendar} size={16} />
         <span className={value ? '' : 'cdp-placeholder'}>{value ? pretty(value) : 'Pick a date…'}</span>
         <Icon d={P.chevron} size={16} className="cdp-caret" />
       </button>
 
-      {open && (
+      {open && (floating ? (
+        <FloatingList anchor={trigRef} open className="cdp-panel" maxHeight={420}>
+          <div className="cdp-head">
+            <button type="button" className="cdp-nav" onClick={() => shift(-1)} aria-label="Previous month"><Icon d={P.chevL} size={18} /></button>
+            <span className="cdp-month">{monthLabel}</span>
+            <button type="button" className="cdp-nav" onClick={() => shift(1)} aria-label="Next month"><Icon d={P.chevR} size={18} /></button>
+          </div>
+          <div className="cdp-grid cdp-dow">
+            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i}>{d}</span>)}
+          </div>
+          <div className="cdp-grid">
+            {cells.map((d, i) => {
+              if (!d) return <span key={`b${i}`} />;
+              const dv = iso(new Date(view.getFullYear(), view.getMonth(), d));
+              return (
+                <button type="button" key={dv}
+                  className={`cdp-day ${dv === value ? 'sel' : ''} ${dv === today ? 'today' : ''}`}
+                  onClick={() => { onChange(dv); setOpen(false); }}>
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+          <div className="cdp-foot">
+            <button type="button" className="cdp-link" onClick={() => { onChange(today); setOpen(false); setView(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); }}>Today</button>
+            {value && <button type="button" className="cdp-link danger" onClick={() => { onChange(''); setOpen(false); }}>Clear</button>}
+          </div>
+        </FloatingList>
+      ) : (
         <div className="cdp-panel">
           <div className="cdp-head">
             <button type="button" className="cdp-nav" onClick={() => shift(-1)} aria-label="Previous month"><Icon d={P.chevL} size={18} /></button>
@@ -431,7 +475,7 @@ function CareDatePicker({ label, value, onChange }) {
             {value && <button type="button" className="cdp-link danger" onClick={() => { onChange(''); setOpen(false); }}>Clear</button>}
           </div>
         </div>
-      )}
+      ))}
     </div>
   );
 }

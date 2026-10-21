@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useId } from 'react';
+import FloatingList from '../../components/FloatingList';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { P, Icon } from '../../lib/icons';
 import { createLocation, locationKey } from '../../lib/locations';
 
@@ -19,6 +21,9 @@ export default function LocationPicker({ value, onChange, locations = [], onCrea
   const [error, setError]   = useState('');
   const listId = useId();
   const blurTimer = useRef(null);
+  const inputRef = useRef(null);
+  /* On a computer the list floats over the sheet; a phone's sheet keeps it in flow. */
+  const floating = !useIsMobile();
 
   const matches = useMemo(() => {
     const q = locationKey(query);
@@ -74,6 +79,7 @@ export default function LocationPicker({ value, onChange, locations = [], onCrea
   return (
     <div className="loc-pick">
       <input
+        ref={inputRef}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
@@ -89,7 +95,41 @@ export default function LocationPicker({ value, onChange, locations = [], onCrea
         onKeyDown={onKeyDown}
       />
 
-      {open && (
+      {open && (floating ? (
+        <FloatingList anchor={inputRef} open className="loc-list" id={listId} role="listbox" maxHeight={320}
+          onMouseDown={() => clearTimeout(blurTimer.current)}>
+          {rows.length === 0 && <p className="loc-none">No rooms yet — type a name to add one.</p>}
+
+          {rows.map((row, i) => (row.__create ? (
+            <button type="button" key="__create" id={`${listId}-${i}`} role="option"
+              aria-selected={i === active}
+              className={`loc-item loc-new ${i === active ? 'on' : ''}`}
+              disabled={busy}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => choose(row)}>
+              <span className="loc-thumb loc-thumb-new"><Icon d={P.plus} size={16} /></span>
+              <span className="loc-item-text">
+                <span className="loc-name">{busy ? 'Adding…' : `Add "${typed}"`}</span>
+                <span className="loc-sub">Creates a new location</span>
+              </span>
+            </button>
+          ) : (
+            <button type="button" key={row.id} id={`${listId}-${i}`} role="option"
+              aria-selected={i === active}
+              className={`loc-item ${i === active ? 'on' : ''}`}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => choose(row)}>
+              {row.photo_url
+                ? <img className="loc-thumb" src={row.photo_url} alt="" loading="lazy" />
+                : <span className="loc-thumb loc-thumb-empty"><Icon d={P.location} size={15} /></span>}
+              <span className="loc-item-text">
+                <span className="loc-name">{row.name}</span>
+                <span className="loc-sub">{row.photo_url ? 'Has photo' : 'No photo yet'}</span>
+              </span>
+            </button>
+          )))}
+        </FloatingList>
+      ) : (
         <div className="loc-list" id={listId} role="listbox"
           onMouseDown={() => clearTimeout(blurTimer.current)}>
           {rows.length === 0 && <p className="loc-none">No rooms yet — type a name to add one.</p>}
@@ -123,7 +163,7 @@ export default function LocationPicker({ value, onChange, locations = [], onCrea
             </button>
           )))}
         </div>
-      )}
+      ))}
 
       {error && <span className="field-err">{error}</span>}
     </div>

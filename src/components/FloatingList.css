@@ -1,0 +1,28 @@
+/* A list floating over everything under its field (FloatingList.jsx). Above
+   sheets (500) and their menus (900). Only opacity and a short slide move, so
+   it costs nothing to open. */
+.float-list {
+  position: fixed; z-index: 1200; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; margin: 0;
+  background: var(--surface); border: 1px solid #E2E7EC; border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(11, 53, 88, 0.18);
+  transform-origin: top center;
+  animation: floatIn 0.16s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.float-list.up { transform-origin: bottom center; animation-name: floatUp; }
+@keyframes floatIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes floatUp { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .float-list { animation: none; } }
+
+/* Names and hospitals */
+.float-list .cf-ac-item { padding: 10px 12px; border-radius: 12px; }
+.float-list .cf-ac-item:hover { background: #F1F5FB; }
+.float-list .cf-ac-name { font-size: 15px; }
+.float-list .cf-ac-sub { font-size: 12.5px; color: var(--text-2); }
+
+/* Rooms: the list keeps its own rows; the frame is the float's. */
+.float-list.loc-list { max-height: none; border-radius: 18px; padding: 6px; }
+.float-list .loc-item { border-radius: 12px; }
+
+/* The date picker, floating */
+.float-list.cdp-panel { margin: 0; padding: 16px; gap: 0; border-radius: 22px; }

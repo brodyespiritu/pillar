@@ -5,7 +5,8 @@
    controls, the templates sliding in from the right when wanted. */
 .cal-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .cal-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.cal-page { padding: 28px 56px 72px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; }
+/* The page fills the window at least, so the calendar runs to the bottom of the screen. */
+.cal-page { min-height: 100%; padding: 28px 56px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; }
 
 /* ── The one line of controls ── */
 .cal-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
@@ -134,19 +135,21 @@
 .cal-filter-n { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ── The calendar and, when Drag & drop is on, the templates beside it ──
-   The panel grows from nothing at the right; the calendar gives up the room
-   as it does, so it slides left and narrows. */
-.cal-body { display: flex; align-items: flex-start; }
-.cal-main { flex: 1; min-width: 0; }
+   Both run to the bottom of the screen. The panel grows from nothing at the
+   right; the calendar gives up the room as it does, so it slides left and
+   narrows. In the panel only the list scrolls. */
+.cal-body { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+.cal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cal-main > .cal-card { flex: 1; }
 .cal-dnd {
-  flex: none; position: sticky; top: 16px; align-self: flex-start;
+  flex: none; position: relative;
   width: 0; margin-left: 0; opacity: 0; overflow: hidden;
   transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), margin-left 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s ease;
 }
 .cal-body.dnd .cal-dnd { width: 300px; margin-left: 16px; opacity: 1; }
 .cal-dnd-inner {
-  width: 300px; box-sizing: border-box; max-height: calc(100vh - 120px); overflow-y: auto;
-  display: flex; flex-direction: column; gap: 6px; padding: 20px 22px 18px;
+  position: absolute; inset: 0 auto 0 0; width: 300px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 6px; padding: 20px 22px 0;
   background: var(--surface); border-radius: var(--radius-lg);
   transform: translateX(24px); transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -164,7 +167,21 @@
 }
 .cal-tpl-new:hover { background: #DFE5EC; }
 .cal-tpl-hint { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
-.cal-tpl-list { display: flex; flex-direction: column; gap: 2px; }
+.cal-tpl-list {
+  flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; margin: 0 -12px; padding: 0 12px 18px;
+}
+.cal-tpl-search {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 42px; margin-bottom: 10px; padding: 0 14px;
+  border: 1px solid transparent; border-radius: 999px; background: #F1F5FB; color: var(--text-2);
+  transition: background 0.12s, border-color 0.12s;
+}
+.cal-tpl-search:focus-within { background: #fff; border-color: var(--accent); }
+.cal-tpl-search input { flex: 1; min-width: 0; border: none; background: none; outline: none; font: inherit; font-size: 14px; color: var(--text); }
+.cal-tpl-search input::placeholder { color: #5F7690; }
+.cal-tpl-search input::-webkit-search-cancel-button { display: none; }
+.cal-tpl-none { margin: 6px 0; font-size: 13.5px; color: var(--text-2); }
+.cal-tpl-head, .cal-tpl-hint, .cal-dnd-top { flex: none; }
 .cal-tpl {
   display: flex; align-items: center; gap: 10px; margin: 0 -10px; padding: 9px 10px; border-radius: 14px;
   cursor: grab; touch-action: none;              /* let us own the gesture on touch */
@@ -193,12 +210,15 @@
 
 /* Week: two weeks, one above the other. Hairlines between the days; each
    day lists its events; what lasts all day runs across the top of its week. */
-.tw { padding: 8px; }
-.tw-inner { min-width: 760px; }
+.tw { padding: 8px; display: flex; flex-direction: column; }
+.tw-inner { min-width: 760px; flex: 1; display: flex; flex-direction: column; }
+.tw-week { flex: 1; display: flex; flex-direction: column; }
+.tw-week > .tw-grow { flex: 1; }
 .tw-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .tw-wds { padding: 10px 0 8px; }
 .tw-wd { padding: 0 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
 .tw-week { border-top: 1px solid #EEF1F5; }
+.tw-wds { flex: none; }
 .tw-cell { min-width: 0; border-left: 1px solid #EEF1F5; }
 .tw-cell:first-child { border-left: none; }
 .tw-cell.today { background: #F7F9FF; }
@@ -231,7 +251,8 @@
 .tw-ev-title { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 
 /* Month: hairlines between the days, events as soft bars in their colour. */
-.mv { padding: 8px; }
+.mv { padding: 8px; display: flex; flex-direction: column; }
+.mv > .mw { flex: 1; }
 .mv > * { min-width: 700px; }
 .mv-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 10px 0; }
 .mv-weekday { padding: 0 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
@@ -263,7 +284,41 @@
 .mw-bar:hover { background: color-mix(in srgb, var(--cc) 22%, #fff); }
 .mw-bar-time { flex: none; font-weight: 500; }
 .mw-bar-title { overflow: hidden; text-overflow: ellipsis; }
-.mw-more { align-self: center; padding-left: 12px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.mw-more {
+  pointer-events: auto; justify-self: start; align-self: center; margin-left: 5px; padding: 2px 8px;
+  border: none; border-radius: 999px; background: none; font-size: 12px; font-weight: 600; color: var(--text-2);
+}
+.mw-more:hover { background: #E8ECF1; color: var(--text); }
+
+/* A busy day, listed in full (opens from "+N more"). */
+.modal.sf.dl { width: 560px; }
+.dl-count { margin: -10px 0 0; font-size: 13.5px; color: var(--text-2); }
+.dl-away { display: flex; flex-wrap: wrap; gap: 6px; }
+.dl-off {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+  border: none; border-radius: 999px; background: var(--text); color: #fff; font-size: 13px; font-weight: 600;
+}
+.dl-list { display: flex; flex-direction: column; gap: 6px; }
+.dl-ev {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 12px 16px; border: none; border-radius: 16px; text-align: left;
+  background: color-mix(in srgb, var(--cc) 10%, #fff); color: var(--text);
+  transition: background 0.12s, transform 0.12s;
+  animation: calPop 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.dl-ev:nth-child(2) { animation-delay: 0.04s; } .dl-ev:nth-child(3) { animation-delay: 0.08s; }
+.dl-ev:nth-child(4) { animation-delay: 0.12s; } .dl-ev:nth-child(n+5) { animation-delay: 0.16s; }
+.dl-ev:hover { background: color-mix(in srgb, var(--cc) 18%, #fff); }
+.dl-time { font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--cc) 45%, #0B3558); font-variant-numeric: tabular-nums; }
+.dl-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dl-title { font-size: 15px; font-weight: 600; }
+.dl-loc { font-size: 13px; color: var(--text-2); }
+.dl-cat {
+  padding: 4px 10px; border-radius: 999px; background: #fff;
+  font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--cc) 45%, #0B3558); white-space: nowrap;
+}
+.dl-ev:focus-visible, .dl-off:focus-visible, .mw-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .dl-ev { animation: none; } }
 
 /* Week and Day: the days as columns of hours. */
 .hv { padding: 12px 16px 16px 8px; }

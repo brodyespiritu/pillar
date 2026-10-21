@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { catColor, fmtTime } from '../../lib/calendar';
 import { alertDialog, confirmDialog } from '../../lib/dialog';
@@ -34,6 +34,7 @@ export default function TemplatePalette({ onDrop }) {
   const [drag, setDrag] = useState(null);        // { tpl, x, y, over } while dragging
   const [menu, setMenu] = useState(null);        // { x, y, tpl }
   const [form, setForm] = useState(null);        // { template } | {}
+  const [q, setQ] = useState('');
   const press = useRef(null);
   const lastTarget = useRef(null);
 
@@ -117,6 +118,15 @@ export default function TemplatePalette({ onDrop }) {
     load();
   }
 
+  /* A to Z, and narrowed by the search at the top (user, 2026-10-21: "add a
+     search bar … alphabatize the drag and drop options"). */
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return [...templates]
+      .filter(t => !needle || [t.title, t.category, t.location].some(v => String(v || '').toLowerCase().includes(needle)))
+      .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base', numeric: true }));
+  }, [templates, q]);
+
   function newTemplate() {
     if (readOnly) return alertDialog(SETUP_NOTE);
     setForm({});
@@ -124,6 +134,11 @@ export default function TemplatePalette({ onDrop }) {
 
   return (
     <>
+      <label className="cal-tpl-search">
+        <Icon d={P.search} size={16} />
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search templates"
+          aria-label="Search templates" onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
+      </label>
       <div className="cal-tpl-head">
         <p className="cal-up-label">Templates</p>
         <button className="cal-tpl-new" onClick={newTemplate} title="New template">
@@ -133,7 +148,8 @@ export default function TemplatePalette({ onDrop }) {
       <p className="cal-tpl-hint">Drag one onto a day to schedule it. Right-click to edit.</p>
 
       <div className="cal-tpl-list">
-        {templates.map(tpl => (
+        {shown.length === 0 && <p className="cal-tpl-none">{q ? `Nothing matches “${q.trim()}”.` : 'No templates yet.'}</p>}
+        {shown.map(tpl => (
           <div
             key={tpl.id || tpl.title}
             className={`cal-tpl ${drag?.tpl === tpl ? 'dragging' : ''}`}
