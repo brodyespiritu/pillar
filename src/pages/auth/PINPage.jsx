@@ -6,6 +6,7 @@ import { touchIdAvailable, touchIdOn, touchIdTurnOn, touchIdCheck, touchIdName, 
 /* Someone at a laptop with Pillar's Home on the screen — the screen swapped in
    for the photo's own, at its angle, so it reads as the real thing. */
 import laptopPhoto from '../../assets/pin-laptop.jpg';
+import { BODY, KEYHOLE, SHACKLE } from './lockPaths';
 import './PINPage.css';
 
 /*
@@ -40,10 +41,6 @@ import './PINPage.css';
  * 155.5 centreline, springing from y=-724.5 with legs down to the body at
  * -660.9. Stroking it also makes it far easier to animate than a fill.
  */
-const BODY = 'M246.78-62.48q-43.72 0-74.86-31.14-31.14-31.13-31.14-74.86v-386.43q0-43.73 31.14-74.87 31.14-31.13 74.86-31.13h466.44q43.72 0 74.86 31.13 31.14 31.14 31.14 74.87v386.43q0 43.73-31.14 74.86-31.14 31.14-74.86 31.14H246.78Z';
-const KEYHOLE = 'M536.5-305.2q23.5-23.5 23.5-56.5t-23.5-56.5Q513-441.7 480-441.7t-56.5 23.5Q400-394.7 400-361.7t23.5 56.5q23.5 23.5 56.5 23.5t56.5-23.5Z';
-const SHACKLE = 'M324.52-660.91V-724.52A155.48 155.48 0 0 1 635.48-724.52V-660.91';
-
 /* Open padlock — the shackle has swung left and merged into the body. */
 const OPEN_BODY = 'M246.78-62.48q-43.72 0-74.86-31.14-31.14-31.13-31.14-74.86v-386.43q0-43.73 31.14-74.87 31.14-31.13 74.86-31.13h335.7v-63.61q0-43.41-29.63-73.79Q523.22-828.7 480-828.7q-33.18 0-58.07 18.44-24.89 18.43-35.89 46.26-7.95 17.96-24.97 28.72-17.03 10.76-36.8 10.76-22.4 0-36.73-16.65-14.32-16.66-8.5-37.87 12.13-62.92 68.48-109.29Q403.86-934.7 480-934.7q86.96 0 147.72 61.33 60.76 61.33 60.76 148.85v63.61h24.74q43.72 0 74.86 31.13 31.14 31.14 31.14 74.87v386.43q0 43.73-31.14 74.86-31.14 31.14-74.86 31.14H246.78Z';
 

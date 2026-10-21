@@ -1,147 +1,65 @@
-.login-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100vh;
-  padding: 24px;
-  background:
-    radial-gradient(120% 100% at 15% 0%, rgba(255,255,255,0.20) 0%, transparent 45%),
-    linear-gradient(150deg, #3B8BFF 0%, #006BFF 55%, #0057D6 100%);
+/* ═══ Signing in (LoginPage.jsx) ═══
+   Built on the PIN screen's layout (PINPage.css: .pin-wrap, .pin-sheet,
+   .pin-col, .pin-lock, .pin-art); these are only the parts it does not have —
+   the heading, the two fields and Sign in — and, on a phone, navy behind the
+   sheet in place of a dimmed page, since there is nothing behind it yet. */
+
+/* A phone: the sheet rises from the bottom over navy, under a white status bar. */
+.lg-wrap { background: var(--text); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.lg-sheet { padding-bottom: calc(26px + var(--pillar-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+
+.lg-lock { width: 64px; height: 64px; }
+.lg-title {
+  margin: 14px 0 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 32px; font-weight: 500;
+  line-height: 1.05; letter-spacing: -0.035em; color: var(--text); text-align: center; text-wrap: balance;
+}
+.lg-title em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.01em;
 }
 
-.login-card {
-  width: 380px;
-  max-width: 100%;
-  padding: 40px 36px 34px;
-  background: var(--surface);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 30px 70px rgba(11,53,88,0.30);
+/* The two fields: filled, white with a blue edge while typing — the form sheets' own. */
+.lg-form { width: 100%; display: flex; flex-direction: column; gap: 12px; margin-top: 24px; text-align: left; }
+.lg-field { display: flex; flex-direction: column; gap: 7px; }
+.lg-field span { font-size: 13.5px; font-weight: 600; color: var(--text-2); }
+.lg-field input {
+  width: 100%; height: 56px; box-sizing: border-box; padding: 0 18px;
+  border: 1px solid transparent; border-radius: 16px; background: #F1F5FB;
+  font-size: 17px; color: var(--text); transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.lg-field input::placeholder { color: #5F7690; }
+.lg-field input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+
+.lg-error { min-height: 20px; margin: 2px 0 0; text-align: left; }
+.lg-submit {
+  height: 56px; border: none; border-radius: 999px; background: var(--text); color: #fff;
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 18px; font-weight: 500; letter-spacing: -0.01em;
+  transition: background 0.15s, opacity 0.15s, transform 0.12s;
+}
+.lg-submit:hover:not(:disabled) { background: #082A47; }
+.lg-submit:active:not(:disabled) { transform: scale(0.98); }
+.lg-submit:disabled { opacity: 0.45; cursor: default; }
+.lg-submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.lg-forgot { margin-top: 14px; }
+.lg-help {
+  margin: 4px 0 0; max-width: 320px; text-align: center; font-size: 14px; line-height: 1.5; color: var(--text-2);
+  animation: lgIn 0.22s ease-out;
+}
+@keyframes lgIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* A computer: the PIN screen's two halves, white; the heading sits where "Welcome back" does. */
+@media (min-width: 768px) {
+  .lg-wrap { background: var(--page); }
+}
+@media (min-width: 900px) {
+  .lg-wrap { background: #fff; }
+  .lg-lock { width: 60px; height: 60px; }
+  .lg-title { margin-top: 30px; font-size: 40px; }
+  .lg-form { margin-top: 28px; }
 }
 
-.login-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--text);
-  letter-spacing: -0.3px;
+@media (prefers-reduced-motion: reduce) {
+  .lg-help { animation: none; }
+  .lg-submit { transition: none; }
 }
-
-.login-logo-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 800;
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(0,107,255,0.32);
-}
-
-.login-card-sub {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.4px;
-  color: var(--text-3);
-  margin-top: 12px;
-  margin-bottom: 26px;
-}
-
-/* Google button */
-.google-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  padding: 11px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.google-btn:hover {
-  background: var(--surface-2);
-  border-color: #C8D8EE;
-}
-
-/* Divider */
-.login-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 20px 0;
-  color: var(--text-3);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.login-divider::before,
-.login-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-/* Form */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-
-.field label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.field input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.field input::placeholder { color: var(--text-3); }
-
-.field input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(0,107,255,0.12);
-}
-
-.login-error {
-  font-size: 13px;
-  color: var(--red);
-  margin-bottom: 12px;
-  font-weight: 500;
-}
-
-.login-btn {
-  width: 100%;
-  padding: 11px 16px;
-  background: var(--accent);
-  color: #fff;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 600;
-  border: 1px solid var(--accent);
-  transition: background 0.15s;
-}
-
-.login-btn:hover:not(:disabled) { background: var(--accent-hover); }
-.login-btn:disabled { opacity: 0.6; cursor: not-allowed; }

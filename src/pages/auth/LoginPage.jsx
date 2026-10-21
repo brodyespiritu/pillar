@@ -1,66 +1,117 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { BODY, KEYHOLE, SHACKLE } from './lockPaths';
+/* The PIN screen's photograph: someone at a laptop with Pillar open. */
+import laptopPhoto from '../../assets/pin-laptop.jpg';
+import './PINPage.css';
 import './LoginPage.css';
 
+/*
+ * Signing in (user, 2026-10-21: "Change this screen (the logged out screen) to
+ * match the pinpad screen but ask for username and password").
+ *
+ * The PIN screen's own layout and parts (PINPage.css): on a computer, a page in
+ * two halves — the lock, the heading and the form down the centre of the left,
+ * the photograph with the name and its line on the right; on a phone, a sheet
+ * from the bottom, here over navy. In place of the dots and keypad, the email
+ * that is a staff member's username and their password, then Sign in.
+ *
+ * No Google button: nobody has ever signed in to Pillar that way. A forgotten
+ * password is set again by an admin (Admin → Users → Reset login password), so
+ * that is what "Forgot your password?" says.
+ */
+
+/* Supabase's words, in ours. */
+function sayError(message) {
+  const m = String(message || '');
+  if (/invalid login credentials/i.test(m)) return 'That email and password don’t match.';
+  if (/email not confirmed/i.test(m)) return 'This account hasn’t been confirmed yet. Ask an admin to send the invite again.';
+  if (/network|fetch/i.test(m)) return 'Pillar can’t be reached. Check the connection and try again.';
+  return m || 'That didn’t work. Try again.';
+}
+
 export default function LoginPage() {
-  const { signInWithEmail, signInWithGoogle } = useAuth();
-  const [email, setEmail]       = useState('');
+  const { signInWithEmail } = useAuth();
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError]       = useState('');
-  const [loading, setLoading]   = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [forgot, setForgot] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
-    const { error } = await signInWithEmail(email, password);
-    if (error) setError(error.message);
+    const { error: err } = await signInWithEmail(email.trim(), password);
+    if (err) setError(sayError(err.message));
     setLoading(false);
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <div className="login-brand">
-          <div className="login-logo-mark">P</div>
-          <span>Pillar</span>
-        </div>
-        <p className="login-card-sub">STAFF ACCESS</p>
-
-        <button className="google-btn" onClick={signInWithGoogle}>
-          <svg width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332C2.438 15.983 5.482 18 9 18z"/><path fill="#FBBC05" d="M3.964 10.706c-.18-.54-.282-1.117-.282-1.706s.102-1.166.282-1.706V4.962H.957C.347 6.175 0 7.55 0 9s.348 2.826.957 4.038l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0 5.482 0 2.438 2.017.957 4.962L3.964 7.294C4.672 5.167 6.656 3.58 9 3.58z"/></svg>
-          Continue with Google
-        </button>
-
-        <div className="login-divider"><span>or</span></div>
-
-        <form onSubmit={handleSubmit}>
-          <div className="field">
-            <label>Email</label>
-            <input
-              type="email"
-              placeholder="you@bethesdaonline.org"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              required
-            />
+    <div className="pin-wrap lg-wrap">
+      <div className="pin-sheet lg-sheet">
+        <div className="pin-col">
+          <div className="pin-lock lg-lock" aria-hidden="true">
+            <svg viewBox="0 -960 960 960" width="96" height="96" className="pin-lock-svg">
+              <path className="pin-shackle" d={SHACKLE} />
+              <path d={BODY} />
+              <path d={KEYHOLE} />
+            </svg>
           </div>
-          <div className="field">
-            <label>Password</label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          {error && <p className="login-error">{error}</p>}
-          <button className="login-btn" type="submit" disabled={loading}>
-            {loading ? 'Signing in…' : 'Sign In'}
+
+          <h1 className="lg-title">Sign in to <em>Pillar</em></h1>
+          <p className="pin-lead">Use your staff email and password.</p>
+
+          <form className="lg-form" onSubmit={handleSubmit} noValidate>
+            <label className="lg-field">
+              <span>Email</span>
+              <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                value={email} onChange={e => { setEmail(e.target.value); setError(''); }}
+                placeholder="you@example.com" required />
+            </label>
+            <label className="lg-field">
+              <span>Password</span>
+              <input type="password" autoComplete="current-password"
+                value={password} onChange={e => { setPassword(e.target.value); setError(''); }}
+                placeholder="Your password" required />
+            </label>
+
+            <p className={`pin-error lg-error${error ? ' on' : ''}`} role="alert">{error || ' '}</p>
+
+            <button className="lg-submit" type="submit" disabled={loading || !email.trim() || !password}>
+              {loading ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+
+          <button type="button" className="pin-alt lg-forgot" aria-expanded={forgot} onClick={() => setForgot(f => !f)}>
+            Forgot your password?
           </button>
-        </form>
+          {forgot && (
+            <p className="lg-help">An admin can set a new one for you in Admin → Users. Your username is your email.</p>
+          )}
+        </div>
+        <p className="pin-foot">Pillar for Bethesda Baptist Church</p>
       </div>
+
+      {/* Computer only: the right half, as on the PIN screen. */}
+      <aside className="pin-art" aria-hidden="true">
+        <img src={laptopPhoto} alt="" />
+        <span className="pin-art-brand">
+          <svg viewBox="0 0 62 48" width="36" height="28">
+            <rect x="8"  y="5" width="15" height="38" rx="7.5" transform="rotate(18 15.5 24)" fill="currentColor" />
+            <rect x="29" y="5" width="15" height="38" rx="7.5" transform="rotate(18 36.5 24)" fill="currentColor" />
+          </svg>
+          pillar
+        </span>
+        <span className="pin-art-copy">
+          <span className="pin-art-big">Care for <em>every</em> member.<br />Welcome <em>every</em> guest.</span>
+          <span className="pin-art-chips">
+            <span className="pin-art-chip">Care, guests and texting in one place</span>
+            <span className="pin-art-chip">Bethesda Baptist Church</span>
+          </span>
+        </span>
+      </aside>
     </div>
   );
 }
