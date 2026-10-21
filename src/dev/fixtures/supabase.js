@@ -343,6 +343,19 @@ async function rpc(name, args) {
   if (String(name).startsWith('app_test_popup_')) return popupRpc(name, args);
   // any PIN unlocks, and setting one always works — there is no real account behind this
   if (name === 'verify_pin' || name === 'set_pin' || name === 'admin_set_pin') return { data: true, error: null };
+  /* Timecards: the database's clock-in and clock-out, played out on the sample rows. */
+  if (name === 'timecard_clock_in' || name === 'timecard_clock_out') {
+    const rows = rowsOf('time_entries');
+    const mine = rows.find(r => r.staff_id === session.user.id && !r.clock_out);
+    if (name === 'timecard_clock_in') {
+      if (mine) return { data: clone(mine), error: null };
+      const row = { id: newId(), staff_id: session.user.id, clock_in: nowIso(), clock_out: null, note: null, created_at: nowIso() };
+      rows.push(row);
+      return { data: clone(row), error: null };
+    }
+    if (mine) mine.clock_out = nowIso();
+    return { data: mine ? clone(mine) : null, error: null };
+  }
   return { data: null, error: null };
 }
 

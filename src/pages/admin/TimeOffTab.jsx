@@ -49,7 +49,9 @@ export default function TimeOffTab({ data, staff, testMode, reload, reloadStaff 
   /* ── Approve / Deny ── */
   async function approve(r) {
     if (testMode) return toast('Test Mode: request not approved.');
-    await decideTimeOff(r.id, 'Approved', { decided_by: 'Admin' });
+    /* The request remembers what it took, so the calendar can give it back if
+       it is removed there later. */
+    await decideTimeOff(r.id, 'Approved', { decided_by: 'Admin', pto_days: ptoDays(r) });
     // fold the days into the staff member's used balance
     const person = staff.find(s => s.id === r.staff_id);
     if (person) await updateStaff(person.id, { pto_used: (person.pto_used ?? 0) + ptoDays(r) });

@@ -12,7 +12,7 @@
     box-shadow: 0 30px 80px rgba(11, 53, 88, 0.28);
     animation: cfIn 0.34s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
-  @keyframes cfIn { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes cfIn { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
   .modal.sf .modal-grab { display: none; }
 
   .modal.sf .modal-head { align-items: center; padding: 30px 32px 0; border-bottom: none; }

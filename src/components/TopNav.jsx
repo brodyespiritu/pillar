@@ -39,6 +39,7 @@ const EVERYTHING_ELSE = [
   { name: 'RSVP forms', to: '/rsvps' },
   { name: 'Playbooks',  to: '/playbooks' },
   { name: 'Reports',    to: '/reports' },
+  { name: 'Timecard',   to: '/timecard' },
   { name: 'Admin',      to: '/admin' },
   { name: 'App',        to: '/app/home', match: '/app', admin: true },
   { name: 'Website',    to: '/website', admin: true },
