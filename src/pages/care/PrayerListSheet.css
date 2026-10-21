@@ -1,23 +1,54 @@
 /* ═══ Email prayer list (PrayerListSheet.jsx) ═══
-   An `sf` form sheet: everyone in care as soft rows, by name, each with Add
-   note; then the email lists as pills and the email as it will read. */
+   An `sf` form sheet: everyone in care as soft rows in two columns, by name,
+   each with Add note, and an outlined bar last to add someone else; then the
+   email groups as pills — New group among them — and the email as it will
+   read. */
 
-/* Everyone in care: their name, and their note when they have one. */
-.pl-list { display: flex; flex-direction: column; gap: 6px; }
-.pl-row { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 20px; background: #F5F6F8; transition: background 0.15s; }
+/* A wider sheet on a computer, for the two columns. */
+@media (min-width: 768px) {
+  .modal.sheet.sf.pl-sheet { width: 760px; }
+}
+
+/* Everyone on the list: their name, and their note when they have one. Each
+   keeps its own height, so opening a note doesn't stretch its neighbour. */
+.pl-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.pl-row {
+  display: flex; flex-direction: column; gap: 8px; min-height: 64px; box-sizing: border-box; padding: 14px 14px 14px 16px;
+  border-radius: 20px; background: #F5F6F8; transition: background 0.15s;
+}
 .pl-row.on { background: #EEF3FF; }
-.pl-row-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pl-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); }
-.pl-name em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+/* Added by hand, not from the Care List: a shade darker. */
+.pl-row.extra { background: #E9EDF2; animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pl-row.extra.on { background: #E2EAF8; }
+.pl-row-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+.pl-row-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+
+/* The last place on the list: an outlined bar to add someone who isn't in care. */
+.pl-add {
+  display: flex; align-items: center; gap: 8px; min-height: 64px; box-sizing: border-box; padding: 0 12px 0 16px;
+  border: 1.5px solid #D5DDE6; border-radius: 20px; background: transparent; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.pl-add:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.1); }
+.pl-add.taken { border-color: #E3B4B6; }
+.modal .pl-add input, .modal.sf .pl-add input {
+  flex: 1; min-width: 0; height: 36px; padding: 0; border: none; border-radius: 0; background: none; box-shadow: none;
+  font-size: 15px; font-weight: 500; color: var(--text);
+}
+.modal .pl-add input:focus, .modal.sf .pl-add input:focus { border: none; background: none; box-shadow: none; outline: none; }
+.modal.sf .pl-add input::placeholder { color: var(--text-2); font-weight: 500; }
+.pl-add-btn {
+  flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--text); color: #fff;
+  display: flex; align-items: center; justify-content: center; transition: background 0.12s, opacity 0.12s;
+}
+.pl-add-btn:hover:not(:disabled) { background: #082A47; }
+.pl-add-btn:disabled { background: #E8ECF1; color: var(--text-2); cursor: default; }
+.pl-add-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-name { min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .pl-line-input { animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
 /* White on the row's tint, so the line being written reads as a field. */
 .pl-row.on .pl-line-input { background: #fff; }
 @keyframes plIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .pl-empty { margin: 0; font-size: 14px; color: var(--text-2); }
-/* While the AI writes their line, the field waits with a soft pulse. */
-.pl-line-input:disabled { opacity: 1; color: var(--text-2); animation: plWait 1.2s ease-in-out infinite; }
-@keyframes plWait { 50% { opacity: 0.55; } }
-.pl-why { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
 /* Add note, and Remove note once it is open. */
 .pl-note-btn {
@@ -26,13 +57,14 @@
   box-shadow: 0 1px 2px rgba(11, 53, 88, 0.08); transition: background 0.12s;
 }
 .pl-note-btn:hover { background: #EEF3FF; }
+.pl-note-btn:disabled { opacity: 0.5; cursor: default; }
 .pl-note-btn.ghost { background: none; box-shadow: none; color: var(--text-2); font-weight: 500; }
 .pl-note-btn.ghost:hover { background: #FEE9EA; color: #A3262B; }
 .pl-note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pl-why { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
-/* The email lists. */
-.pl-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The email groups, and New group after them. */
+.pl-groups, .pl-group-set { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-group {
   display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px; border: none; border-radius: 999px;
   background: #E8ECF1; font-size: 14px; font-weight: 500; color: var(--text); transition: background 0.12s, color 0.12s;
@@ -41,7 +73,31 @@
 .pl-group:hover { background: #DFE5EC; }
 .pl-group.on { background: var(--text); color: #fff; }
 .pl-group.on span { color: #C9D7E6; }
+.pl-group.new { gap: 6px; background: #fff; box-shadow: inset 0 0 0 1px #DCE3EA; font-weight: 600; }
+.pl-group.new:hover { background: #EEF3FF; box-shadow: inset 0 0 0 1px #C7D6F5; }
 .pl-group:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A new group: who is on it so far, then a name and an email to add. */
+.pl-people { display: flex; flex-direction: column; gap: 6px; }
+.pl-person {
+  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 18px; background: #F5F6F8;
+  animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.pl-person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-person-email { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.pl-person-x {
+  flex: none; width: 32px; height: 32px; border: none; border-radius: 50%; background: none; color: var(--text-2);
+  display: flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s;
+}
+.pl-person-x:hover { background: #FEE9EA; color: #A3262B; }
+.pl-person-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-add-person { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pl-add-person input { min-width: 0; }
+.pl-add-who { flex: 1 1 140px; }
+.pl-add-email { flex: 2 1 200px; }
+/* As tall as the fields beside it, whatever height the sheet gives them. */
+.pl-add-person .pl-note-btn { height: auto; align-self: stretch; padding: 0 18px; border-radius: 16px; background: #E8ECF1; box-shadow: none; }
+.pl-add-person .pl-note-btn:hover:not(:disabled) { background: #DFE5EC; }
 
 /* The email, as it will read. */
 .pl-preview { padding: 16px 18px; border-radius: 20px; background: #F5F6F8; font-size: 14px; color: var(--text); }
@@ -61,4 +117,8 @@
 .pl-done-sub { margin: 0; font-size: 14px; color: var(--text-2); }
 
 .pl-foot-note { margin-right: auto; font-size: 13px; color: var(--text-2); }
-@media (prefers-reduced-motion: reduce) { .pl-line-input, .pl-line-input:disabled { animation: none; } }
+/* One column on a phone. */
+@media (max-width: 640px) {
+  .pl-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .pl-line-input, .pl-person, .pl-row.extra { animation: none; } }

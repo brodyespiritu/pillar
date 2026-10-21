@@ -5,7 +5,8 @@ import { esc, C, docShell, section, metric } from './docTheme';
  * The prayer list by email (user, 2026-10-21): everyone in care, by name.
  * A person can be given a short note ("Make a button to add a note"), kept in
  * care_prayer_notes when Save is pressed, which the list then says beside
- * their name.
+ * their name. Someone not on the Care List can be added by hand too, kept in
+ * care_prayer_extras with their note.
  */
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -13,7 +14,7 @@ const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 export function prayerPeople(members = []) {
   return members
     .filter(m => (m.status || 'Active') === 'Active')
-    .map(m => ({ id: m.id, name: clean(m.full_name) || 'Unnamed', category: clean(m.category) }))
+    .map(m => ({ id: m.id, name: clean(m.full_name) || 'Unnamed' }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
@@ -38,6 +39,46 @@ export async function savePrayerNotes(changes, userId) {
   }
   if (drop.length) {
     const { error } = await supabase.from('care_prayer_notes').delete().in('member_id', drop);
+    if (error) return { error };
+  }
+  return { error: null };
+}
+
+/* Everyone added by hand, [{ id, name, note }], in the order they were added. */
+export async function fetchPrayerExtras() {
+  const { data, error } = await supabase.from('care_prayer_extras').select('id, name, note').order('created_at');
+  if (error) return { extras: [], missing: /relation|does not exist|schema cache/i.test(error.message || '') };
+  return { extras: (data || []).map(r => ({ id: r.id, name: r.name, note: r.note || '' })), missing: false };
+}
+
+/* What changed among the people added by hand, saved against as it stands. */
+export function prayerExtrasDiff(saved = [], current = []) {
+  const was = new Map(saved.map(x => [x.id, x]));
+  const now = new Set(current.map(x => x.id));
+  return {
+    added: current.filter(x => !was.has(x.id)),
+    changed: current.filter(x => was.has(x.id) && clean(x.note) !== clean(was.get(x.id).note)),
+    removed: saved.filter(x => !now.has(x.id)).map(x => x.id),
+  };
+}
+
+/* Save that: the new ones in (their ids are made here, so saving twice is safe),
+   changed notes kept, the ones taken off removed. */
+export async function savePrayerExtras({ added = [], changed = [], removed = [] }, userId) {
+  const note = x => clean(x.note).slice(0, 300) || null;
+  if (added.length) {
+    const { error } = await supabase.from('care_prayer_extras').upsert(
+      added.map(x => ({ id: x.id, name: clean(x.name).slice(0, 80), note: note(x), created_by: userId || null })),
+      { onConflict: 'id' });
+    if (error) return { error };
+  }
+  for (const x of changed) {
+    const { error } = await supabase.from('care_prayer_extras')
+      .update({ note: note(x), updated_at: new Date().toISOString() }).eq('id', x.id);
+    if (error) return { error };
+  }
+  if (removed.length) {
+    const { error } = await supabase.from('care_prayer_extras').delete().in('id', removed);
     if (error) return { error };
   }
   return { error: null };
