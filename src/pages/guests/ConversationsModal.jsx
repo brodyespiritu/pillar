@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { fetchThreads, sendText, markRead, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
 import { useMaintenance, maintenanceLabel } from '../../lib/maintenance';
+import '../sms/Sms.css';
 import './conversations.css';
 
 const initials = n => (n || '#').trim().split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '#';
@@ -14,6 +15,14 @@ export default function ConversationsModal({ guests = [], onClose }) {
   const [draft, setDraft] = useState(null);   // transient thread for a brand-new message
   const [search, setSearch] = useState('');
   const [compose, setCompose] = useState('');
+  /* The box grows with the message, as the Texting page's does. */
+  const composeRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = composeRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [compose]);
   const [sending, setSending] = useState(false);
   const [sendErr, setSendErr] = useState('');
   /* Scheduled texting maintenance greys out the reply box. */
@@ -110,7 +119,7 @@ export default function ConversationsModal({ guests = [], onClose }) {
         {/* ── Sidebar ── */}
         <aside className="cv-side">
           <div className="cv-side-head">
-            <h2>Messages</h2>
+            <h2>Text <em>messages</em></h2>
             <button className="cv-new" title="New message" onClick={() => { setPicking(true); setActiveKey(null); }}>
               <Icon d={P.edit} size={17} />
             </button>
@@ -196,21 +205,30 @@ export default function ConversationsModal({ guests = [], onClose }) {
                 })}
               </div>
 
-              <div className={`cv-compose ${paused ? 'paused' : ''}`}>
-                {paused ? (
-                  <div className="cv-paused-field" role="status">{maintenanceLabel(paused)}</div>
-                ) : (
-                  <textarea
-                    rows={1}
-                    placeholder="Text message"
-                    value={compose}
-                    onChange={e => { setCompose(e.target.value); setSendErr(''); }}
-                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-                  />
-                )}
-                <button className="cv-send" onClick={send} disabled={!!paused || sending || !compose.trim()} title="Send">
-                  <Icon d={P.arrowUp} size={18} />
-                </button>
+              {/* The Texting page's box: one white pill, the round blue Send inside it. */}
+              <div className="cv-dock">
+                <div className={`sms-chat-box ${paused ? 'paused' : ''}`}>
+                  <div className="sms-chat-row">
+                    <div className="sms-chat-field">
+                      <textarea
+                        ref={composeRef}
+                        rows={1}
+                        className="sms-chat-input cv-input"
+                        placeholder={paused ? '' : `Text ${displayName(active)}`}
+                        aria-label="Message"
+                        value={compose}
+                        disabled={!!paused}
+                        onChange={e => { setCompose(e.target.value); setSendErr(''); }}
+                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+                      />
+                      {paused && <p className="sms-chat-paused" role="status">{maintenanceLabel(paused)}</p>}
+                    </div>
+                    <button type="button" className="sms-chat-send" onClick={send} disabled={!!paused || sending || !compose.trim()}
+                      aria-label="Send" title="Send">
+                      <Icon d={P.arrowUpward} size={20} />
+                    </button>
+                  </div>
+                </div>
               </div>
               {sendErr && <p className="cv-send-err" role="alert">{sendErr}</p>}
             </>

@@ -169,6 +169,8 @@
 
   /* Round buttons: grey for Cancel / Back, navy for Next / Add Member / Create Event. */
   .modal.sf .modal-foot { gap: 8px; padding: 18px 32px 28px; border-top: none; }
+  /* A sheet with nothing at its foot (a list of choices) keeps the same room below. */
+  .modal.sf .modal-body:last-child { padding-bottom: 32px; }
   .modal.sf .modal-foot .btn-ghost,
   .modal.sf .modal-foot .btn-primary {
     height: 48px; padding: 0 24px; border: none; border-radius: 999px;

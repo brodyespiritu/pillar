@@ -2,14 +2,15 @@
 
 .cv-overlay {
   position: fixed; inset: 0; z-index: 500;
-  background: var(--surface);
-  display: block; padding: 0;
+  background: rgba(11, 53, 88, 0.35);
+  display: flex; padding: 24px;
   animation: cvFade 0.15s ease;
 }
 @keyframes cvFade { from { opacity: 0; } to { opacity: 1; } }
 
 /*
- * Full screen rather than a card.
+ * A card, the Texting page's conversation in it (user, 2026-10-21: "looks just
+ * like the sms page but in a card format"); a phone still gets the whole screen.
  *
  * Both columns carry min-height: 0. A grid item's automatic minimum size is its
  * own content, so .cv-main grew to the full height of the thread — 2,600px for
@@ -18,46 +19,53 @@
  * the fold, off screen. min-height: 0 is what lets the row cap them.
  */
 .cv-modal {
-  width: 100%; height: 100%;
-  display: grid; grid-template-columns: 340px 1fr;
-  background: var(--surface); overflow: hidden;
-  animation: cvPop 0.22s cubic-bezier(0.16,1,0.3,1);
+  width: min(1120px, 100%); height: min(820px, 100%); margin: auto;
+  display: grid; grid-template-columns: 330px 1fr;
+  background: var(--surface); border-radius: 32px; overflow: hidden;
+  box-shadow: 0 30px 80px rgba(11, 53, 88, 0.28);
+  animation: cvPop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-@keyframes cvPop { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cvPop { from { transform: translateY(10px) scale(0.99); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ── Sidebar ── */
-.cv-side { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface-2); min-width: 0; min-height: 0; }
-.cv-side-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 10px; }
-.cv-side-head h2 { font-size: 20px; font-weight: 800; color: var(--text); letter-spacing: -0.4px; }
+/* In the new look (user, 2026-10-21: "redesign our guest system to match our
+   new design"): a white rail beside the grey conversation, a large title, a
+   round search, and the open conversation tinted. */
+.cv-side { display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid #EEF1F4; min-width: 0; min-height: 0; }
+.cv-side-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 28px 20px 16px 24px; }
+.cv-side-head h2 {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 34px; font-weight: 500;
+  line-height: 1.05; letter-spacing: -0.035em; color: var(--text);
+}
+.cv-side-head h2 em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.01em;
+}
 .cv-new {
-  width: 34px; height: 34px; border-radius: 9px; background: none; color: var(--accent);
+  flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--text); color: #fff;
   display: flex; align-items: center; justify-content: center; transition: background 0.12s;
 }
-/* The rail is already --surface-2; --accent-soft on it is all but invisible, so
-   a tinted rail lifts to --surface on hover the way .mg-group does. */
-.cv-new:hover { background: var(--surface); }
+.cv-new:hover { background: #082A47; }
 
 .cv-search {
-  display: flex; align-items: center; gap: 8px; margin: 0 14px 8px;
-  padding: 7px 11px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border);
-  color: var(--text-3);
+  display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; height: 46px; box-sizing: border-box;
+  padding: 0 16px; border-radius: 999px; background: var(--surface); border: 1px solid #E2E7EC;
+  color: var(--text-2);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .cv-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,107,255,0.1); }
 .cv-search input { flex: 1; border: none; background: none; font-size: 14px; color: var(--text); outline: none; font-family: inherit; }
 
-.cv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 10px; }
-.cv-list-empty { font-size: 13px; color: var(--text-3); padding: 18px 10px; line-height: 1.5; }
+.cv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 12px; }
+.cv-list-empty { font-size: 14px; color: var(--text-2); padding: 18px 14px; line-height: 1.5; }
 .cv-thread {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 11px;
-  width: 100%; padding: 10px 10px; border-radius: 12px; background: none; text-align: left;
-  transition: background 0.1s;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  width: 100%; padding: 12px; border-radius: 18px; background: none; text-align: left;
+  transition: background 0.12s, box-shadow 0.12s;
 }
-.cv-thread:hover { background: var(--surface); }
-/* Pillar never paints a list row solid accent. On a tinted rail the selected
-   row lifts to --surface with a 1px ring — .mg-group.on, .set-group.on. */
-.cv-thread.on { background: var(--surface); }
-.cv-thread.on .cv-thread-name { color: var(--accent); }
+.cv-thread:hover { background: #F5F6F8; }
+/* The open conversation, tinted the way the Texting page marks where you are. */
+.cv-thread.on { background: var(--surface-2); }
 
 .cv-ava {
   width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
@@ -69,30 +77,33 @@
 
 .cv-thread-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cv-thread-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.cv-thread-name { font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cv-thread-time { font-size: 12px; color: var(--text-3); flex-shrink: 0; }
-.cv-thread-prev { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cv-unread { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.cv-thread-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-thread-time { font-size: 12.5px; color: var(--text-2); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.cv-thread-prev { font-size: 13.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-unread { width: 10px; height: 10px; border-radius: 50%; background: #1F5EFF; flex-shrink: 0; }
 
 /* ── Main / thread ── */
 .cv-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
 .cv-close {
-  position: absolute; top: 16px; right: 20px; z-index: 2;
-  width: 34px; height: 34px; border-radius: 9px;
-  background: var(--surface-2); color: var(--text-2);
-  display: flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s;
+  position: absolute; top: 24px; right: 24px; z-index: 2;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: #E8ECF1; color: var(--text);
+  display: flex; align-items: center; justify-content: center; transition: background 0.12s;
 }
-.cv-close:hover { background: var(--border); color: var(--text); }
+.cv-close:hover { background: #DFE5EC; }
 
 .cv-conv-head {
-  display: flex; align-items: center; gap: 11px;
-  padding: 15px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  display: flex; align-items: center; gap: 14px;
+  padding: 22px 28px 18px; border-bottom: 1px solid #EEF1F4; flex-shrink: 0;
   /* Clear of the close button in the same corner. */
-  padding-right: 70px;
+  padding-right: 84px;
 }
-.cv-conv-headinfo { display: flex; flex-direction: column; }
-.cv-conv-name { font-size: 15px; font-weight: 700; color: var(--text); }
-.cv-conv-num { font-size: 12.5px; color: var(--text-3); }
+.cv-conv-headinfo { display: flex; flex-direction: column; gap: 2px; }
+.cv-conv-name {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 24px; font-weight: 500;
+  line-height: 1.1; letter-spacing: -0.025em; color: var(--text);
+}
+.cv-conv-num { font-size: 13.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .cv-scroll {
   flex: 1; min-height: 0; overflow-y: auto; padding: 22px 24px 10px;
@@ -192,14 +203,17 @@
 .cv-placeholder span { font-size: 13px; color: var(--text-3); max-width: 300px; line-height: 1.5; }
 
 .cv-pick { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.cv-pick-head { padding: 16px 20px 12px; font-size: 15px; font-weight: 700; color: var(--text); }
-.cv-pick-search { margin: 0 16px 8px; }
-.cv-pick-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 12px; }
-.cv-pick-row {
-  display: flex; align-items: center; gap: 11px; width: 100%;
-  padding: 9px 10px; border-radius: 10px; background: none; text-align: left; transition: background 0.1s;
+.cv-pick-head {
+  padding: 28px 84px 16px 28px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 30px; font-weight: 500;
+  letter-spacing: -0.03em; color: var(--text);
 }
-.cv-pick-row:hover { background: var(--surface-2); }
+.cv-pick-search { margin: 0 28px 10px; max-width: 520px; }
+.cv-pick-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 18px 16px; }
+.cv-pick-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 560px;
+  padding: 12px; border-radius: 18px; background: none; text-align: left; transition: background 0.12s;
+}
+.cv-pick-row:hover { background: #F5F6F8; }
 .cv-pick-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 
 /*
@@ -209,8 +223,34 @@
  * so each keeps its own scrollbar.
  */
 @media (max-width: 860px) {
-  .cv-modal { grid-template-columns: 1fr; grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
+  .cv-overlay { padding: 0; }
+  .cv-modal { width: 100%; height: 100%; border-radius: 0; grid-template-columns: 1fr; grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
   .cv-side { border-right: none; border-bottom: 1px solid var(--border); }
   .cv-scroll { padding-inline: 16px; }
   .cv-compose { padding-inline: 16px; }
+}
+
+/* The Guest List's window in the new look. The bubbles, the avatars and the
+   compose box are shared with the Texting page (SmsPage.jsx), so these only
+   apply inside this window. */
+.cv-modal .cv-ava { background: #DCE8FF; color: var(--text); }
+.cv-modal .cv-msg.out .cv-bubble { background: #1F5EFF; }
+/* As on the Texting page: the conversation on the page's light grey, the
+   replies in white, and the white pill at the foot (Sms.css .sms-chat-box). */
+.cv-modal .cv-main, .cv-modal .cv-scroll { background: var(--page); }
+.cv-modal .cv-msg.in .cv-bubble { background: var(--surface); }
+.cv-dock { flex-shrink: 0; padding: 10px max(24px, calc((100% - 900px) / 2)) 20px; }
+.cv-input { padding-left: 14px; }
+.cv-modal .cv-placeholder-ic { border-radius: 50%; box-shadow: none; background: #DCE8FF; color: #1F5EFF; }
+.cv-modal .cv-placeholder p {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 24px; font-weight: 500; letter-spacing: -0.02em;
+}
+.cv-modal .cv-placeholder span { font-size: 14px; color: var(--text-2); }
+.cv-new:focus-visible, .cv-close:focus-visible, .cv-thread:focus-visible, .cv-pick-row:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (max-width: 860px) {
+  .cv-side { border-bottom: 1px solid #EEF1F4; }
+  .cv-side-head { padding: 20px 16px 12px; }
+  .cv-side-head h2 { font-size: 28px; }
 }

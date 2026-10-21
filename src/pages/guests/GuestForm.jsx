@@ -6,7 +6,9 @@ import {
   splitAddress, joinAddress, gradeOptions,
 } from '../../lib/guests';
 import { placeSuggest, placeDetails } from '../../lib/places';
+import DateField from '../../components/DateField';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -115,14 +117,14 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()} role="dialog" aria-label={editing ? 'Edit entry' : 'New entry'}>
         <div className="modal-grab" />
         <div className="modal-head">
           <div>
             <div className="gf-type" style={{ '--tc': color }}>{type}</div>
-            <h2>{editing ? 'Edit Entry' : 'New Entry'}</h2>
+            <h2>{editing ? 'Edit' : 'New'} <em>entry</em></h2>
           </div>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         {/* Step indicator */}
@@ -141,16 +143,16 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
             <>
               <p className="gf-q">Who are we tracking?</p>
               <div className="field-row">
-                <label className="field-group"><span>First Name <b>*</b></span>
+                <label className="field-group"><span>First name</span>
                   <input value={first} onChange={e => setFirst(e.target.value)} placeholder="John" autoFocus />
                 </label>
-                <label className="field-group"><span>Last Name</span>
+                <label className="field-group"><span>Last name</span>
                   <input value={last} onChange={e => setLast(e.target.value)} placeholder="Smith" />
                 </label>
               </div>
 
               {!showSpouse ? (
-                <button className="gf-add-link" onClick={() => setShowSpouse(true)}><Icon d={P.plus} size={14} />Add Spouse</button>
+                <button type="button" className="gf-add-link" onClick={() => setShowSpouse(true)}><Icon d={P.plus} size={14} />Add spouse</button>
               ) : (
                 <label className="field-group"><span>Spouse</span>
                   <input value={spouse} onChange={e => setSpouse(e.target.value)} placeholder="Jane" />
@@ -165,7 +167,7 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
                     </select>
                     <input placeholder="Name" value={f.name} onChange={e => updateFamily(i, 'name', e.target.value)} />
                     <input className="gf-age" placeholder="Age" value={f.age} onChange={e => updateFamily(i, 'age', e.target.value)} />
-                    <button className="gf-family-x" onClick={() => removeFamily(i)}><Icon d={P.close} size={16} /></button>
+                    <button type="button" className="gf-family-x" onClick={() => removeFamily(i)} aria-label="Remove"><Icon d={P.close} size={16} /></button>
                   </div>
                   {f.school == null ? (
                     <button type="button" className="gf-add-school" onClick={() => updateFamily(i, 'school', '')}>
@@ -182,14 +184,15 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
                   )}
                 </div>
               ))}
-              <button className="gf-add-link" onClick={addFamily}><Icon d={P.plus} size={14} />Add Family Member</button>
+              <button type="button" className="gf-add-link" onClick={addFamily}><Icon d={P.plus} size={14} />Add family member</button>
 
               {isReturning && (
-                <div className="gf-field">
-                  <span className="gf-label">Absence</span>
-                  <div className="gf-toggle-row">
+                <div className="field-group">
+                  <span>Absence</span>
+                  <div className="sf-seg wide" role="radiogroup" aria-label="Absence">
                     {['Brief', 'Long'].map(a => (
-                      <button key={a} className={`gf-toggle ${absence === a ? 'on' : ''}`} onClick={() => setAbsence(a)}>
+                      <button key={a} type="button" role="radio" aria-checked={absence === a}
+                        className={absence === a ? 'on' : ''} onClick={() => setAbsence(a)}>
                         {a} absence
                       </button>
                     ))}
@@ -197,9 +200,13 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
                 </div>
               )}
               {isProspectType && (
-                <label className="gf-checkbox">
+                <label className="sf-toggle">
+                  <span className="sf-toggle-text">
+                    <strong>Not actually a prospect</strong>
+                    Keeps them off the prospect lists.
+                  </span>
                   <input type="checkbox" checked={notProspect} onChange={e => setNotProspect(e.target.checked)} />
-                  Not actually a prospect
+                  <span className="sf-toggle-track" aria-hidden="true"><span /></span>
                 </label>
               )}
 
@@ -221,7 +228,7 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
               <label className="field-group"><span>Email</span>
                 <input value={email} onChange={e => setEmail(e.target.value)} placeholder="john@email.com" />
               </label>
-              <label className="field-group"><span>Street Address</span>
+              <label className="field-group"><span>Street address</span>
                 <div className="cf-ac">
                   <input
                     value={addr.street}
@@ -275,7 +282,7 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
                     autoComplete="address-level1"
                   />
                 </label>
-                <label className="field-group gf-zip"><span>ZIP Code</span>
+                <label className="field-group gf-zip"><span>ZIP code</span>
                   <input
                     value={addr.zip}
                     onChange={e => setAddrField('zip', e.target.value.replace(/[^\d-]/g, '').slice(0, 10))}
@@ -292,12 +299,8 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
             <>
               <p className="gf-q">Visit & follow-up</p>
               <div className="field-row">
-                <label className="field-group"><span>First Visit</span>
-                  <input type="date" value={firstVisit} onChange={e => setFirstVisit(e.target.value)} />
-                </label>
-                <label className="field-group"><span>Last Visit</span>
-                  <input type="date" value={lastVisit} onChange={e => setLastVisit(e.target.value)} />
-                </label>
+                <DateField label="First visit" value={firstVisit} onChange={setFirstVisit} />
+                <DateField label="Last visit" value={lastVisit} onChange={setLastVisit} />
               </div>
               <div className="field-row">
                 <label className="field-group"><span>Status</span>
@@ -305,7 +308,7 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
                     {STATUSES.map(s => <option key={s}>{s}</option>)}
                   </select>
                 </label>
-                <label className="field-group"><span>Assigned To</span>
+                <label className="field-group"><span>Assigned to</span>
                   <select value={assignedTo || ''} onChange={e => onAssign(e.target.value)}>
                     <option value="">Unassigned</option>
                     {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -327,7 +330,7 @@ export default function GuestForm({ type, guest, onClose, onSaved }) {
             : <button className="btn-ghost" onClick={onClose}>Cancel</button>}
           {step < 3
             ? <button className="btn-primary" onClick={() => setStep(step + 1)}>Continue</button>
-            : <button className="btn-primary" onClick={submit} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save Changes' : 'Add Entry'}</button>}
+            : <button className="btn-primary" onClick={submit} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</button>}
         </div>
       </div>
     </div>

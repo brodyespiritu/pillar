@@ -29,8 +29,8 @@ export default function EmailTemplatePicker({ guests, onClose }) {
         <div className="er-head">
           {screen === 'manage'
             ? <button className="er-back" onClick={() => setScreen('pick')}><Icon d={P.chevL} size={18} />Templates</button>
-            : <span className="er-head-title">Send Email</span>}
-          <button className="er-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+            : <span className="er-head-title">Send <em>email</em></span>}
+          <button className="er-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         {screen === 'manage'
@@ -51,7 +51,7 @@ export default function EmailTemplatePicker({ guests, onClose }) {
               </div>
 
               <button className="er-manage-link" onClick={() => setScreen('manage')}>
-                <Icon d={P.settings} size={15} />Manage Saved Emails
+                <Icon d={P.settings} size={15} />Manage saved emails
               </button>
             </div>
           )}
@@ -103,7 +103,7 @@ function ManageGreeters() {
   return (
     <div className="er-body">
       <div className="er-manage-head">
-        <h2>Saved Greeters</h2>
+        <h2>Saved <em>greeters</em></h2>
         <p>Shared across all staff — anyone who adds an address here saves it for everyone.
            Added to a recap in one go with the “+ Greeters” button.</p>
       </div>

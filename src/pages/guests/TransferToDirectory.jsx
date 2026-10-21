@@ -5,6 +5,7 @@ import {
   DIRECTORY_INDEX_COLUMNS, peopleOnGuest, findExisting, transferToDirectory,
 } from '../../lib/directoryTransfer';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
 /*
@@ -67,11 +68,11 @@ export default function TransferToDirectory({ guest, onClose, onDone }) {
 
   return (
     <div className="modal-overlay" onClick={busy ? undefined : onClose}>
-      <div className="modal sheet td" onClick={e => e.stopPropagation()} role="dialog" aria-label="Transfer to directory">
+      <div className="modal sheet sf tp-sheet td" onClick={e => e.stopPropagation()} role="dialog" aria-label="Transfer to directory">
         <div className="modal-grab" />
         <div className="modal-head">
           <div>
-            <h2>Transfer to directory</h2>
+            <h2>Transfer to <em>directory</em></h2>
             <p className="tp-sub">
               {household
                 ? 'Each person gets their own entry, together as one household.'

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { isProspect } from '../../lib/guests';
@@ -8,7 +8,21 @@ import {
 } from '../../lib/sms';
 import { useMaintenance, maintenanceLabel } from '../../lib/maintenance';
 import '../care/Modal.css';
+import '../sms/Sms.css';
 import './Guests.css';
+
+/*
+ * Text prospects (user, 2026-10-21: "make sure the texting prospects looks just
+ * like the sms page but in a card format"): the Texting page's conversation in
+ * a card — its question in the middle, the round white box with the blue arrow,
+ * the grey choices under it, the texts as blue bubbles and Pillar's answer on
+ * the left with the dots while they go out. The steps are the same as before:
+ * the message everyone gets, a line of their own above and below it for each
+ * person, a look at every text, then Send.
+ */
+const peopleWord = n => (n === 1 ? '1 person' : `${n} people`);
+const initialsOf = n => String(n || '').replace(/[^A-Za-z\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
+  .map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 
 export default function TextProspectsModal({ guests, onClose }) {
   const { user } = useAuth();
@@ -29,6 +43,8 @@ export default function TextProspectsModal({ guests, onClose }) {
   const [lastTexts, setLastTexts] = useState({});
   const [resumePrompt, setResumePrompt] = useState(false);
   const [exitPrompt, setExitPrompt] = useState(false);
+  const [showWho, setShowWho] = useState(false);     // the list of who gets it, in place of the question
+  const feedRef = useRef(null);
 
   // resume prior session?
   useEffect(() => {
@@ -87,185 +103,249 @@ export default function TextProspectsModal({ guests, onClose }) {
 
   const cur = recipients[pIndex];
   const prev = recipients[pIndex - 1];
+  const last = cur ? lastTexts[cur.phone?.trim()] : null;
+  const atLast = pIndex >= recipients.length - 1;
+
+  /* The conversation keeps its newest part in view, as the Texting page does. */
+  useEffect(() => {
+    const el = feedRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [phase, pIndex, results]);
+
+  /* The blue arrow does what comes next: on to the lines for each person, the
+     next person, the review, and last of all Send. */
+  function next() {
+    if (phase === 'compose') { setShowWho(false); goPersonalize(); }
+    else if (phase === 'personalize') { if (atLast) setPhase('review'); else setPIndex(i => i + 1); }
+    else if (phase === 'review') fireSend();
+  }
+  function back() {
+    if (phase === 'personalize') { if (pIndex === 0) setPhase('compose'); else setPIndex(i => i - 1); }
+    else if (phase === 'review') { setPIndex(recipients.length - 1); setPhase('personalize'); }
+  }
+  const canNext = phase === 'compose' ? !!shared.trim() && recipients.length > 0
+    : phase === 'review' ? !paused && recipients.length > 0
+    : phase === 'personalize';
+  const nextLabel = phase === 'compose' ? 'Next: a line for each person'
+    : phase === 'personalize' ? (atLast ? 'Look over the texts' : `Next: ${recipients[pIndex + 1]?.full_name}`)
+    : `Send ${recipients.length} text${recipients.length === 1 ? '' : 's'}`;
+
+  const texts = recipients.map(r => (
+    <div key={r.id} className="sms-turn">
+      <div className="sms-out">
+        <div className="sms-out-bubble">{assembleMessage(drafts[r.id]?.note, shared, drafts[r.id]?.closing)}</div>
+        <p className="sms-turn-meta">To {r.full_name}</p>
+      </div>
+    </div>
+  ));
+  const missed = results ? [
+    ...(results.failed || []).map(f => ({ name: f.to_name, why: f.error })),
+    ...(results.skipped || []).map(x => ({ name: x.to_name, why: x.reason })),
+  ] : [];
 
   return (
-    <div className="modal-overlay" onClick={attemptClose}>
-      <div className="modal sheet tx-modal" onClick={e => e.stopPropagation()}>
-        <div className="modal-grab" />
-        <div className="modal-head">
-          <div>
-            <div className="gf-type" style={{ '--tc': '#14B8A6' }}>Text Prospects</div>
-            <h2>{phaseTitle(phase)}</h2>
-          </div>
-          <button className="modal-x" onClick={attemptClose}><Icon d={P.close} size={20} /></button>
+    <div className="modal-overlay txc-overlay" onClick={attemptClose}>
+      <div className="txc" onClick={e => e.stopPropagation()} role="dialog" aria-label="Text prospects">
+        <div className="txc-top">
+          <span className="txc-label">Text prospects</span>
+          <button type="button" className="txc-x" onClick={attemptClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
-        {/* Resume banner */}
-        {resumePrompt && (
-          <div className="tx-resume">
-            <span>You have a saved draft from earlier. Resume where you left off?</span>
-            <div>
-              <button className="btn-ghost sm" onClick={discardResume}>Discard</button>
-              <button className="btn-primary sm" onClick={() => doResume(resumePrompt)}>Resume</button>
-            </div>
-          </div>
-        )}
-
-        {/* ── COMPOSE ── */}
-        {phase === 'compose' && (
-          <div className="tx-body">
-            <div className="tx-main">
-              <p className="gf-q">Shared message</p>
-              <p className="tx-hint">Everyone receives this. You'll personalize the top & bottom next.</p>
-              <textarea rows={5} value={shared}
-                onChange={e => setShared(e.target.value)} placeholder="e.g. We'd love to have you back this Sunday at 10:30!" />
-
-              <div className="tx-reclist-head">
-                <span>Recipients ({recipients.length}/{withPhone.length})</span>
-                <div>
-                  <button onClick={selectAll}>Select all</button>
-                  <button onClick={deselectAll}>Deselect all</button>
-                </div>
+        {/* ── The conversation ── */}
+        <div className="sms-feed txc-feed" ref={feedRef} aria-live="polite">
+          {phase === 'compose' && (showWho ? (
+            <div className="txc-who">
+              <div className="txc-who-head">
+                <span>Who gets it <em>{recipients.length} of {withPhone.length}</em></span>
+                <span>
+                  <button type="button" onClick={selectAll}>Everyone</button>
+                  <button type="button" onClick={deselectAll}>No one</button>
+                </span>
               </div>
-              <div className="tx-reclist">
+              <div className="txc-who-list">
                 {withPhone.map(p => (
-                  <label key={p.id} className="tx-rec">
+                  <label key={p.id} className="txc-who-row">
                     <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
-                    <span className="tx-rec-name">{p.full_name}</span>
-                    <span className="tx-rec-phone">{p.phone}</span>
+                    <span className="txc-av">{initialsOf(p.full_name)}</span>
+                    <span className="txc-who-name">{p.full_name}</span>
+                    <span className="txc-who-phone">{p.phone}</span>
                   </label>
                 ))}
-                {withPhone.length === 0 && <p className="tx-empty">No prospects have a phone number on file.</p>}
+                {withPhone.length === 0 && <p className="txc-who-note">No prospects have a phone number on file.</p>}
               </div>
-
               {noPhone.length > 0 && (
-                <div className="tx-excluded">
-                  <p>Excluded — no phone on file ({noPhone.length})</p>
-                  <span>{noPhone.map(p => p.full_name).join(', ')}</span>
+                <p className="txc-who-note">Left out, with no phone on file: {noPhone.map(p => p.full_name).join(', ')}.</p>
+              )}
+            </div>
+          ) : resumePrompt ? (
+            <div className="sms-thread">
+              <div className="sms-in">
+                <span className="sms-in-ava" aria-hidden="true"><Icon d={P.sms} size={16} /></span>
+                <div className="sms-in-col">
+                  <div className="sms-in-bubble">
+                    <span className="sms-in-head">You have a draft from earlier.</span>
+                    <span className="txc-quote">{resumePrompt.shared}</span>
+                  </div>
+                  <div className="txc-acts">
+                    <button type="button" className="txc-act primary" onClick={() => doResume(resumePrompt)}>Pick up where you left off</button>
+                    <button type="button" className="txc-act" onClick={discardResume}>Start over</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="sms-chat-start">
+              <h1 className="sms-chat-title">What should we send the prospects?</h1>
+            </div>
+          ))}
+
+          {phase === 'personalize' && cur && (
+            <div className="sms-thread">
+              {last?.body && (
+                <div className="sms-turn">
+                  <div className="sms-out txc-past">
+                    <div className="sms-out-bubble">{last.body}</div>
+                    <p className="sms-turn-meta">The last text {cur.full_name} got from us</p>
+                  </div>
+                </div>
+              )}
+              <div className="sms-turn">
+                <div className="sms-out">
+                  <div className="sms-out-bubble" key={cur.id}>{assembleMessage(drafts[cur.id]?.note, shared, drafts[cur.id]?.closing)}</div>
+                  <p className="sms-turn-meta">To {cur.full_name} · {pIndex + 1} of {recipients.length}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(phase === 'review' || phase === 'sending' || phase === 'done') && (
+            <div className="sms-thread">
+              {texts}
+              {phase === 'sending' && (
+                <div className="sms-in">
+                  <span className="sms-in-ava" aria-hidden="true"><Icon d={P.sms} size={16} /></span>
+                  <div className="sms-in-col">
+                    <div className="sms-in-bubble typing"><span className="sms-dots" aria-hidden="true"><i /><i /><i /></span></div>
+                    <p className="sms-turn-meta">Sending to {peopleWord(recipients.length)}</p>
+                  </div>
+                </div>
+              )}
+              {phase === 'done' && results && (
+                <div className="sms-in">
+                  <span className="sms-in-ava" aria-hidden="true"><Icon d={P.sms} size={16} /></span>
+                  <div className="sms-in-col">
+                    <div className={`sms-in-bubble ${!results.sent ? 'failed' : missed.length ? 'partial' : 'sent'}`}>
+                      {results.sent
+                        ? <span className="sms-in-head"><Icon d={P.check} size={16} />Sent to {peopleWord(results.sent)}.</span>
+                        : <span className="sms-in-head"><Icon d={P.shield} size={16} />Nothing was sent.</span>}
+                      {/* Who did not get one, and why — refused (opted out, not a mobile) or skipped (a landline, the same phone twice). */}
+                      {missed.map((f, i) => <span key={i}><b>{f.name}</b>: {f.why}</span>)}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
-
-            <Preview note="[ personal note ]" shared={shared || '[ shared message ]'} closing="[ closing text ]" />
-          </div>
-        )}
-
-        {/* ── PERSONALIZE ── */}
-        {phase === 'personalize' && cur && (
-          <div className="tx-body">
-            <div className="tx-main">
-              <div className="tx-progress">
-                <div className="tx-progress-bar"><div style={{ width: `${((pIndex) / recipients.length) * 100}%` }} /></div>
-                <span>{pIndex + 1} of {recipients.length}</span>
-              </div>
-              <p className="gf-q">{cur.full_name}</p>
-
-              <label className="field-group">
-                <span>Personal note <em>(above)</em></span>
-                <textarea rows={2} value={drafts[cur.id]?.note || ''} onChange={e => setDraft(cur.id, 'note', e.target.value)}
-                  placeholder={`Hey ${cur.full_name.split(' ')[0]}, great meeting you Sunday!`} />
-              </label>
-              <div className="tx-shared-ro">
-                <span className="tx-ro-label">Shared message</span>
-                <p>{shared}</p>
-              </div>
-              <label className="field-group">
-                <span>Closing text <em>(below)</em></span>
-                <textarea rows={2} value={drafts[cur.id]?.closing || ''} onChange={e => setDraft(cur.id, 'closing', e.target.value)}
-                  placeholder="Looking forward to seeing you! — Pastor" />
-              </label>
-
-              {prev && (
-                <button className="tx-paste" onClick={() => {
-                  setDrafts(d => ({ ...d, [cur.id]: { note: d[prev.id]?.note || '', closing: d[prev.id]?.closing || '' } }));
-                }}>
-                  <Icon d={P.doc} size={14} />Paste from last
-                </button>
-              )}
-            </div>
-
-            <Preview
-              note={drafts[cur.id]?.note} shared={shared} closing={drafts[cur.id]?.closing}
-              lastText={lastTexts[cur.phone?.trim()]?.body}
-            />
-          </div>
-        )}
-
-        {/* ── REVIEW ── */}
-        {phase === 'review' && (
-          <div className="modal-body">
-            <div className="tx-review-summary">{recipients.length} text{recipients.length === 1 ? '' : 's'} ready to send</div>
-            {recipients.map(r => (
-              <ReviewCard key={r.id} r={r} body={assembleMessage(drafts[r.id]?.note, shared, drafts[r.id]?.closing)}
-                hasNote={!!drafts[r.id]?.note?.trim()} hasClosing={!!drafts[r.id]?.closing?.trim()} />
-            ))}
-          </div>
-        )}
-
-        {/* ── SENDING ── */}
-        {phase === 'sending' && (
-          <div className="modal-body tx-center">
-            <div className="tx-spinner" />
-            <p>Sending {recipients.length} text{recipients.length === 1 ? '' : 's'}…</p>
-          </div>
-        )}
-
-        {/* ── DONE ── */}
-        {phase === 'done' && results && (
-          <div className="modal-body tx-center">
-            <div className={`tx-done-icon ${results.failed?.length || !results.sent ? 'warn' : 'ok'}`}>
-              <Icon d={results.failed?.length || !results.sent ? P.shield : P.check} size={30} />
-            </div>
-            <p className="tx-done-title">
-              {results.sent} sent{results.failed?.length ? ` · ${results.failed.length} not sent` : ''}
-              {results.skipped?.length ? ` · ${results.skipped.length} skipped` : ''}
-            </p>
-            {/* Who did not get one, and why — refused (opted out, not a mobile) or skipped (a landline, the same phone twice). */}
-            {(results.failed?.length > 0 || results.skipped?.length > 0) && (
-              <div className="tx-failed">
-                {[...(results.failed || []).map(f => ({ name: f.to_name, why: f.error })),
-                  ...(results.skipped || []).map(x => ({ name: x.to_name, why: x.reason }))].map((f, i) => (
-                  <div key={i} className="tx-failed-row"><strong>{f.name}</strong><span>{f.why}</span></div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Footer ── */}
-        <div className="modal-foot">
-          {phase === 'compose' && (<>
-            <button className="btn-ghost" onClick={attemptClose}>Cancel</button>
-            <button className="btn-primary" disabled={!shared.trim() || recipients.length === 0} onClick={goPersonalize}>
-              Personalize {recipients.length}
-            </button>
-          </>)}
-          {phase === 'personalize' && (<>
-            <button className="btn-ghost" onClick={() => pIndex === 0 ? setPhase('compose') : setPIndex(i => i - 1)}>Back</button>
-            {pIndex < recipients.length - 1
-              ? <button className="btn-primary" onClick={() => setPIndex(i => i + 1)}>Next</button>
-              : <button className="btn-primary" onClick={() => setPhase('review')}>Review</button>}
-          </>)}
-          {phase === 'review' && (<>
-            <button className="btn-ghost" onClick={() => { setPIndex(recipients.length - 1); setPhase('personalize'); }}>Back</button>
-            {paused && <p className="maintenance-note" role="status">{maintenanceLabel(paused)}</p>}
-            <button className="btn-primary" onClick={fireSend} disabled={!!paused}><Icon d={P.send} size={15} />Send {recipients.length} Texts</button>
-          </>)}
-          {phase === 'done' && (
-            <button className="btn-primary" onClick={() => { clearSession(); onClose(); }} style={{ marginLeft: 'auto' }}>Done</button>
           )}
         </div>
 
-        {/* Exit confirm */}
+        {/* ── The box, and the choices under it ── */}
+        <div className="sms-chat-dock txc-dock">
+          <div className="sms-chat-col">
+            {phase === 'compose' && (<>
+              <div className="sms-chat-box">
+                <div className="sms-chat-row">
+                  <div className="sms-chat-field">
+                    <AutoText className="sms-chat-input txc-input" value={shared} onChange={setShared}
+                      placeholder="Text the prospects" ariaLabel="The message everyone gets" />
+                  </div>
+                  <button type="button" className="sms-chat-send" onClick={next} disabled={!canNext}
+                    aria-label={nextLabel} title={nextLabel}>
+                    <Icon d={P.arrowRight} size={20} />
+                  </button>
+                </div>
+              </div>
+              <div className="sms-opts">
+                <button type="button" className={`pill sms-opt${showWho ? ' open' : ''}`} onClick={() => setShowWho(w => !w)}>
+                  <Icon d={P.users} size={18} /><span className="pill-prefix">Send to</span> Prospects
+                  <em>{peopleWord(recipients.length)}</em>
+                </button>
+                <p className="txc-hint">Everyone gets this. Next, add a line of their own above and below it.</p>
+              </div>
+            </>)}
+
+            {phase === 'personalize' && cur && (<>
+              <div className="sms-chat-box replying txc-box">
+                <AutoText className="sms-chat-input txc-line" value={drafts[cur.id]?.note || ''}
+                  onChange={v => setDraft(cur.id, 'note', v)} autoFocus key={`n${cur.id}`}
+                  placeholder={`A line to start, like “Hey ${cur.full_name.split(/[\s,+]/)[0]}, great meeting you Sunday!”`}
+                  ariaLabel={`Personal note for ${cur.full_name}`} />
+                <div className="sms-chat-quote">
+                  <span className="sms-chat-quote-text">
+                    <b>Everyone gets</b>
+                    <span>{shared}</span>
+                  </span>
+                </div>
+                <div className="sms-chat-row">
+                  <div className="sms-chat-field">
+                    <AutoText className="sms-chat-input txc-line" value={drafts[cur.id]?.closing || ''}
+                      onChange={v => setDraft(cur.id, 'closing', v)} key={`c${cur.id}`}
+                      placeholder="A line to end, like “Looking forward to seeing you! — Pastor”"
+                      ariaLabel={`Closing for ${cur.full_name}`} />
+                  </div>
+                  <button type="button" className="sms-chat-send" onClick={next} aria-label={nextLabel} title={nextLabel}>
+                    <Icon d={P.arrowRight} size={20} />
+                  </button>
+                </div>
+              </div>
+              <div className="sms-opts">
+                <button type="button" className="pill sms-opt" onClick={back}>
+                  <Icon d={P.chevL} size={18} />{pIndex === 0 ? 'Back to the message' : `Back to ${prev.full_name}`}
+                </button>
+                {prev && (
+                  <button type="button" className="pill sms-opt" onClick={() => {
+                    setDrafts(d => ({ ...d, [cur.id]: { note: d[prev.id]?.note || '', closing: d[prev.id]?.closing || '' } }));
+                  }}>
+                    <Icon d={P.doc} size={18} />Use the same lines as {prev.full_name}
+                  </button>
+                )}
+              </div>
+            </>)}
+
+            {phase === 'review' && (<>
+              <div className={`sms-chat-box${paused ? ' paused' : ''}`}>
+                <div className="sms-chat-row">
+                  <p className="txc-ready">
+                    {paused ? maintenanceLabel(paused) : `${recipients.length} text${recipients.length === 1 ? '' : 's'} ready to send`}
+                  </p>
+                  <button type="button" className="sms-chat-send" onClick={next} disabled={!canNext}
+                    aria-label={nextLabel} title={nextLabel}>
+                    <Icon d={P.arrowUpward} size={20} />
+                  </button>
+                </div>
+              </div>
+              <div className="sms-opts">
+                <button type="button" className="pill sms-opt" onClick={back}>
+                  <Icon d={P.chevL} size={18} />Back to {recipients[recipients.length - 1]?.full_name}
+                </button>
+              </div>
+            </>)}
+
+            {phase === 'done' && (
+              <button type="button" className="txc-done" onClick={() => { clearSession(); onClose(); }}>Done</button>
+            )}
+          </div>
+        </div>
+
+        {/* Leaving part way: keep it for later, or let it go. */}
         {exitPrompt && (
           <div className="tx-confirm">
             <div className="tx-confirm-box">
               <p className="tx-confirm-title">Save and exit?</p>
               <p className="tx-confirm-sub">Your progress is saved for 24 hours — resume anytime.</p>
               <div className="tx-confirm-actions">
-                <button className="btn-ghost sm" onClick={() => { clearSession(); onClose(); }}>Discard</button>
-                <button className="btn-ghost sm" onClick={() => setExitPrompt(false)}>Keep editing</button>
-                <button className="btn-primary sm" onClick={onClose}>Save & exit</button>
+                <button className="txc-act" onClick={() => { clearSession(); onClose(); }}>Discard</button>
+                <button className="txc-act" onClick={() => setExitPrompt(false)}>Keep editing</button>
+                <button className="txc-act primary" onClick={onClose}>Save & exit</button>
               </div>
             </div>
           </div>
@@ -275,43 +355,17 @@ export default function TextProspectsModal({ guests, onClose }) {
   );
 }
 
-function phaseTitle(p) {
-  return { compose: 'Compose', personalize: 'Personalize', review: 'Review', sending: 'Sending', done: 'Done' }[p];
-}
-
-/* iMessage-style preview bubble */
-function Preview({ note, shared, closing, lastText }) {
+/* A box that grows with what is typed, up to the Texting page's limit. */
+function AutoText({ value, onChange, className, placeholder, ariaLabel, autoFocus }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  }, [value]);
   return (
-    <aside className="tx-preview">
-      {lastText && (
-        <div className="tx-preview-last">
-          <span className="tx-preview-label">Last text sent</span>
-          <div className="tx-bubble gray">{lastText}</div>
-        </div>
-      )}
-      <span className="tx-preview-label">Preview</span>
-      <div className="tx-bubble blue">
-        {note?.trim() && <p className="tx-bubble-part">{note}</p>}
-        <p className="tx-bubble-part">{shared}</p>
-        {closing?.trim() && <p className="tx-bubble-part">{closing}</p>}
-      </div>
-    </aside>
-  );
-}
-
-function ReviewCard({ r, body, hasNote, hasClosing }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="tx-review-card">
-      <button className="tx-review-head" onClick={() => setOpen(o => !o)}>
-        <span className="tx-review-name">{r.full_name}</span>
-        <span className="tx-review-tags">
-          {hasNote && <span>note</span>}
-          {hasClosing && <span>closing</span>}
-          <Icon d={open ? P.chevron : P.chevron} size={16} style={{ transform: open ? 'rotate(180deg)' : 'none' }} />
-        </span>
-      </button>
-      {open && <div className="tx-review-body">{body}</div>}
-    </div>
+    <textarea ref={ref} rows={1} className={className} value={value} placeholder={placeholder}
+      aria-label={ariaLabel} autoFocus={autoFocus} onChange={e => onChange(e.target.value)} />
   );
 }

@@ -15,6 +15,7 @@ import BulkAddModal from './BulkAddModal';
 import { buildCareDoc } from './pdfExport';
 import DocPreviewModal from '../../components/DocPreviewModal';
 import { useIsMobile } from '../../lib/useIsMobile';
+import { useCountUp } from '../../lib/useCountUp';
 import CaresMobile from './CaresMobile';
 import LogContactSheet from './LogContactSheet';
 import CareUpdatesSheet from './CareUpdatesSheet';
@@ -441,28 +442,6 @@ function CareWeekStrip({ events, onOpen }) {
       </div>
     </section>
   );
-}
-
-/* A count that runs up to its new value (user, 2026-10-20: "make sure care list
-   page is animated too"), or simply changes for anyone who has reduced motion set. */
-function useCountUp(value, ms = 800) {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
-  useEffect(() => {
-    const start = from.current, end = value;
-    if (start === end) return undefined;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { from.current = end; setShown(end); return undefined; }
-    const t0 = performance.now();
-    let raf;
-    const tick = now => {
-      const p = Math.min((now - t0) / ms, 1);
-      setShown(Math.round(start + (end - start) * (1 - (1 - p) ** 3)));
-      if (p < 1) raf = requestAnimationFrame(tick); else from.current = end;
-    };
-    raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); from.current = end; setShown(end); };
-  }, [value, ms]);
-  return shown;
 }
 
 /* A filter tile: its own colour always; the one showing has a tick and a ring. */

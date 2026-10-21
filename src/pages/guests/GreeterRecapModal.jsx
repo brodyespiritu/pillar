@@ -127,7 +127,7 @@ export default function GreeterRecapModal({ guests, onBack, onClose }) {
         <div className="er-title-row">
           <div className="er-badge" style={{ '--tc': '#8B5CF6' }}><Icon d={P.mail} size={20} /></div>
           <div>
-            <h2>Greeter Ministry Recap</h2>
+            <h2>Greeter ministry <em>recap</em></h2>
             <p>Weekly summary for your greeter team.</p>
           </div>
         </div>

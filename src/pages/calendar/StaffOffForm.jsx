@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { confirmDialog } from '../../lib/dialog';
 import { fetchStaff, updateStaff } from '../../lib/admin';
 import { saveStaffOff, deleteStaffOff, staffOffSaveError, isPartOfDay } from '../../lib/staffOff';
 import { iso } from '../../lib/calendar';
+import { useCountUp } from '../../lib/useCountUp';
 import DateField from '../../components/DateField';
 import TimeField, { toMin, hhmm } from '../../components/TimeField';
 import '../care/Modal.css';
@@ -51,27 +52,6 @@ function ptoCost({ part, start_date, end_date, start_time, end_time }) {
 }
 const fmtDays = n => String(Math.round(n * 4) / 4 || 0);   // quarter days; never "-0"
 
-/* A number that runs to its new value instead of jumping. */
-function useTween(target, ms = 520) {
-  const [v, setV] = useState(target);
-  const cur = useRef(target);
-  useEffect(() => {
-    const from = cur.current, to = target;
-    if (from === to) return undefined;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { cur.current = to; setV(to); return undefined; }
-    const t0 = performance.now();
-    let raf;
-    const tick = now => {
-      const p = Math.min((now - t0) / ms, 1);
-      cur.current = from + (to - from) * (1 - (1 - p) ** 3);
-      setV(cur.current);
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, ms]);
-  return v;
-}
 
 export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {
   const { profile } = useAuth();
@@ -146,7 +126,7 @@ export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {
   const cost = f.use_pto ? ptoCost(f) : 0;
   const leftBefore = total - before;
   const leftAfter = leftBefore - cost;
-  const shownLeft = useTween(leftAfter);
+  const shownLeft = useCountUp(leftAfter);
 
   async function submit() {
     if (!f.staff_name.trim()) return setError('Choose who is off.');

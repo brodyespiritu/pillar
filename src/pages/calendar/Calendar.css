@@ -505,7 +505,8 @@ body.cal-dragging .tw-ev { pointer-events: none; }
 /* The figure in the titles' serif italic — the same voice as "Staff off" above
    it (user, 2026-10-21: "what if we do the number in the serif font"). */
 .so-pto-big {
-  flex: none; min-width: 1.2ch; font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-size: 76px;
+  /* Room for two figures, centred, so counting down past 10 doesn't shove the words beside it. */
+  flex: none; min-width: 2ch; text-align: center; font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-size: 76px;
   font-weight: 400; line-height: 0.8; letter-spacing: -0.02em; color: var(--text);
 }
 .so-pto.over .so-pto-big { color: #A3262B; }

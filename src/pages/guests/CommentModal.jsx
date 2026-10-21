@@ -3,6 +3,7 @@ import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { addGreeterComment } from '../../lib/recap';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
 /*
@@ -29,27 +30,25 @@ export default function CommentModal({ onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf" onClick={e => e.stopPropagation()} role="dialog" aria-label="Greeter comment">
         <div className="modal-grab" />
         <div className="modal-head">
           <div>
-            <h2>Greeter Comment</h2>
+            <h2>Greeter <em>comment</em></h2>
             <p className="tp-sub">Shared under “Pathway to Belonging” in the recap.</p>
           </div>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="modal-body">
-          <div className="gf-field">
-            <label className="gf-label">Who is this about? <span style={{ color: 'var(--text-3)' }}>(optional)</span></label>
+          <label className="field-group"><span>Who is this about? <em>(optional)</em></span>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. The Johnson family" />
-          </div>
-          <div className="gf-field" style={{ marginTop: 14 }}>
-            <label className="gf-label">Comment</label>
+          </label>
+          <label className="field-group"><span>Comment</span>
             <textarea rows={4} value={comment} onChange={e => setComment(e.target.value)}
               placeholder="What did you notice? A need, a milestone, a follow-up…" />
-          </div>
-          {error && <p className="gf-error" style={{ color: 'var(--red)', marginTop: 10, fontSize: 13 }}>{error}</p>}
+          </label>
+          {error && <p className="modal-error">{error}</p>}
         </div>
 
         <div className="modal-foot">

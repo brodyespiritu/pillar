@@ -1,6 +1,7 @@
 import { P, Icon } from '../../lib/icons';
 import { GUEST_TYPES } from '../../lib/guests';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
 const TYPE_ICONS = {
@@ -16,14 +17,14 @@ const TYPE_ICONS = {
 export default function GuestTypePicker({ onPick, onClose }) {
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf tp-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="New entry">
         <div className="modal-grab" />
         <div className="modal-head">
           <div>
-            <h2>New Entry</h2>
+            <h2>New <em>entry</em></h2>
             <p className="tp-sub">What are you adding?</p>
           </div>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="modal-body">

@@ -7,7 +7,7 @@ import { flashSaved } from '../../lib/flash';
 import { P, Icon } from '../../lib/icons';
 import {
   fetchGuests, deleteGuests, saveGuest, computeGuestStats,
-  isProspect, TYPE_COLORS, STATUS_COLORS,
+  isProspect, TYPE_COLORS, STATUS_COLORS, parseGuestName,
   guestWeekStart, guestWeekLabel, inGuestWeek, listGuestWeeks, msUntilNextReset,
   fetchGreeterComments,
 } from '../../lib/guests';
@@ -20,30 +20,52 @@ import ConversationsModal from './ConversationsModal';
 import EmailTemplatePicker from './EmailTemplatePicker';
 import TransferToDirectory from './TransferToDirectory';
 import { buildGuestsDoc, buildProspectsDoc } from './guestPdf';
+import { useCountUp } from '../../lib/useCountUp';
 import { buildCareDoc } from '../care/pdfExport';
 import { fetchMembers as fetchCareMembers } from '../../lib/care';
 import DocPreviewModal from '../../components/DocPreviewModal';
+import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
-const SUB_MIDDLE = [
-  { label: 'Send Email',        icon: P.mail, key: 'email' },
-  { label: 'Start Text',        icon: P.sms,  key: 'text' },
-  { label: 'View Conversations', icon: P.chat, key: 'convo' },
-];
-const SUB_RIGHT = [
-  { label: 'Export',          icon: P.pdf,    key: 'pdf' },
-  { label: 'Digital Retainer', icon: P.folder, key: 'retainer' },
-];
+/*
+ * The Guest List (user, 2026-10-21: "redesign our guest system to match our new
+ * design"), drawn like the Care List: a large title with the search beside it,
+ * then tall tiles with big counts. The tiles are the lists — Guests, Weekly
+ * prospects, All prospects and the week's Recap — and the one showing carries
+ * a tick and a ring. Its people follow in one white card.
+ */
+const LISTS = {
+  guests:    { label: 'Guests',           tone: 'blue' },
+  prospects: { label: 'Weekly prospects', tone: 'soft' },
+  all:       { label: 'All prospects',    tone: 'navy' },
+  recap:     { label: 'Recap',            tone: 'pale', sub: 'Salvations, baptisms and new members' },
+};
+/* The decisions the Recap tile counts (computeGuestStats). */
+const RECAP_TYPES = ['Salvation', 'Baptism', 'New Member'];
 
 const COLUMNS = [
   { key: 'full_name', label: 'Name' },
   { key: 'type',      label: 'Type' },
   { key: 'phone',     label: 'Phone' },
   { key: 'email',     label: 'Email' },
-  { key: 'first_visit', label: 'First Visit' },
-  { key: 'last_visit',  label: 'Last Visit' },
+  { key: 'first_visit', label: 'First visit' },
+  { key: 'last_visit',  label: 'Last visit' },
   { key: 'status',    label: 'Status' },
 ];
+
+/* "John + Jane, Smith. with son Tim (5)" → "JS". */
+const initialsOf = full => {
+  const { first, last } = parseGuestName(full);
+  return ((first[0] || '') + (last[0] || first.split(/\s+/)[1]?.[0] || '')).toUpperCase() || '?';
+};
+const shortDate = d => {
+  if (!d) return '—';
+  const x = new Date(String(d).length === 10 ? `${d}T12:00:00` : d);
+  const opts = { month: 'short', day: 'numeric' };
+  if (x.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return x.toLocaleDateString('en-US', opts);
+};
 
 export default function GuestsPage() {
   const location = useLocation();
@@ -103,6 +125,7 @@ export default function GuestsPage() {
   const prospectCount = useMemo(() => guests.filter(g => isProspect(g) && inGuestWeek(g, activeWeek)).length, [guests, activeWeek]);
   const allProspectCount = useMemo(() => guests.filter(isProspect).length, [guests]);
   const isProspectTab = tab === 'prospects' || tab === 'all';
+  const counts = { guests: guestCount, prospects: prospectCount, all: allProspectCount, recap: stats.recap };
 
   const rows = useMemo(() => {
     /* Guests and Weekly Prospects are scoped to one guest week — that list
@@ -110,6 +133,8 @@ export default function GuestsPage() {
        someone who first visited in June is still worth following up. */
     let list = tab === 'all'
       ? guests.filter(isProspect)
+      : tab === 'recap'
+      ? guests.filter(g => inGuestWeek(g, activeWeek) && RECAP_TYPES.includes(g.type))
       : guests.filter(g => inGuestWeek(g, activeWeek)
           && (tab === 'prospects' ? isProspect(g) : !isProspect(g)));
     if (search.trim()) {
@@ -256,6 +281,7 @@ export default function GuestsPage() {
 
   const showAddress = isProspectTab;
   const cols = COLUMNS.filter(c => !(c.key === 'first_visit' && showAddress));
+  function pickList(key) { setTab(key); setSelected(new Set()); }
 
   return (
     <div className="gp-wrap">
@@ -263,180 +289,172 @@ export default function GuestsPage() {
 
       <main className="gp-scroll">
         <div className="gp-container">
-          {/* Hero */}
+          {/* ── Title, and finding someone ── */}
           <header className="gp-hero">
-            <span className="gp-pill">Front Door</span>
-            <h1 className="gp-title">Guest List</h1>
-            <p className="gp-subtitle">Track every visitor's journey — from first visit to connected member.</p>
+            <div className="gp-hero-l">
+              <span className="gp-pill">Front Door</span>
+              <h1 className="gp-title">Guest <em>List</em></h1>
+            </div>
+            <div className="gp-find">
+              <div className="gp-search">
+                <Icon d={P.search} size={18} className="gp-search-icon" />
+                <input type="search" placeholder="Search by name, phone, or email" aria-label="Search the Guest List"
+                  value={search} onChange={e => setSearch(e.target.value)} />
+                {search && (
+                  <button type="button" className="gp-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
+                    <Icon d={P.close} size={16} />
+                  </button>
+                )}
+              </div>
+              <div className="gp-find-row">
+                <button type="button" className="gp-chip" onClick={() => handleAction('text')}>Start a text</button>
+                <button type="button" className="gp-chip" onClick={() => handleAction('email')}>Send email</button>
+                <button type="button" className="gp-chip" onClick={() => handleAction('convo')}>Conversations</button>
+              </div>
+            </div>
           </header>
 
-          {/* Stats */}
-          <div className="gp-stats">
-            <div className="gp-stat">
-              <span className="gp-stat-value">{stats.thisWeek}</span>
-              <span className="gp-stat-label">Guests</span>
-              <span className="gp-stat-sub">{guestWeekLabel(activeWeek)}</span>
-            </div>
-            <div className="gp-stat">
-              <span className="gp-stat-value">{stats.prospects}</span>
-              <span className="gp-stat-label">Prospects</span>
-              <span className="gp-stat-sub">{weekView ? 'That week' : 'This week'}</span>
-            </div>
-            <div className="gp-stat">
-              <span className="gp-stat-value">{stats.recap}</span>
-              <span className="gp-stat-label">Recap</span>
-              <span className="gp-stat-sub">Salvations · Baptisms · Members</span>
-            </div>
+          {/* ── New entry, and the four lists ── */}
+          <div className="gp-tiles">
+            <button type="button" className="gq gq-add" onClick={() => handleAction('new')}>
+              <span className="gq-label">New entry</span>
+              <span className="gq-add-foot">
+                <span className="gq-plus" aria-hidden="true">+</span>
+                <span className="gq-hint">A guest, a prospect, a decision</span>
+              </span>
+            </button>
+            {Object.keys(LISTS).map(k => (
+              <ListTile key={k} k={k} value={counts[k]} on={tab === k} onPick={() => pickList(k)} />
+            ))}
           </div>
 
-          {/* Sub-action bar */}
-          <div className="gp-subbar">
-            <div className="gp-subsection left">
-              <button className="gp-subbtn primary" onClick={() => handleAction('new')}>
-                <Icon d={P.plus} size={16} />New Entry
-              </button>
-            </div>
-            <div className="gp-subsection middle">
-              {SUB_MIDDLE.map(a => (
-                <button key={a.key} className="gp-subbtn" onClick={() => handleAction(a.key)}>
-                  <Icon d={a.icon} size={16} />{a.label}
-                </button>
-              ))}
-            </div>
-            <div className="gp-subsection right">
-              {SUB_RIGHT.map(a => (
-                <button key={a.key} className="gp-subbtn" onClick={() => handleAction(a.key)}>
-                  <Icon d={a.icon} size={16} />{a.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Tabs + search */}
-          <div className="gp-controls">
-            <div className="gp-tabs">
-              <button className={`gp-tab ${tab === 'guests' ? 'active' : ''}`} onClick={() => { setTab('guests'); setSelected(new Set()); }}>
-                Guests <span className="gp-tab-count">{guestCount}</span>
-              </button>
-              <button className={`gp-tab ${tab === 'prospects' ? 'active' : ''}`} onClick={() => { setTab('prospects'); setSelected(new Set()); }}>
-                Weekly Prospects <span className="gp-tab-count">{prospectCount}</span>
-              </button>
-              <button className={`gp-tab ${tab === 'all' ? 'active' : ''}`} onClick={() => { setTab('all'); setSelected(new Set()); }}>
-                All Prospects <span className="gp-tab-count">{allProspectCount}</span>
-              </button>
-            </div>
-            {/* All Prospects spans every week, so a week picker there would
-                promise filtering that does not apply. */}
-            {tab !== 'all' && (
-            <div className="gp-week">
-              <Icon d={P.clock} size={15} className="gp-week-ic" />
-              <select
-                value={weekView ? String(weekView.getTime()) : ''}
-                onChange={e => { setWeekView(e.target.value ? new Date(Number(e.target.value)) : null); setSelected(new Set()); }}
-                aria-label="Guest week"
-              >
-                <option value="">This week</option>
-                {history.map(w => (
-                  <option key={w.start.getTime()} value={String(w.start.getTime())}>
-                    {w.label} · {w.guests} guests, {w.prospects} prospects
-                  </option>
-                ))}
-              </select>
-            </div>
-            )}
-            <div className="gp-search">
-              <Icon d={P.search} size={16} />
-              <input placeholder="Search entries…" value={search} onChange={e => setSearch(e.target.value)} />
-            </div>
-          </div>
-
-          {weekView && (
-            <div className="gp-archive-note">
-              <Icon d={P.clock} size={14} />
-              Viewing history — <strong>{guestWeekLabel(weekView)}</strong>. Guests and prospects from that week; new entries always land in the current week.
-              <button onClick={() => { setWeekView(null); setSelected(new Set()); }}>Back to this week</button>
-            </div>
-          )}
-
-          {/* Bulk bar */}
-          {selected.size > 0 && (
-            <div className="gp-bulk">
-              <span>{selected.size} selected</span>
-              <button onClick={bulkDelete}><Icon d={P.trash} size={15} />Delete {selected.size}</button>
-            </div>
-          )}
-
-          {/* Table */}
-          <div className="gp-table-wrap">
-            {loading ? (
-              <div className="gp-empty">Loading…</div>
-            ) : rows.length === 0 ? (
-              <div className="gp-empty">
-                {weekView
-                  ? <>No {isProspectTab ? 'prospects' : 'guests'} were recorded in {guestWeekLabel(weekView)}.</>
-                  : tab === 'all'
-                  ? <>No prospects yet. Move a guest to the prospect list from their card.</>
-                  : <>No {isProspectTab ? 'prospects' : 'guests'} this week yet — the list cleared at 7:00 AM Sunday. Click <strong>New Entry</strong> to add one.</>}
+          {/* ── The people ── */}
+          <section className="gp-results">
+            <div className="gp-results-head">
+              <h2 className="gp-results-title">{LISTS[tab].label}<span className="gp-count">{rows.length}</span></h2>
+              <div className="gp-results-tools">
+                {/* All prospects spans every week, so a week picker there would
+                    promise filtering that does not apply. */}
+                {tab !== 'all' && (
+                  <div className="gp-select">
+                    <select
+                      value={weekView ? String(weekView.getTime()) : ''}
+                      onChange={e => { setWeekView(e.target.value ? new Date(Number(e.target.value)) : null); setSelected(new Set()); }}
+                      aria-label="Guest week"
+                    >
+                      <option value="">This week</option>
+                      {history.map(w => (
+                        <option key={w.start.getTime()} value={String(w.start.getTime())}>
+                          {w.label} · {w.guests} guests, {w.prospects} prospects
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button type="button" className="gp-chip sm" onClick={() => handleAction('pdf')}>Export</button>
+                <button type="button" className="gp-chip sm ghost" onClick={() => handleAction('retainer')}>Digital retainer</button>
               </div>
-            ) : (
-              <table className="gp-table">
-                <thead>
-                  <tr>
-                    <th className="gp-check">
-                      <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
-                    </th>
-                    {cols.map(c => (
-                      <th key={c.key} onClick={() => toggleSort(c.key)} className="gp-sortable">
-                        {c.label}
-                        {sort.key === c.key && <Icon d={sort.dir === 'asc' ? P.arrowUp : P.arrowDown} size={14} className="gp-sort-icon" />}
-                      </th>
-                    ))}
-                    {showAddress && <th>Address</th>}
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(g => (
-                    <tr key={g.id} className={selected.has(g.id) ? 'sel' : ''}>
-                      <td className="gp-check" onClick={e => e.stopPropagation()}>
-                        <input type="checkbox" checked={selected.has(g.id)} onChange={() => toggleRow(g.id)} />
-                      </td>
-                      <td className="gp-name" onClick={() => openEdit(g)}>
-                        {g.full_name}
-                        {g.member_id && <span className="gp-indir">In directory</span>}
-                      </td>
-                      <td><span className="gp-badge" style={{ '--c': TYPE_COLORS[g.type] || '#6B7280' }}>{g.type}</span></td>
-                      <td className="gp-muted">{g.phone || '—'}</td>
-                      <td className="gp-muted">{g.email || '—'}</td>
-                      {!showAddress && <td className="gp-muted">{g.first_visit ? new Date(g.first_visit).toLocaleDateString() : '—'}</td>}
-                      <td className="gp-muted">{g.last_visit ? new Date(g.last_visit).toLocaleDateString() : '—'}</td>
-                      <td><span className="gp-status" style={{ '--c': STATUS_COLORS[g.status] || '#6B7280' }}>{g.status}</span></td>
-                      {showAddress && <td className="gp-muted">{g.address || '—'}</td>}
-                      <td className="gp-row-menu" onClick={e => e.stopPropagation()}>
-                        <RowMenu label={`Actions for ${g.full_name}`} items={[
-                          { key: 'edit', label: 'Edit', icon: P.edit, onSelect: () => openEdit(g) },
-                          !isProspect(g) && { key: 'prospect', label: 'Move to prospects', icon: P.location, onSelect: () => makeProspect(g) },
-                          { key: 'transfer', label: 'Transfer to directory', icon: P.personAdd, onSelect: () => setTransfer(g) },
-                          g.member_id && {
-                            key: 'view', label: 'View in directory', icon: P.person,
-                            onSelect: () => navigate('/members', { state: { openMember: g.member_id } }),
-                          },
-                          { key: 'delete', label: 'Delete', icon: P.trash, danger: true, onSelect: () => removeGuest(g) },
-                        ]} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+            </div>
 
-          <div className="gp-footer">
-            {rows.length} {isProspectTab ? 'prospects' : 'guests'} · {selected.size} selected
-            {tab === 'all' ? ' · all weeks' : ` · ${guestWeekLabel(activeWeek)}`}
-          </div>
+            {weekView && (
+              <div className="gp-archive-note">
+                <span>
+                  Looking back at <strong>{guestWeekLabel(weekView)}</strong>. New entries always land in this week.
+                </span>
+                <button type="button" onClick={() => { setWeekView(null); setSelected(new Set()); }}>Back to this week</button>
+              </div>
+            )}
+
+            <div className="gp-card">
+              {loading ? (
+                <div className="gp-state">Loading…</div>
+              ) : rows.length === 0 ? (
+                <div className="gp-state">
+                  {search.trim()
+                    ? <>Nobody here matches “{search.trim()}”.</>
+                    : weekView
+                    ? <>No {isProspectTab ? 'prospects' : tab === 'recap' ? 'decisions' : 'guests'} were recorded in {guestWeekLabel(weekView)}.</>
+                    : tab === 'all'
+                    ? <>No prospects yet. Move a guest to the prospect list from their row.</>
+                    : tab === 'recap'
+                    ? <>No salvations, baptisms or new members this week yet.</>
+                    : <>No {isProspectTab ? 'prospects' : 'guests'} this week yet — the list cleared at 7:00 AM Sunday. Press <strong>New entry</strong> to add one.</>}
+                </div>
+              ) : (
+                <div className="gp-table-scroll">
+                  {/* Keyed by the list, so picking another tile deals the rows in again. */}
+                  <table className="gp-table" key={tab}>
+                    <thead>
+                      <tr>
+                        <th className="gp-check">
+                          <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll}
+                            aria-label="Select everyone" />
+                        </th>
+                        {cols.map(c => (
+                          <th key={c.key} className={`gp-sortable gp-c-${c.key}`} onClick={() => toggleSort(c.key)}
+                            aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                            {c.label}
+                            {sort.key === c.key && <Icon d={sort.dir === 'asc' ? P.arrowUp : P.arrowDown} size={13} className="gp-sort-icon" />}
+                          </th>
+                        ))}
+                        {showAddress && <th className="gp-c-address">Address</th>}
+                        <th className="gp-c-menu" aria-label="Actions"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((g, i) => (
+                        <tr key={g.id} className={selected.has(g.id) ? 'sel' : ''} style={{ '--d': `${Math.min(i, 14) * 30}ms` }}>
+                          <td className="gp-check" onClick={e => e.stopPropagation()}>
+                            <input type="checkbox" checked={selected.has(g.id)} onChange={() => toggleRow(g.id)}
+                              aria-label={`Select ${g.full_name}`} />
+                          </td>
+                          <td className="gp-name gp-c-full_name" onClick={() => openEdit(g)}>
+                            <span className="gp-who">
+                              <span className="gp-av">{initialsOf(g.full_name)}</span>
+                              <span className="gp-who-text">
+                                <span className="gp-who-name">{g.full_name}</span>
+                                {g.member_id && <span className="gp-indir">In directory</span>}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="gp-c-type"><span className="gp-type" style={{ '--c': TYPE_COLORS[g.type] || '#6B7280' }}>{g.type}</span></td>
+                          <td className="gp-muted gp-c-phone">{g.phone || '—'}</td>
+                          <td className="gp-muted gp-c-email">{g.email || '—'}</td>
+                          {!showAddress && <td className="gp-muted gp-c-first_visit">{shortDate(g.first_visit)}</td>}
+                          <td className="gp-muted gp-c-last_visit">{shortDate(g.last_visit)}</td>
+                          <td className="gp-c-status"><span className="gp-status" style={{ '--c': STATUS_COLORS[g.status] || '#6B7280' }}>{g.status}</span></td>
+                          {showAddress && <td className="gp-muted gp-c-address">{g.address || '—'}</td>}
+                          <td className="gp-row-menu gp-c-menu" onClick={e => e.stopPropagation()}>
+                            <RowMenu label={`Actions for ${g.full_name}`} items={[
+                              { key: 'edit', label: 'Edit', icon: P.edit, onSelect: () => openEdit(g) },
+                              !isProspect(g) && { key: 'prospect', label: 'Move to prospects', icon: P.location, onSelect: () => makeProspect(g) },
+                              { key: 'transfer', label: 'Transfer to directory', icon: P.personAdd, onSelect: () => setTransfer(g) },
+                              g.member_id && {
+                                key: 'view', label: 'View in directory', icon: P.person,
+                                onSelect: () => navigate('/members', { state: { openMember: g.member_id } }),
+                              },
+                              { key: 'delete', label: 'Delete', icon: P.trash, danger: true, onSelect: () => removeGuest(g) },
+                            ]} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       </main>
+
+      {/* Picking people brings up what can be done to them, over the page. */}
+      {selected.size > 0 && (
+        <div className="gp-bulk" role="region" aria-label="Selected entries">
+          <span className="gp-bulk-count">{selected.size} selected</span>
+          <button type="button" className="gp-bulk-clear" onClick={() => setSelected(new Set())}>Clear</button>
+          <button type="button" className="gp-bulk-del" onClick={bulkDelete}><Icon d={P.trash} size={15} />Delete {selected.size}</button>
+        </div>
+      )}
 
       {picker && <GuestTypePicker onPick={handlePick} onClose={() => setPicker(false)} />}
       {formType && (
@@ -446,10 +464,11 @@ export default function GuestsPage() {
       )}
       {exportPick && (
         <div className="modal-overlay" onClick={() => setExportPick(false)}>
-          <div className="modal sheet xp-pick" onClick={e => e.stopPropagation()}>
+          <div className="modal sheet sf xp-pick" onClick={e => e.stopPropagation()} role="dialog" aria-label="Export">
+            <div className="modal-grab" />
             <div className="modal-head">
-              <h2>Export</h2>
-              <button className="modal-x" onClick={() => setExportPick(false)}><Icon d={P.close} size={20} /></button>
+              <h2>Export a <em>sheet</em></h2>
+              <button className="modal-x" onClick={() => setExportPick(false)} aria-label="Close"><Icon d={P.close} size={20} /></button>
             </div>
             <div className="modal-body">
               <button className="xp-opt" onClick={openPreview} disabled={!!building}>
@@ -490,5 +509,20 @@ export default function GuestsPage() {
       {connectOpen && <NewConnectionModal onClose={() => setConnectOpen(false)} onSaved={() => setConnectOpen(false)} />}
       {transfer && <TransferToDirectory guest={transfer} onClose={() => setTransfer(null)} onDone={onTransferred} />}
     </div>
+  );
+}
+
+/* A list's tile: its own colour always; the one showing has a tick and a ring. */
+function ListTile({ k, value, on, onPick }) {
+  const l = LISTS[k];
+  const shown = useCountUp(value);
+  return (
+    <button type="button" className={`gq gq-${l.tone}${on ? ' on' : ''}`} aria-pressed={on} onClick={onPick}>
+      <span className="gq-label">{l.label}{on && <Icon d={P.check} size={18} />}</span>
+      <span className="gq-foot">
+        <span className="gq-value">{shown}</span>
+        {l.sub && <span className="gq-sub">{l.sub}</span>}
+      </span>
+    </button>
   );
 }

@@ -94,7 +94,7 @@ export default function SendServiceModal({ plan, onClose }) {
         <div className="er-title-row">
           <div className="er-badge" style={{ '--tc': '#006BFF' }}><Icon d={P.mail} size={20} /></div>
           <div>
-            <h2>Send service plan</h2>
+            <h2>Send service <em>plan</em></h2>
             <p>{plan.service || ''} · {fmtServiceDate(plan.date)}</p>
           </div>
         </div>

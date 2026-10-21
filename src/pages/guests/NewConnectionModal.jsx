@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { MINISTRIES } from '../../lib/ministries';
 import { addNewConnection } from '../../lib/recap';
 import '../care/Modal.css';
+import '../../styles/sheetForm.css';
 import './Guests.css';
 
 /*
@@ -39,16 +40,16 @@ export default function NewConnectionModal({ onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet sf tp-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="New connection">
         <div className="modal-grab" />
         <div className="modal-head">
           <div>
-            <h2>New Connection</h2>
+            <h2>New <em>connection</em></h2>
             <p className="tp-sub">
               {done ? 'Connection recorded.' : step === 1 ? 'Who did you connect with?' : `Connect ${name.trim()} to a ministry`}
             </p>
           </div>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         <div className="modal-body">
@@ -62,13 +63,14 @@ export default function NewConnectionModal({ onClose, onSaved }) {
               </p>
             </div>
           ) : step === 1 ? (
-            <div className="gf-field">
-              <label className="gf-label">Name</label>
-              <input autoFocus value={name} onChange={e => setName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && next()}
-                placeholder="First and last name" />
-              {error && <p style={{ color: 'var(--red)', marginTop: 10, fontSize: 13 }}>{error}</p>}
-            </div>
+            <>
+              <label className="field-group"><span>Name</span>
+                <input autoFocus value={name} onChange={e => setName(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && next()}
+                  placeholder="First and last name" />
+              </label>
+              {error && <p className="modal-error">{error}</p>}
+            </>
           ) : (
             <>
               <div className="tp-grid">
@@ -83,7 +85,7 @@ export default function NewConnectionModal({ onClose, onSaved }) {
                   </button>
                 ))}
               </div>
-              {error && <p style={{ color: 'var(--red)', marginTop: 12, fontSize: 13 }}>{error}</p>}
+              {error && <p className="modal-error">{error}</p>}
             </>
           )}
         </div>
