@@ -12,7 +12,7 @@ import { templateToEvent } from '../../lib/eventTemplates';
 import { isDesktop } from '../../lib/email';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { fetchStaff } from '../../lib/admin';
-import { fetchStaffOff, offLabel, shortTime } from '../../lib/staffOff';
+import { fetchStaffOff, offLabel, shortTime, twoWeeks } from '../../lib/staffOff';
 import { buildCalendarDoc } from './calendarPdf';
 import DocPreviewModal from '../../components/DocPreviewModal';
 import CalendarMobile from './CalendarMobile';
@@ -25,10 +25,14 @@ import LocationsManager from './LocationsManager';
 import './Calendar.css';
 
 /*
- * The calendar on a computer (user, 2026-10-20: "I love 2. Do 2"): the week
- * as hours, with what is shown chosen on the left — which calendars, staff
- * off, which categories — under a small month to jump with and the templates
- * to drag onto a day. Month and Day are the same page at other distances.
+ * The calendar on a computer. Since 2026-10-21 ("make the calendar go width
+ * of red … move filters to a single button … add a drag and drop button …
+ * show our two week view"): the calendar runs the full width under one row of
+ * controls. The title (click it for a small month to jump with), the arrows
+ * and the views sit on the left; Filters, Staff off, Drag & drop, the tools
+ * and New event on the right. Drag & drop slides the templates in from the
+ * right and the calendar makes room. Week is two weeks, one above the other;
+ * Day is the hours.
  */
 
 const VIEWS = ['Month', 'Week', 'Day'];
@@ -67,6 +71,9 @@ export default function CalendarPage() {
   const [wizard, setWizard]     = useState(null);      // { date } | { event }
   const [profile, setProfile]   = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [dnd, setDnd] = useState(!!saved.dnd);
   const [locationsOpen, setLocationsOpen] = useState(false);
   /* Staff off: the entries, the staff list their names are read against, and
      the form ({ date } to add, { entry } to edit). Shared by both calendars —
@@ -78,9 +85,17 @@ export default function CalendarPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS, JSON.stringify({ view, church: showChurch, mine: showMine, off: showOff, hidden: [...hiddenCats] }));
+      localStorage.setItem(PREFS, JSON.stringify({ view, church: showChurch, mine: showMine, off: showOff, hidden: [...hiddenCats], dnd }));
     } catch { /* private window: it just isn't remembered */ }
-  }, [view, showChurch, showMine, showOff, hiddenCats]);
+  }, [view, showChurch, showMine, showOff, hiddenCats, dnd]);
+
+  /* Escape closes whichever small panel is open. */
+  useEffect(() => {
+    if (!filtersOpen && !jumpOpen && !toolsOpen) return undefined;
+    const esc = e => { if (e.key === 'Escape') { setFiltersOpen(false); setJumpOpen(false); setToolsOpen(false); } };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [filtersOpen, jumpOpen, toolsOpen]);
 
   /* Both calendars are read; the checkboxes on the left choose what shows. */
   const load = useCallback(async () => {
@@ -127,7 +142,7 @@ export default function CalendarPage() {
   /* The days on screen, for the category counts. */
   const range = useMemo(() => {
     if (view === 'Month') { const g = monthGrid(cursor); return [iso(g[0]), iso(g[g.length - 1])]; }
-    if (view === 'Week') { const s = startOfWeek(cursor); return [iso(s), iso(addDays(s, 6))]; }
+    if (view === 'Week') { const s = startOfWeek(cursor); return [iso(s), iso(addDays(s, 13))]; }
     return [iso(cursor), iso(cursor)];
   }, [view, cursor]);
 
@@ -147,10 +162,14 @@ export default function CalendarPage() {
   const shownOffs = showOff ? offs : [];
 
   const toggleCat = key => setHiddenCats(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  /* How far what shows is from the usual (church calendar and staff off, every category). */
+  const changed = hiddenCats.size + (showChurch ? 0 : 1) + (showMine ? 1 : 0) + (showOff ? 0 : 1);
+  function resetFilters() { setShowChurch(true); setShowMine(false); setShowOff(true); setHiddenCats(new Set()); }
 
+  /* The week view is two weeks, so it moves two weeks at a time. */
   function shift(dir) {
     if (view === 'Month') setCursor(c => addMonths(c, dir));
-    else if (view === 'Week') setCursor(c => addDays(c, dir * 7));
+    else if (view === 'Week') setCursor(c => addDays(c, dir * 14));
     else setCursor(c => addDays(c, dir));
   }
 
@@ -242,100 +261,131 @@ export default function CalendarPage() {
     );
   }
 
-  const week = Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(cursor), i));
-
   return (
     <div className="cal-wrap">
       <TopNav />
       <div className="cal-scroll">
         <div className="cal-page">
 
-          {/* ── Left: new event, a small month, and what shows ── */}
-          <aside className="cal-side">
-            <button type="button" className="cal-new" onClick={() => setWizard({ date: iso(cursor) })}>
-              <Icon d={P.plus} size={18} />New event
-            </button>
-
-            <MiniMonth cursor={cursor} view={view} onPick={d => setCursor(d)} />
-
-            <fieldset className="cal-filter">
-              <legend>Calendars</legend>
-              <label><input type="checkbox" checked={showChurch} onChange={e => setShowChurch(e.target.checked)} />Church Calendar</label>
-              <label><input type="checkbox" checked={showMine} onChange={e => setShowMine(e.target.checked)} />My Calendar</label>
-              <label><input type="checkbox" checked={showOff} onChange={e => setShowOff(e.target.checked)} />Staff off</label>
-            </fieldset>
-
-            <fieldset className="cal-filter">
-              <legend>Categories</legend>
-              {CATEGORIES.map(c => (
-                <label key={c.key}>
-                  <input type="checkbox" checked={!hiddenCats.has(c.key)} onChange={() => toggleCat(c.key)} />
-                  <span className="cal-filter-dot" style={{ background: c.color }} />
-                  <span className="cal-filter-name">{c.key}</span>
-                  <span className="cal-filter-n">{counts[c.key] || ''}</span>
-                </label>
-              ))}
-            </fieldset>
-
-            <div className="cal-templates">
-              <TemplatePalette onDrop={dropTemplate} />
-            </div>
-          </aside>
-
-          {/* ── Right: the heading, the controls, the calendar ── */}
-          <main className="cal-main">
-            <div className="cal-head">
-              <div className="cal-head-l">
-                <span className="cal-date">{longDate(new Date())}</span>
-                <h1 className="cal-title"><Heading view={view} cursor={cursor} /></h1>
-              </div>
-              <div className="cal-controls">
-                <button type="button" className="cal-round" onClick={() => shift(-1)} aria-label={`Previous ${view.toLowerCase()}`}><Icon d={P.chevL} size={20} /></button>
-                <button type="button" className="cal-chip" onClick={() => setCursor(new Date())}>Today</button>
-                <button type="button" className="cal-round" onClick={() => shift(1)} aria-label={`Next ${view.toLowerCase()}`}><Icon d={P.chevR} size={20} /></button>
-                <span className="cal-gap" />
-                {VIEWS.map(v => (
-                  <button key={v} type="button" className={`cal-chip${view === v ? ' on' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>
-                ))}
-                <span className="cal-gap" />
-                <button type="button" className="cal-chip" onClick={() => setOffForm({ date: iso(cursor) })}>
-                  <Icon d={P.person} size={16} />Staff off
-                </button>
-                <div className="cal-tools">
-                  <button type="button" className={`cal-round${toolsOpen ? ' on' : ''}`} aria-label="Calendar tools" aria-expanded={toolsOpen}
-                    onClick={() => setToolsOpen(o => !o)}>
-                    <Icon d={P.more} size={20} />
+          {/* ── One line (user, 2026-10-21: "everything on one line. Not two"): the title
+                 and where you are on the left, everything else on the right ── */}
+          <div className="cal-top">
+            <div className="cal-top-l">
+                <div className="cal-pop-wrap">
+                  <button type="button" className="cal-title" onClick={() => setJumpOpen(o => !o)} aria-expanded={jumpOpen}
+                    aria-label="Jump to a date">
+                    <Heading view={view} cursor={cursor} />
+                    <Icon d={P.chevron} size={26} className="cal-title-chev" />
                   </button>
-                  {toolsOpen && (
+                  {jumpOpen && (
                     <>
-                      <div className="cal-tools-backdrop" onClick={() => setToolsOpen(false)} />
-                      <div className="cal-tools-menu">
-                        {TOOLS.filter(Boolean).map(t => (
-                          <button key={t.label} onClick={() => { setToolsOpen(false); t.act(); }}>
-                            <Icon d={t.icon} size={16} />{t.label}
-                          </button>
-                        ))}
+                      <div className="cal-tools-backdrop" onClick={() => setJumpOpen(false)} />
+                      <div className="cal-pop cal-pop-left">
+                        <MiniMonth cursor={cursor} view={view} onPick={d => { setCursor(d); setJumpOpen(false); }} />
                       </div>
                     </>
                   )}
                 </div>
-              </div>
+                <div className="cal-nav" role="group" aria-label="Move">
+                  <button type="button" onClick={() => shift(-1)} aria-label={`Previous ${view === 'Week' ? 'two weeks' : view.toLowerCase()}`}><Icon d={P.chevL} size={20} /></button>
+                  <button type="button" className="cal-nav-today" onClick={() => setCursor(new Date())}>Today</button>
+                  <button type="button" onClick={() => shift(1)} aria-label={`Next ${view === 'Week' ? 'two weeks' : view.toLowerCase()}`}><Icon d={P.chevR} size={20} /></button>
+                </div>
+                <div className="cal-seg" role="group" aria-label="View">
+                  {VIEWS.map(v => (
+                    <button key={v} type="button" className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>
+                  ))}
+                </div>
             </div>
 
-            {view === 'Month' && (
-              <MonthView cursor={cursor} events={shown} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />
-            )}
-            {view === 'Week' && (
-              <HoursView days={week} events={shown} offs={shownOffs} staff={staff} hourPx={48}
-                onSlot={d => setWizard({ date: iso(d) })} onDayHead={d => { setCursor(d); setView('Day'); }}
-                onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
-            )}
-            {view === 'Day' && (
-              <HoursView days={[cursor]} events={shown} offs={shownOffs} staff={staff} hourPx={56} detailed
-                onSlot={d => setWizard({ date: iso(d) })}
-                onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
-            )}
-          </main>
+            <div className="cal-top-r">
+              <div className="cal-pop-wrap">
+                <button type="button" className={`cal-chip${filtersOpen ? ' open' : ''}`} onClick={() => setFiltersOpen(o => !o)} aria-expanded={filtersOpen}>
+                  <Icon d={P.tune} size={17} />Filters{changed > 0 && <span className="cal-badge">{changed}</span>}
+                </button>
+                {filtersOpen && (
+                  <>
+                    <div className="cal-tools-backdrop" onClick={() => setFiltersOpen(false)} />
+                    <div className="cal-pop cal-pop-right cal-pop-filters">
+                      <fieldset className="cal-filter">
+                        <legend>Calendars</legend>
+                        <label><input type="checkbox" checked={showChurch} onChange={e => setShowChurch(e.target.checked)} />Church Calendar</label>
+                        <label><input type="checkbox" checked={showMine} onChange={e => setShowMine(e.target.checked)} />My Calendar</label>
+                        <label><input type="checkbox" checked={showOff} onChange={e => setShowOff(e.target.checked)} />Staff off</label>
+                      </fieldset>
+                      <fieldset className="cal-filter">
+                        <legend>Categories</legend>
+                        {CATEGORIES.map(c => (
+                          <label key={c.key}>
+                            <input type="checkbox" checked={!hiddenCats.has(c.key)} onChange={() => toggleCat(c.key)} />
+                            <span className="cal-filter-dot" style={{ background: c.color }} />
+                            <span className="cal-filter-name">{c.key}</span>
+                            <span className="cal-filter-n">{counts[c.key] || ''}</span>
+                          </label>
+                        ))}
+                      </fieldset>
+                      {changed > 0 && <button type="button" className="cal-link" onClick={resetFilters}>Show the usual</button>}
+                    </div>
+                  </>
+                )}
+              </div>
+              <button type="button" className="cal-chip" onClick={() => setOffForm({ date: iso(cursor) })} aria-label="Staff off" title="Staff off">
+                <Icon d={P.person} size={16} /><span className="cal-chip-l">Staff off</span>
+              </button>
+              <button type="button" className={`cal-chip${dnd ? ' on' : ''}`} aria-pressed={dnd} onClick={() => setDnd(o => !o)} aria-label="Drag and drop" title="Drag and drop">
+                <Icon d={P.grip} size={16} /><span className="cal-chip-l">Drag &amp; drop</span>
+              </button>
+              <div className="cal-pop-wrap">
+                <button type="button" className={`cal-round${toolsOpen ? ' on' : ''}`} aria-label="Calendar tools" aria-expanded={toolsOpen}
+                  onClick={() => setToolsOpen(o => !o)}>
+                  <Icon d={P.more} size={20} />
+                </button>
+                {toolsOpen && (
+                  <>
+                    <div className="cal-tools-backdrop" onClick={() => setToolsOpen(false)} />
+                    <div className="cal-tools-menu">
+                      {TOOLS.filter(Boolean).map(t => (
+                        <button key={t.label} onClick={() => { setToolsOpen(false); t.act(); }}>
+                          <Icon d={t.icon} size={16} />{t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <button type="button" className="cal-new" onClick={() => setWizard({ date: iso(cursor) })}>
+                <Icon d={P.plus} size={18} />New event
+              </button>
+            </div>
+          </div>
+
+          {/* ── The calendar, and the templates when Drag & drop is on ── */}
+          <div className={`cal-body${dnd ? ' dnd' : ''}`}>
+            <main className="cal-main">
+              {view === 'Month' && (
+                <MonthView cursor={cursor} events={shown} onDay={d => setWizard({ date: iso(d) })} onEvent={setProfile} onMenu={openMenu} />
+              )}
+              {view === 'Week' && (
+                <TwoWeekView cursor={cursor} events={shown} offs={shownOffs} staff={staff}
+                  onSlot={d => setWizard({ date: iso(d) })} onDayHead={d => { setCursor(d); setView('Day'); }}
+                  onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
+              )}
+              {view === 'Day' && (
+                <HoursView days={[cursor]} events={shown} offs={shownOffs} staff={staff} hourPx={56} detailed
+                  onSlot={d => setWizard({ date: iso(d) })}
+                  onEvent={setProfile} onMenu={openMenu} onOff={entry => setOffForm({ entry })} />
+              )}
+            </main>
+            <aside className="cal-dnd" aria-label="Drag and drop" inert={!dnd}>
+              <div className="cal-dnd-inner">
+                <div className="cal-dnd-top">
+                  <span className="cal-dnd-title">Drag &amp; drop</span>
+                  <button type="button" className="cal-round sm" onClick={() => setDnd(false)} aria-label="Close drag and drop"><Icon d={P.close} size={16} /></button>
+                </div>
+                <TemplatePalette onDrop={dropTemplate} />
+              </div>
+            </aside>
+          </div>
         </div>
       </div>
 
@@ -380,7 +430,7 @@ export default function CalendarPage() {
   );
 }
 
-/* "October 2026", "October 18 – 24", "Oct 25 – Nov 1", "Wednesday, October 21" — the last part in italic. */
+/* "October 2026", "October 4 – 17", "Oct 18 – Oct 31", "Wednesday, October 21" — the last part in italic. */
 function Heading({ view, cursor }) {
   if (view === 'Month') {
     return <>{cursor.toLocaleDateString('en-US', { month: 'long' })} <em>{cursor.getFullYear()}</em></>;
@@ -388,7 +438,7 @@ function Heading({ view, cursor }) {
   if (view === 'Day') {
     return <>{cursor.toLocaleDateString('en-US', { weekday: 'long' })}, <em>{cursor.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</em></>;
   }
-  const a = startOfWeek(cursor), b = addDays(a, 6);
+  const a = startOfWeek(cursor), b = addDays(a, 13);
   if (a.getMonth() === b.getMonth()) {
     return <>{a.toLocaleDateString('en-US', { month: 'long' })} <em>{a.getDate()} – {b.getDate()}</em></>;
   }
@@ -397,9 +447,9 @@ function Heading({ view, cursor }) {
 }
 
 /*
- * The small month on the left. It follows the calendar to a new month and can
- * be paged on its own; a day picked there moves the calendar to it. The week
- * on screen is banded, the day on screen ringed.
+ * The small month that opens from the title. It follows the calendar to a new
+ * month and can be paged on its own; a day picked there moves the calendar to
+ * it. The two weeks on screen are banded, the day on screen ringed.
  */
 function MiniMonth({ cursor, view, onPick }) {
   const cursorMonth = iso(startOfMonth(cursor));
@@ -408,7 +458,7 @@ function MiniMonth({ cursor, view, onPick }) {
 
   const grid = monthGrid(month);
   const days = grid.slice(0, grid.slice(35).some(d => d.getMonth() === month.getMonth()) ? 42 : 35);
-  const wk0 = iso(startOfWeek(cursor)), wk6 = iso(addDays(startOfWeek(cursor), 6));
+  const wk0 = iso(startOfWeek(cursor)), wk6 = iso(addDays(startOfWeek(cursor), 13));
 
   return (
     <div className="cal-mini">
@@ -552,24 +602,20 @@ function useNow() {
   return now;
 }
 
+const isBarEvent = ev => !ev.start_time || (ev.end_date && ev.end_date > ev.start_date);
+const coversDay = (ev, d) => ev.start_date <= d && d <= (ev.end_date || ev.start_date);
+
 /*
- * Week and Day: the days as columns of hours. Across the top, the things that
- * last all day — all-day and multi-day events, and who is off — as bars over
- * the days they cover. The hours run 7 AM to 9 PM, wider when something falls
- * outside them.
+ * The things that last all day across a run of days — all-day and multi-day
+ * events, then who is off — each placed over the days it covers, in lanes so
+ * none overlap.
  */
-function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot, onDayHead, onEvent, onMenu, onOff }) {
-  const now = useNow();
+function placeBars(days, events, offs, staff) {
   const first = iso(days[0]), last = iso(days[days.length - 1]);
-  const covers = (s, e, d) => s <= d && d <= (e || s);
-
-  const isBar = ev => !ev.start_time || (ev.end_date && ev.end_date > ev.start_date);
   const inRange = (s, e) => !((e || s) < first || s > last);
-
-  /* The bars: all-day and multi-day events, then who is off. */
   const bars = [];
   for (const ev of events) {
-    if (!isBar(ev) || !inRange(ev.start_date, ev.end_date)) continue;
+    if (!isBarEvent(ev) || !inRange(ev.start_date, ev.end_date)) continue;
     bars.push({ key: ev.id, s: ev.start_date, e: ev.end_date || ev.start_date, label: ev.title, ev });
   }
   for (const r of offs) {
@@ -587,9 +633,98 @@ function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot
     if (lane === -1) { lane = lanes.length; lanes.push([]); }
     lanes[lane].push(b); b.lane = lane;
   });
+  return placed;
+}
+
+function Bars({ placed, cols, onEvent, onMenu, onOff, delay = 160 }) {
+  return placed.map(b => (
+    <button key={b.key} type="button" className={`hv-bar${b.off ? ' off' : ''}`}
+      style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1, '--cc': b.ev ? catColor(b.ev.category) : undefined, '--d': `${delay + (b.col % cols) * 45}ms` }}
+      title={b.off?.reason || undefined}
+      onClick={e => { e.stopPropagation(); if (b.off) onOff(b.off); else onEvent(b.ev); }}
+      onContextMenu={b.ev ? e => onMenu(e, b.ev) : undefined}>
+      {b.off && <Icon d={P.person} size={14} />}
+      <span>{b.label}</span>
+    </button>
+  ));
+}
+
+/*
+ * Week: two weeks, one above the other, as before (user, 2026-10-21: "make
+ * sure to show our two week view like we had before"). Each day lists its
+ * events in time order; what lasts all day, and who is off, runs across the
+ * top of its week. The month is named on the first day shown and wherever it
+ * changes. A day's number opens that day; the space below it adds an event.
+ */
+function TwoWeekView({ cursor, events, offs, staff, onSlot, onDayHead, onEvent, onMenu, onOff }) {
+  const weeks = twoWeeks(cursor);
+  return (
+    <div className="cal-card tw">
+      <div className="tw-inner">
+        <div className="tw-row tw-wds">
+          {WEEKDAYS.map(d => <span key={d} className="tw-wd">{d}</span>)}
+        </div>
+        {weeks.map((days, wi) => {
+          const placed = placeBars(days, events, offs, staff);
+          return (
+            <div key={iso(days[0])} className="tw-week">
+              <div className="tw-row">
+                {days.map((d, di) => (
+                  <div key={iso(d)} className={`tw-cell tw-head${isToday(d) ? ' today' : ''}`}>
+                    <button type="button" className="tw-num" onClick={() => onDayHead(d)} aria-label={`Open ${longDate(d)}`}>{d.getDate()}</button>
+                    {((wi === 0 && di === 0) || d.getDate() === 1) && (
+                      <span className="tw-month">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {placed.length > 0 && (
+                <div className="tw-row tw-bars">
+                  <div className="tw-bar-grid">
+                    <Bars placed={placed} cols={7} onEvent={onEvent} onMenu={onMenu} onOff={onOff} delay={160 + wi * 120} />
+                  </div>
+                </div>
+              )}
+              <div className="tw-row tw-grow">
+                {days.map((d, di) => {
+                  const list = events.filter(ev => !isBarEvent(ev) && coversDay(ev, iso(d)))
+                    .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+                  return (
+                    <div key={iso(d)} className={`tw-cell tw-day${isToday(d) ? ' today' : ''}`} data-drop-date={iso(d)} onClick={() => onSlot(d)}>
+                      {list.map((ev, k) => (
+                        <button key={ev.id} type="button" className="tw-ev"
+                          style={{ '--cc': catColor(ev.category), '--d': `${200 + wi * 120 + di * 35 + k * 25}ms` }}
+                          onClick={e => { e.stopPropagation(); onEvent(ev); }}
+                          onContextMenu={e => onMenu(e, ev)}>
+                          <span className="tw-ev-time">{timeSpan(ev.start_time, ev.end_time)}</span>
+                          <span className="tw-ev-title">{ev.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/*
+ * Week and Day: the days as columns of hours. Across the top, the things that
+ * last all day — all-day and multi-day events, and who is off — as bars over
+ * the days they cover. The hours run 7 AM to 9 PM, wider when something falls
+ * outside them.
+ */
+function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot, onDayHead, onEvent, onMenu, onOff }) {
+  const now = useNow();
+
+  const placed = placeBars(days, events, offs, staff);
 
   /* Timed events per day, and the hours they need. */
-  const perDay = days.map(d => layoutDay(events.filter(ev => !isBar(ev) && covers(ev.start_date, ev.end_date, iso(d)))));
+  const perDay = days.map(d => layoutDay(events.filter(ev => !isBarEvent(ev) && coversDay(ev, iso(d)))));
   const all = perDay.flat();
   const startH = Math.max(0, Math.min(7, ...all.map(x => Math.floor(x.s / 60))));
   const endH = Math.min(24, Math.max(21, ...all.map(x => Math.ceil(x.e / 60))));
@@ -618,16 +753,7 @@ function HoursView({ days, events, offs, staff, hourPx, detailed = false, onSlot
           <div className="hv-allday" style={{ gridTemplateColumns: cols }}>
             <span className="hv-allday-l">All day</span>
             <div className="hv-bars" style={{ gridColumn: `2 / span ${days.length}`, gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-              {placed.map(b => (
-                <button key={b.key} type="button" className={`hv-bar${b.off ? ' off' : ''}`}
-                  style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1, '--cc': b.ev ? catColor(b.ev.category) : undefined, '--d': `${160 + b.col * 45}ms` }}
-                  title={b.off?.reason || undefined}
-                  onClick={e => { e.stopPropagation(); if (b.off) onOff(b.off); else onEvent(b.ev); }}
-                  onContextMenu={b.ev ? e => onMenu(e, b.ev) : undefined}>
-                  {b.off && <Icon d={P.person} size={14} />}
-                  <span>{b.label}</span>
-                </button>
-              ))}
+              <Bars placed={placed} cols={days.length} onEvent={onEvent} onMenu={onMenu} onOff={onOff} />
             </div>
           </div>
         )}
