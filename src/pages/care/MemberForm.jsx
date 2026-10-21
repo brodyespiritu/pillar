@@ -8,6 +8,7 @@ import { fetchChurchMembers } from '../../lib/members';
 import { placeSuggest } from '../../lib/places';
 import './Modal.css';
 import '../guests/Guests.css';
+import './MemberForm.css';
 
 const BLANK = {
   full_name: '', phone: '', email: '', address: '', family_member: '',
@@ -27,9 +28,11 @@ const CATEGORY_ICONS = {
   Recovering: P.check, Other: P.grid,
 };
 
+/* Every step has a name — Reach, Hospital and Room had none, so their chips
+   showed a bare number. */
 const STEP_LABELS = {
-  who: 'Who', contact: 'Contact', type: 'Type', notes: 'Notes',
-  procedure: 'Surgery', stay: 'Stay',
+  who: 'Who', reach: 'Reach', contact: 'Contact', type: 'Type', notes: 'Notes',
+  procedure: 'Surgery', where: 'Hospital', stay: 'Stay', room: 'Room',
 };
 const STEP_QUESTIONS = {
   who: 'Who needs care?', reach: 'How do we reach them?', contact: 'Where do they live?',
@@ -141,11 +144,11 @@ export default function MemberForm({ member, onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sheet" onClick={e => e.stopPropagation()}>
+      <div className="modal sheet cf-modal" onClick={e => e.stopPropagation()}>
         <div className="modal-grab" />
         <div className="modal-head">
-          <h2>{member ? 'Edit Care Member' : 'Add Care Member'}</h2>
-          <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
+          <h2>{member ? 'Edit' : 'Add'} Care <em>Member</em></h2>
+          <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
         {/* Step indicator — same chips as the guest form */}

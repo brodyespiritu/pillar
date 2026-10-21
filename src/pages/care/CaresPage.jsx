@@ -352,9 +352,10 @@ export default function CaresPage() {
               ) : filtered.length === 0 ? (
                 <div className="cp-state">No members match this filter.</div>
               ) : (
-                <div className="cp-cards">
-                  {filtered.map(m => (
-                    <MemberCard key={m.id} member={m} photos={photos}
+                /* Keyed by the filter, so picking another tile deals the cards in again. */
+                <div className="cp-cards" key={filter}>
+                  {filtered.map((m, i) => (
+                    <MemberCard key={m.id} member={m} photos={photos} delay={Math.min(i, 12) * 45}
                       onOpen={() => openProfile(m)}
                       onEdit={() => openEdit(m)}
                       onUpdate={() => openProfile(m, true)}
@@ -442,14 +443,37 @@ function CareWeekStrip({ events, onOpen }) {
   );
 }
 
+/* A count that runs up to its new value (user, 2026-10-20: "make sure care list
+   page is animated too"), or simply changes for anyone who has reduced motion set. */
+function useCountUp(value, ms = 800) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current, end = value;
+    if (start === end) return undefined;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { from.current = end; setShown(end); return undefined; }
+    const t0 = performance.now();
+    let raf;
+    const tick = now => {
+      const p = Math.min((now - t0) / ms, 1);
+      setShown(Math.round(start + (end - start) * (1 - (1 - p) ** 3)));
+      if (p < 1) raf = requestAnimationFrame(tick); else from.current = end;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); from.current = end; setShown(end); };
+  }, [value, ms]);
+  return shown;
+}
+
 /* A filter tile: its own colour always; the one showing has a tick and a ring. */
 function QB({ k, value, filter, toggle }) {
   const f = FILTERS[k];
   const on = filter === k;
+  const shown = useCountUp(value);
   return (
     <button type="button" className={`qb qb-${f.tone}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggle(k)}>
       <span className="qb-label">{f.label}{on && <Icon d={P.check} size={18} />}</span>
-      <span className="qb-value">{value}</span>
+      <span className="qb-value">{shown}</span>
     </button>
   );
 }
@@ -474,10 +498,10 @@ function shortDate(d) {
 
 /* ── Member card: the name large, then category and last contact as pills.
    Edit / Update / Delete come up beside the arrow on hover. ── */
-function MemberCard({ member, photos, onOpen, onEdit, onUpdate, onDelete }) {
+function MemberCard({ member, photos, delay = 0, onOpen, onEdit, onUpdate, onDelete }) {
   const lc = lastContacted(member);
   return (
-    <article className="mc" onClick={onOpen} style={{ '--cc': CATEGORY_COLORS[member.category] || '#6B7280' }}>
+    <article className="mc" onClick={onOpen} style={{ '--cc': CATEGORY_COLORS[member.category] || '#6B7280', '--d': `${delay}ms` }}>
       <div className="mc-top">
         <div className="mc-who">
           <h3 className="mc-name">{member.full_name}</h3>

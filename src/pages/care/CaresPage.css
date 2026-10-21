@@ -282,3 +282,25 @@
   .cp-find-row { flex-wrap: wrap; }
   .cp-filters { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── Coming in (user, 2026-10-20: "make sure care list page is animated too") ──
+   The title and search rise in, then the four tiles one after another (their
+   counts run up), then the week, then the cards settle in one by one. Picking
+   another tile deals the cards in again. "backwards", not "both": once a piece
+   has arrived its own hover lift works as before. */
+@keyframes cpRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes cpPop  { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.cp-hero-l { animation: cpRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.cp-find   { animation: cpRise 0.6s 0.07s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.cp-filters > .qb { animation: cpRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.cp-filters > .qb:nth-child(1) { animation-delay: 0.12s; }
+.cp-filters > .qb:nth-child(2) { animation-delay: 0.18s; }
+.cp-filters > .qb:nth-child(3) { animation-delay: 0.24s; }
+.cp-filters > .qb:nth-child(4) { animation-delay: 0.30s; }
+.cwk { animation: cpRise 0.6s 0.36s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.cp-results-head { animation: cpRise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.mc { animation: cpPop 0.5s calc(0.08s + var(--d, 0ms)) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.cp-empty { animation: cpRise 0.6s 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .cp-hero-l, .cp-find, .cp-filters > .qb, .cwk, .cp-results-head, .mc, .cp-empty { animation: none; }
+}
