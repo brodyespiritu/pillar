@@ -23,7 +23,7 @@ import { useTyping, typingLine } from '../../lib/smsTyping';
 import '../guests/conversations.css';
 import { tallyReplies, parseHeadcount } from '../../lib/rsvp';
 import { groupCampaigns } from '../../lib/campaigns';
-import { buildHistory } from '../../lib/smsHistory';
+import { buildHistory, sameText } from '../../lib/smsHistory';
 import { pollOptions, pollChoice } from '../../lib/poll';
 import RsvpLink, { MenuEditor } from './RsvpLink';
 import DeaconMessages from './DeaconMessages';
@@ -635,6 +635,9 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
      at its latest reply, the way a chat opens at the bottom. */
   const pickedKey = picked?.key || null;
   const pickedCount = picked?.replies.length || 0;
+  /* Replies to this session's own sends, so the conversation follows them too. */
+  const sessionReplies = useMemo(() => thread.reduce(
+    (n, t) => n + (history.find(h => sameText(h.body) === sameText(t.body))?.replies.length || 0), 0), [thread, history]);
   const shownKey = useRef(null);
   useEffect(() => {
     if (!pickedKey && !thread.length) return;
@@ -645,7 +648,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     const opening = !!pickedKey && shownKey.current !== pickedKey;
     shownKey.current = pickedKey;
     end.current?.scrollIntoView({ behavior: still || opening ? 'auto' : 'smooth', block: 'end' });
-  }, [thread, pickedKey, pickedCount]);
+  }, [thread, pickedKey, pickedCount, sessionReplies]);
 
   const patch = (id, change) => setThread(t => t.map(x => (x.id === id ? { ...x, ...change } : x)));
 
@@ -889,7 +892,11 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
               onMenu={(e, r, at) => { e.preventDefault(); setCtx({ ...at, reply: r }); }} endRef={end} />
           ) : started ? (
             <div className="sms-thread" aria-live="polite">
-              {thread.map(t => <Turn key={t.id} turn={t} />)}
+              {thread.map(t => (
+                <Turn key={t.id} turn={t} replyingTo={replyTo?.id} pending={pending}
+                  item={t.status === 'sent' || t.status === 'partial' ? history.find(h => sameText(h.body) === sameText(t.body)) || null : null}
+                  onMenu={(e, r, at) => { e.preventDefault(); setCtx({ ...at, reply: r }); }} />
+              ))}
               {typists.length > 0 && <TypingBubble names={typists} />}
               <div ref={end} />
             </div>
@@ -990,13 +997,53 @@ function Answer({ quote, body, meta, failed = false }) {
   );
 }
 
+/*
+ * The replies to one send, oldest first, each with any answer to it — shared
+ * by a past send opened from the Recents and by a text just sent here, so a
+ * response lands under the message it answers wherever that message is shown
+ * (user, 2026-10-21: "I responded and ... my 'Thanks' message" did not show).
+ * Right-click a reply to answer it. Replies already there when the send was
+ * shown sit still; one arriving live pops in.
+ */
+function ReplyList({ itemKey, replies, replyingTo = null, pending = [], onMenu }) {
+  const seen = useRef({ key: null, ids: new Set() });
+  if (seen.current.key !== itemKey) seen.current = { key: itemKey, ids: new Set(replies.map(r => r.id)) };
+  useEffect(() => { for (const r of replies) seen.current.ids.add(r.id); });
+  return replies.map((r, i) => (
+    <div key={r.id || `${r.created_at}-${i}`} className="sms-reply-group">
+      <div className={`sms-in reply${seen.current.ids.has(r.id) ? '' : ' fresh'}`}>
+        <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
+        <div className="sms-in-col">
+          <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
+          <div className={`sms-in-bubble ${replyingTo && replyingTo === r.id ? 'answering' : ''}`}
+            tabIndex={0} aria-haspopup="menu"
+            title="Right-click to reply"
+            onContextMenu={e => onMenu(e, r, { x: e.clientX, y: e.clientY })}
+            onKeyDown={e => {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                const b = e.currentTarget.getBoundingClientRect();
+                onMenu(e, r, { x: b.left + 12, y: b.bottom + 6 });
+              }
+            }}>
+            {r.body}
+          </div>
+        </div>
+      </div>
+      {answersTo(r).map(a => (
+        <Answer key={a.id} quote={r.body} body={a.body}
+          meta={`To ${r.who || 'them'} · ${replyTime(a.created_at)}`} />
+      ))}
+      {pending.filter(p => p.toId === r.id).map(p => (
+        <Answer key={p.key} quote={r.body} body={p.body} failed={p.status === 'failed'}
+          meta={p.status === 'failed' ? `Not sent: ${p.error}` : 'Sending'} />
+      ))}
+    </div>
+  
+  ));
+}
+
 function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = null, onMenu, endRef, typists = [] }) {
   const replies = [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
-  /* Replies already here when the send was opened sit still; one arriving live
-     pops in (and pushes the typing bubble down beneath it). */
-  const seen = useRef({ key: null, ids: new Set() });
-  if (seen.current.key !== item.key) seen.current = { key: item.key, ids: new Set(replies.map(r => r.id)) };
-  useEffect(() => { for (const r of replies) seen.current.ids.add(r.id); });
   const meta = [
     item.to ? `To ${item.to}` : null,
     item.people ? peopleWord(item.people) : null,
@@ -1027,38 +1074,9 @@ function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = nul
           </div>
         </div>
 
-        {replies.length === 0 ? (
-          <p className="sms-past-empty">No responses yet.</p>
-        ) : replies.map((r, i) => (
-          <div key={r.id || `${r.created_at}-${i}`} className="sms-reply-group">
-            <div className={`sms-in reply${seen.current.ids.has(r.id) ? '' : ' fresh'}`}>
-              <span className="sms-in-ava person" aria-hidden="true">{initials(r.who || '')}</span>
-              <div className="sms-in-col">
-                <span className="sms-reply-who">{r.who || 'Unknown'}<span> · {replyTime(r.created_at)}</span></span>
-                <div className={`sms-in-bubble ${replyingTo && replyingTo === r.id ? 'answering' : ''}`}
-                  tabIndex={0} aria-haspopup="menu"
-                  title="Right-click to reply"
-                  onContextMenu={e => onMenu(e, r, { x: e.clientX, y: e.clientY })}
-                  onKeyDown={e => {
-                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                      const b = e.currentTarget.getBoundingClientRect();
-                      onMenu(e, r, { x: b.left + 12, y: b.bottom + 6 });
-                    }
-                  }}>
-                  {r.body}
-                </div>
-              </div>
-            </div>
-            {answersTo(r).map(a => (
-              <Answer key={a.id} quote={r.body} body={a.body}
-                meta={`To ${r.who || 'them'} · ${replyTime(a.created_at)}`} />
-            ))}
-            {pending.filter(p => p.toId === r.id).map(p => (
-              <Answer key={p.key} quote={r.body} body={p.body} failed={p.status === 'failed'}
-                meta={p.status === 'failed' ? `Not sent: ${p.error}` : 'Sending'} />
-            ))}
-          </div>
-        ))}
+        {replies.length === 0
+          ? <p className="sms-past-empty">No responses yet.</p>
+          : <ReplyList itemKey={item.key} replies={replies} replyingTo={replyingTo} pending={pending} onMenu={onMenu} />}
 
         {/* The headcount under the last reply, where the count is complete. */}
         {item.showTally && item.tally && (
@@ -1074,8 +1092,9 @@ function PastSend({ item, onReuse, remind = null, pending = [], replyingTo = nul
 }
 
 /* One send: the message, then the answer to it — typing while the texts go
-   out, then what happened. */
-function Turn({ turn: t }) {
+   out, then what happened — and then, live, whoever writes back. */
+function Turn({ turn: t, item = null, replyingTo = null, pending = [], onMenu }) {
+  const replies = item ? [...item.replies].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))) : [];
   return (
     <div className="sms-turn">
       <div className="sms-out">
@@ -1116,6 +1135,11 @@ function Turn({ turn: t }) {
           )}
         </div>
       </div>
+      {/* There from the moment the send is, so its first reply pops in too. */}
+      {item && <ReplyList itemKey={item.key} replies={replies} replyingTo={replyingTo} pending={pending} onMenu={onMenu} />}
+      {item?.showTally && item.tally && replies.length > 0 && (
+        <p className="sms-past-tally"><b>{item.tally.total}</b> coming so far</p>
+      )}
     </div>
   );
 }
