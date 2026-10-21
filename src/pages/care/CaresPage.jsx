@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import {
-  fetchMembers, deleteMember, computeStats, buildSummary,
+  fetchMembers, deleteMember, computeStats,
   CATEGORIES, PRIORITIES, CATEGORY_COLORS, lastContacted,
   upcomingCareEvents, relativeDayLabel, fetchCarePhotos, carePhotoFor,
 } from '../../lib/care';
@@ -23,10 +23,18 @@ import { canSendCareUpdates } from '../../lib/careUpdates';
 import { canSeeCareTexts } from '../../lib/careTexts';
 import './CaresPage.css';
 
+/*
+ * The Care List on a computer (user, 2026-10-20: "Build 4 with my
+ * adjustments"): the same page as before — search, the filter tiles, the week
+ * of appointments, the people — drawn like the Home page. The tiles keep a
+ * colour each (bright blue, soft blue, navy); the one showing carries a tick
+ * and a ring. The summary sentence and the separate Update tile are gone;
+ * emailing everyone's latest sits beside Care texts.
+ */
 const FILTERS = {
-  active:     { label: 'Currently Active', color: '#10B981', icon: P.heart,    soft: '#E8F8F1' },
-  attention:  { label: 'Needs Attention',  color: '#E5484D', icon: P.shield,   soft: '#FDEEEE' },
-  notVisited: { label: 'Not Yet Visited',  color: '#F59E0B', icon: P.location, soft: '#FEF6E7' },
+  active:     { label: 'Currently Active', tone: 'blue' },
+  attention:  { label: 'Needs Attention',  tone: 'soft' },
+  notVisited: { label: 'Not Yet Visited',  tone: 'navy' },
 };
 
 export default function CaresPage() {
@@ -87,7 +95,6 @@ export default function CaresPage() {
   }, [members, location.state]);
 
   const stats = useMemo(() => computeStats(members), [members]);
-  const summary = useMemo(() => buildSummary(members), [members]);
 
   // The watcher: surgeries and appointments found in notes + surgery dates.
   const events = useMemo(() => upcomingCareEvents(members, new Date(), { pastDays: 60, aheadDays: 120 }), [members]);
@@ -239,116 +246,104 @@ export default function CaresPage() {
 
   return (
     <div className="cp-wrap">
-      <TopNav onNewClick={openAdd} />
+      <TopNav />
 
       <main className="cp-scroll">
         <div className="cp-container">
-          {/* ── Hero ── */}
+          {/* ── Title, and finding someone ── */}
           <header className="cp-hero">
-            <span className="cp-pill">Pastoral Care</span>
-            <h1 className="cp-title">Care List</h1>
-            <p className="cp-subtitle">{summary}</p>
+            <div className="cp-hero-l">
+              <span className="cp-pill">Pastoral Care</span>
+              <h1 className="cp-title">Care <em>List</em></h1>
+            </div>
 
-            <div className={`cp-search-row ${canTexts ? 'has-texts' : ''}`}>
+            <div className="cp-find">
               <div className="cp-search">
                 <Icon d={P.search} size={18} className="cp-search-icon" />
                 <input
-                  placeholder="Search by name, phone, or staff…"
+                  placeholder="Search by name, phone, or staff"
+                  aria-label="Search the Care List"
                   value={search}
                   onChange={e => { setSearch(e.target.value); if (!filter) setFilter('active'); }}
                 />
-                <button className="cp-mic" onClick={startVoiceSearch} title="Voice search">
-                  <Icon d={P.mic} size={16} />
+                <button type="button" className="cp-mic" onClick={startVoiceSearch} aria-label="Search by voice">
+                  <Icon d={P.mic} size={18} />
                 </button>
               </div>
-              <div className="cp-select">
-                <select value={priorityF} onChange={e => { setPriorityF(e.target.value); if (!filter) setFilter('active'); }}>
-                  <option value="All">All priorities</option>
-                  {PRIORITIES.map(p => <option key={p} value={p}>{p} priority</option>)}
-                </select>
+              <div className="cp-find-row">
+                <div className="cp-select">
+                  <select value={priorityF} aria-label="Priority"
+                    onChange={e => { setPriorityF(e.target.value); if (!filter) setFilter('active'); }}>
+                    <option value="All">All priorities</option>
+                    {PRIORITIES.map(p => <option key={p} value={p}>{p} priority</option>)}
+                  </select>
+                </div>
+                {canTexts && (
+                  <button type="button" className="cp-chip" onClick={() => navigate('/cares/texts')}>Care texts</button>
+                )}
+                {canUpdate && (
+                  <button type="button" className="cp-chip" onClick={() => setUpdatesOpen(true)}>Email updates</button>
+                )}
               </div>
-              {canTexts && (
-                <button className="cp-texts" onClick={() => navigate('/cares/texts')}>
-                  <Icon d={P.chat} size={16} />Care texts
-                </button>
-              )}
             </div>
           </header>
 
-          {/* ── Colored filters ── */}
-          <div className={`cp-filters ${canUpdate ? 'has-update' : ''}`}>
+          {/* ── Add, and the three filters ── */}
+          <div className="cp-filters">
             <button
-              className="qb qb-add"
+              type="button"
+              className={`qb qb-add${holdProgress > 0 ? ' holding' : ''}`}
               onPointerDown={startHold} onPointerUp={endHold} onPointerLeave={endHold}
               onClick={handleAddClick}
             >
-              <div className="qb-hold-fill" style={{ height: `${holdProgress * 100}%` }} />
-              <div className="qb-content">
-                <div className="qb-icon"><Icon d={holdProgress > 0.45 ? P.mic : P.plus} size={20} /></div>
-                <div className="qb-meta">
-                  <span className="qb-value">Add</span>
-                  <span className="qb-label">Add Matter</span>
-                </div>
-              </div>
+              <span className="qb-hold-fill" style={{ height: `${holdProgress * 100}%` }} />
+              <span className="qb-label">Add matter</span>
+              <span className="qb-add-foot">
+                <span className="qb-plus" aria-hidden="true">{holdProgress > 0.45 ? <Icon d={P.mic} size={64} /> : '+'}</span>
+                <span className="qb-hint">{holdProgress > 0 ? 'Keep holding' : 'Hold to speak'}</span>
+              </span>
             </button>
-            {canUpdate && (
-              <button className="qb qb-update" onClick={() => setUpdatesOpen(true)}>
-                <div className="qb-content">
-                  <div className="qb-icon"><Icon d={P.send} size={20} /></div>
-                  <div className="qb-meta">
-                    <span className="qb-value">Update</span>
-                    <span className="qb-label">Email everyone's latest</span>
-                  </div>
-                </div>
-              </button>
-            )}
             <QB k="active"     value={stats.active}         filter={filter} toggle={toggleFilter} />
             <QB k="attention"  value={stats.needsAttention} filter={filter} toggle={toggleFilter} />
             <QB k="notVisited" value={stats.notVisited}     filter={filter} toggle={toggleFilter} />
           </div>
 
-          {/* ── Schedule: one-line calendar week (notes watcher) ── */}
+          {/* ── Schedule: one calendar week (notes watcher) ── */}
           {events.length > 0 && <CareWeekStrip events={events} onOpen={openProfile} />}
 
           {/* ── Results ── */}
           {filter ? (
             <section className="cp-results">
               <div className="cp-results-head">
-                <div className="cp-results-title">
-                  <h2>{FILTERS[filter].label}</h2>
-                  <span className="cp-count">{filtered.length}</span>
-                </div>
-                {/* The page search sits far above this list; once you have
-                    scrolled to the names it is off screen, so the same filter is
-                    offered here. Bound to the same state, so the two can never
-                    disagree about what is being shown. */}
-                <div className="cp-results-find">
-                  <Icon d={P.search} size={16} className="cp-results-find-icon" />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder="Search a name, phone, or note…"
-                    aria-label={`Search ${FILTERS[filter].label}`}
-                  />
-                  {search && (
-                    <button className="cp-results-find-clear" onClick={() => setSearch('')} aria-label="Clear search">
-                      <Icon d={P.close} size={14} />
-                    </button>
-                  )}
-                </div>
-
+                <h2 className="cp-results-title">{FILTERS[filter].label}<span className="cp-count">{filtered.length}</span></h2>
                 <div className="cp-results-tools">
+                  {/* The page search sits far above this list; once you have
+                      scrolled to the names it is off screen, so the same filter is
+                      offered here. Bound to the same state, so the two can never
+                      disagree about what is being shown. */}
+                  <div className="cp-results-find">
+                    <Icon d={P.search} size={16} className="cp-results-find-icon" />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      placeholder="Search a name, phone, or note"
+                      aria-label={`Search ${FILTERS[filter].label}`}
+                    />
+                    {search && (
+                      <button type="button" className="cp-results-find-clear" onClick={() => setSearch('')} aria-label="Clear search">
+                        <Icon d={P.close} size={14} />
+                      </button>
+                    )}
+                  </div>
                   <div className="cp-select sm">
-                    <select value={categoryF} onChange={e => setCategoryF(e.target.value)}>
+                    <select value={categoryF} aria-label="Category" onChange={e => setCategoryF(e.target.value)}>
                       <option value="All">All categories</option>
                       {CATEGORIES.map(c => <option key={c}>{c}</option>)}
                     </select>
                   </div>
-                  <button className="cp-tool-btn" onClick={() => setPreview(buildCareDoc(filtered))}>
-                    <Icon d={P.pdf} size={15} />Export PDF
-                  </button>
-                  <button className="cp-tool-btn ghost" onClick={() => setFilter(null)}>Hide</button>
+                  <button type="button" className="cp-chip sm" onClick={() => setPreview(buildCareDoc(filtered))}>Export PDF</button>
+                  <button type="button" className="cp-chip sm ghost" onClick={() => setFilter(null)}>Hide</button>
                 </div>
               </div>
 
@@ -371,9 +366,8 @@ export default function CaresPage() {
             </section>
           ) : (
             <div className="cp-empty">
-              <div className="cp-empty-icon"><Icon d={P.heart} size={26} /></div>
-              <p className="cp-empty-title">Select a filter to view members</p>
-              <p className="cp-empty-sub">Tap a colored card above, or start typing to search.</p>
+              <p className="cp-empty-title">Pick a tile to see who’s in care</p>
+              <p className="cp-empty-sub">Or start typing a name above.</p>
             </div>
           )}
         </div>
@@ -384,9 +378,8 @@ export default function CaresPage() {
   );
 }
 
-/* ── Colored filter card ── */
-/* One-line calendar week of appointments & surgeries. Sunday-start, arrows
-   page by week, today carries the soft accent tint. */
+/* One calendar week of appointments & surgeries. Sunday-start, arrows page by
+   week, today in bright blue. */
 function CareWeekStrip({ events, onOpen }) {
   const [offset, setOffset] = useState(0);
   const today = new Date();
@@ -409,37 +402,38 @@ function CareWeekStrip({ events, onOpen }) {
   const range = `${fmt(days[0])} – ${fmt(days[6])}`;
 
   return (
-    <section className="cwk">
-      <div className="cwk-head">
-        <span className="cwk-title">Appointments &amp; Surgeries</span>
-        <span className="cwk-range">{range}</span>
-        {offset !== 0 && <button type="button" className="cwk-today" onClick={() => setOffset(0)}>Back to today</button>}
-        <div className="cwk-nav">
-          <button type="button" onClick={() => setOffset(o => o - 1)} aria-label="Previous week"><Icon d={P.chevL} size={17} /></button>
-          <button type="button" onClick={() => setOffset(o => o + 1)} aria-label="Next week"><Icon d={P.chevR} size={17} /></button>
+    <section className="cwk" aria-label="Appointments and surgeries">
+      <div className="cwk-inner">
+        <div className="cwk-head">
+          <span className="cwk-title-wrap">
+            <span className="cwk-title">Appointments &amp; Surgeries</span>
+            <span className="cwk-range">{range}</span>
+            {offset !== 0 && <button type="button" className="cwk-today" onClick={() => setOffset(0)}>Back to today</button>}
+          </span>
+          <span className="cwk-nav">
+            <button type="button" onClick={() => setOffset(o => o - 1)} aria-label="Previous week"><Icon d={P.chevL} size={18} /></button>
+            <button type="button" onClick={() => setOffset(o => o + 1)} aria-label="Next week"><Icon d={P.chevR} size={18} /></button>
+          </span>
         </div>
-      </div>
-      <div className="cwk-row">
         {days.map(d => {
           const key = iso(d);
           const list = byDate.get(key) || [];
           const shown = list.slice(0, 2);
+          const isToday = key === todayIso;
           return (
-            <div key={key} className={`cwk-day ${key === todayIso ? 'today' : ''}`}>
-              <span className="cwk-dow">{d.toLocaleDateString('en-US', { weekday: 'short' })}</span>
+            <div key={key} className={`cwk-day${isToday ? ' today' : ''}`}>
+              <span className="cwk-dow">{isToday ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' })}</span>
               <span className="cwk-num">{d.getDate()}</span>
-              <div className="cwk-chips">
-                {shown.map((ev, i) => (
-                  <button key={i} type="button"
-                    className={`cwk-chip ${ev.kind === 'Surgery' ? 'surg' : 'appt'}`}
-                    title={ev.snippet}
-                    onClick={() => onOpen(ev.member)}>
-                    {ev.time && <span className="cwk-chip-time">{ev.time.label}</span>}
-                    <span className="cwk-chip-name">{ev.member.full_name}</span>
-                  </button>
-                ))}
-                {list.length > 2 && <span className="cwk-more">+{list.length - 2}</span>}
-              </div>
+              {shown.map((ev, i) => (
+                <button key={i} type="button"
+                  className={`cwk-chip ${ev.kind === 'Surgery' ? 'surg' : 'appt'}`}
+                  title={ev.snippet}
+                  onClick={() => onOpen(ev.member)}>
+                  {ev.time && <span className="cwk-chip-time">{ev.time.label}</span>}
+                  <span className="cwk-chip-name">{ev.member.full_name}</span>
+                </button>
+              ))}
+              {list.length > 2 && <span className="cwk-more">+{list.length - 2}</span>}
             </div>
           );
         })}
@@ -448,24 +442,14 @@ function CareWeekStrip({ events, onOpen }) {
   );
 }
 
+/* A filter tile: its own colour always; the one showing has a tick and a ring. */
 function QB({ k, value, filter, toggle }) {
   const f = FILTERS[k];
   const on = filter === k;
   return (
-    <button
-      className={`qb ${on ? 'active' : ''}`}
-      style={{ '--qb-color': f.color, '--qb-soft': f.soft }}
-      onClick={() => toggle(k)}
-    >
-      <div className="qb-content">
-        <div className="qb-icon" style={{ color: f.color, background: f.soft }}>
-          <Icon d={f.icon} size={20} />
-        </div>
-        <div className="qb-meta">
-          <span className="qb-value" style={{ color: f.color }}>{value}</span>
-          <span className="qb-label">{f.label}</span>
-        </div>
-      </div>
+    <button type="button" className={`qb qb-${f.tone}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggle(k)}>
+      <span className="qb-label">{f.label}{on && <Icon d={P.check} size={18} />}</span>
+      <span className="qb-value">{value}</span>
     </button>
   );
 }
@@ -480,35 +464,47 @@ export function CareAvatar({ name, photos, size = 26 }) {
   );
 }
 
-/* ── Member card ── */
+/* "Oct 15", or "Oct 15, 2025" from another year. */
+function shortDate(d) {
+  const x = new Date(d);
+  const opts = { month: 'short', day: 'numeric' };
+  if (x.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return x.toLocaleDateString('en-US', opts);
+}
+
+/* ── Member card: the name large, then category and last contact as pills.
+   Edit / Update / Delete come up beside the arrow on hover. ── */
 function MemberCard({ member, photos, onOpen, onEdit, onUpdate, onDelete }) {
   const lc = lastContacted(member);
   return (
-    <div className="mc" onClick={onOpen}>
-      <h3 className="mc-name">
-        {member.full_name}
-        <CareAvatar name={member.full_name} photos={photos} size={26} />
-        {member.family_member && <span className="mc-family"> · {member.family_member}</span>}
-      </h3>
+    <article className="mc" onClick={onOpen} style={{ '--cc': CATEGORY_COLORS[member.category] || '#6B7280' }}>
+      <div className="mc-top">
+        <div className="mc-who">
+          <h3 className="mc-name">{member.full_name}</h3>
+          {member.family_member && <p className="mc-family">{member.family_member}</p>}
+        </div>
+        <CareAvatar name={member.full_name} photos={photos} size={44} />
+      </div>
 
-      <p className="mc-sub">
-        {member.category}
-        <span className="mc-dot">·</span>
-        {lc ? `Last contact ${new Date(lc).toLocaleDateString()}` : 'Not yet visited'}
-      </p>
+      <div className="mc-pills">
+        <span className="mc-cat">{member.category}</span>
+        <span className={`mc-last${lc ? '' : ' none'}`}>{lc ? `Last contact ${shortDate(lc)}` : 'Not yet visited'}</span>
+      </div>
 
       <div className="mc-foot" onClick={e => e.stopPropagation()}>
-        <button className="mc-view" onClick={onOpen}>View <Icon d={P.arrowRight} size={18} /></button>
         <div className="mc-hover">
-          <button className="mc-hbtn" onClick={onEdit}><Icon d={P.edit} size={14} />Edit</button>
-          <button className="mc-hbtn primary" onClick={onUpdate}><Icon d={P.clock} size={14} />Update</button>
-          <button className="mc-hbtn danger" onClick={onDelete}
+          <button type="button" className="mc-hbtn" onClick={onEdit}>Edit</button>
+          <button type="button" className="mc-hbtn primary" onClick={onUpdate}>Update</button>
+          <button type="button" className="mc-hbtn danger" onClick={onDelete}
             title={`Delete ${member.full_name}`} aria-label={`Delete ${member.full_name}`}>
-            <Icon d={P.trash} size={14} />
+            <Icon d={P.trash} size={15} />
           </button>
         </div>
+        <button type="button" className="mc-view" onClick={onOpen} aria-label={`View ${member.full_name}`}>
+          <Icon d={P.arrowRight} size={18} />
+        </button>
       </div>
-    </div>
+    </article>
   );
 }
 
