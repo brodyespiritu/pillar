@@ -343,8 +343,9 @@ export function tableSeed() {
   const g = groups();
   const empty = FX.empty;
   const staff = [
+    /* careUpdates: so Email Prayer List can be previewed here (an admin grants it for real). */
     { id: FIXTURE_USER.id, name: 'Preview Admin', email: FIXTURE_USER.email, role: 'Admin', title: 'Office (sample)', phone: null,
-      onboarded: true, active: true, permissions: {}, preferences: {}, invite_code: null, created_at: stamp(-400) },
+      onboarded: true, active: true, permissions: { careUpdates: true }, preferences: {}, invite_code: null, created_at: stamp(-400) },
     { id: 'fixture-staff-2', name: 'Sample Staff 2', email: 'sample.staff2@example.org', role: 'Staff', title: 'Youth (sample)', phone: null,
       onboarded: true, active: true, permissions: {}, preferences: {}, invite_code: null, created_at: stamp(-300) },
   ];

@@ -115,7 +115,7 @@ const fillStyle = m => {
 /* tel: and sms: want digits only; the shell hands them to the phone. */
 const dial = p => String(p || '').replace(/[^\d+]/g, '');
 
-export default function CaresMobile({ members, loading, onAdd, onUpdates, onLogContact }) {
+export default function CaresMobile({ members, loading, onAdd, onPrayerList, onLogContact }) {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState(null);
 
@@ -184,10 +184,10 @@ export default function CaresMobile({ members, loading, onAdd, onUpdates, onLogC
         <header className="cm-head">
           <h1 className="cm-title">Cares</h1>
           <div className="cm-head-actions">
-            {onUpdates && (
-              <button className="cm-icon-btn cm-update-btn" onClick={onUpdates} aria-label="Email care updates">
+            {onPrayerList && (
+              <button className="cm-icon-btn cm-update-btn" onClick={onPrayerList} aria-label="Email prayer list">
                 <Icon d={P.send} size={20} />
-                <span>Update</span>
+                <span>Prayer</span>
               </button>
             )}
             <button className="cm-icon-btn" onClick={onAdd} aria-label="Add someone">

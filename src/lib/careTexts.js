@@ -34,6 +34,7 @@ export const KIND_LABEL = {
   deacon_alert: 'Deacon alert',
   deacon_summary: 'Deacon morning summary',
   staff_digest: 'Staff digest',
+  prayer_list: 'Prayer list',
 };
 
 /* Missing tables read as "not set up", which the page says in words. */

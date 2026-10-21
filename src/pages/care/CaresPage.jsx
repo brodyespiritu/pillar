@@ -18,7 +18,7 @@ import { useIsMobile } from '../../lib/useIsMobile';
 import { useCountUp } from '../../lib/useCountUp';
 import CaresMobile from './CaresMobile';
 import LogContactSheet from './LogContactSheet';
-import CareUpdatesSheet from './CareUpdatesSheet';
+import PrayerListSheet from './PrayerListSheet';
 import { useAuth } from '../../context/AuthContext';
 import { canSendCareUpdates } from '../../lib/careUpdates';
 import { canSeeCareTexts } from '../../lib/careTexts';
@@ -30,7 +30,7 @@ import './CaresPage.css';
  * of appointments, the people — drawn like the Home page. The tiles keep a
  * colour each (bright blue, soft blue, navy); the one showing carries a tick
  * and a ring. The summary sentence and the separate Update tile are gone;
- * emailing everyone's latest sits beside Care texts.
+ * Email Prayer List (PrayerListSheet) sits beside Care texts.
  */
 const FILTERS = {
   active:     { label: 'Currently Active', tone: 'blue' },
@@ -57,13 +57,13 @@ export default function CaresPage() {
   const [logFor, setLogFor] = useState(null);
   const [photos, setPhotos] = useState(null);   // name → photo_url from the directory
   const [preview, setPreview] = useState(null); // { html, filename, heading }
-  /* The Update button: only for staff an admin has allowed to email care updates. */
+  /* Email Prayer List: only for staff an admin has allowed to (the careUpdates permission). */
   const { profile } = useAuth();
   const canUpdate = canSendCareUpdates(profile);
   /* How the texts to deacons and staff are written — Cares access. */
   const canTexts = canSeeCareTexts(profile);
   const navigate = useNavigate();
-  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [prayerOpen, setPrayerOpen] = useState(false);
 
   const [holdProgress, setHoldProgress] = useState(0);
   const holdTimer = useRef(null);
@@ -217,8 +217,8 @@ export default function CaresPage() {
         onClose={() => setPreview(null)}
       />
     )}
-    {updatesOpen && canUpdate && (
-      <CareUpdatesSheet members={members} onClose={() => setUpdatesOpen(false)} />
+    {prayerOpen && canUpdate && (
+      <PrayerListSheet members={members} onClose={() => setPrayerOpen(false)} />
     )}
     </>
   );
@@ -230,7 +230,7 @@ export default function CaresPage() {
           members={members}
           loading={loading}
           onAdd={openAdd}
-          onUpdates={canUpdate ? () => setUpdatesOpen(true) : null}
+          onPrayerList={canUpdate ? () => setPrayerOpen(true) : null}
           onLogContact={setLogFor}
         />
         {logFor && (
@@ -283,7 +283,7 @@ export default function CaresPage() {
                   <button type="button" className="cp-chip" onClick={() => navigate('/cares/texts')}>Care texts</button>
                 )}
                 {canUpdate && (
-                  <button type="button" className="cp-chip" onClick={() => setUpdatesOpen(true)}>Email updates</button>
+                  <button type="button" className="cp-chip" onClick={() => setPrayerOpen(true)}>Email Prayer List</button>
                 )}
               </div>
             </div>

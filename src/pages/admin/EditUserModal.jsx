@@ -127,7 +127,7 @@ export default function EditUserModal({ user, testMode, onClose, onSave }) {
           <div className="adm-opt">
             <label className="adm-check">
               <input type="checkbox" checked={careUpdates} onChange={e => setCareUpdates(e.target.checked)} />
-              Email care updates
+              Email the prayer list
             </label>
             <p className="adm-opt-help">
               Shows an Update button on the Care List for emailing everyone's latest care update to an email group.
