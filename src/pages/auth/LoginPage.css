@@ -1,8 +1,9 @@
 /* ═══ Signing in (LoginPage.jsx) ═══
    Built on the PIN screen's layout (PINPage.css: .pin-wrap, .pin-sheet,
    .pin-col, .pin-lock, .pin-art); these are only the parts it does not have —
-   the heading, the two fields and Sign in — and, on a phone, navy behind the
-   sheet in place of a dimmed page, since there is nothing behind it yet. */
+   the heading, the two fields and Sign in, the reset's steps — and, on a
+   phone, navy behind the sheet in place of a dimmed page, since there is
+   nothing behind it yet. The reset's code goes in on the PIN keypad itself. */
 
 /* A phone: the sheet rises from the bottom over navy, under a white status bar. */
 .lg-wrap { background: var(--text); backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -10,6 +11,7 @@
 
 .lg-lock { width: 64px; height: 64px; }
 .lg-title {
+  animation: lgIn 0.28s ease-out;
   margin: 14px 0 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 32px; font-weight: 500;
   line-height: 1.05; letter-spacing: -0.035em; color: var(--text); text-align: center; text-wrap: balance;
 }
@@ -42,10 +44,15 @@
 .lg-submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .lg-forgot { margin-top: 14px; }
-.lg-help {
-  margin: 4px 0 0; max-width: 320px; text-align: center; font-size: 14px; line-height: 1.5; color: var(--text-2);
-  animation: lgIn 0.22s ease-out;
+
+/* The reset: a line under the heading on every size, and the code's six dots. */
+.lg-lead {
+  margin: 8px 0 0; max-width: 340px; text-align: center; font-size: 15px; line-height: 1.5; color: var(--text-2);
+  overflow-wrap: anywhere; animation: lgIn 0.28s ease-out;
 }
+.lg-note { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: #065F46; }
+.lg-dots { gap: 12px; margin-top: 24px; }
+.lg-links { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 10px; }
 @keyframes lgIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 
 /* A computer: the PIN screen's two halves, white; the heading sits where "Welcome back" does. */
@@ -60,6 +67,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lg-help { animation: none; }
+  .lg-title, .lg-lead { animation: none; }
   .lg-submit { transition: none; }
 }
