@@ -219,3 +219,47 @@
   .modal.sheet.sf, .modal.sf .modal-head h2, .modal.sf .gf-step, .modal.sf .modal-body > *,
   .modal.sf .cp-card, .modal.sf .cw-cat, .modal.sf .cw-check, .modal.sf .cw-featured, .modal.sf .cw-multiday { animation: none; }
 }
+
+/* ── Choices inside a sheet, on every screen size ──
+   A segmented pill (Repeats: Never / Weekly / …; Who sees it: Everyone / Staff
+   only) and a switch row (Feature it in the app; Request content) — the event
+   form's options where they make sense, in place of a page of checkboxes
+   (user, 2026-10-21). */
+.sf-seg {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; align-self: flex-start;
+  border-radius: 999px; background: #E8ECF1;
+}
+.sf-seg.wide { align-self: stretch; }
+.sf-seg.wide button { flex: 1; }
+.sf-seg button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 38px; padding: 0 16px; border: none; border-radius: 999px; background: none;
+  font-size: 14px; font-weight: 500; color: var(--text); white-space: nowrap;
+  transition: background 0.14s, box-shadow 0.14s;
+}
+.sf-seg button:hover:not(.on) { background: #DCE2EA; }
+.sf-seg button.on { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(11, 53, 88, 0.12); }
+.sf-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sf-note { margin: -4px 0 0; font-size: 13.5px; color: var(--text-2); }
+
+.sf-toggle {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px 18px; border-radius: 18px; background: #F5F6F8; cursor: pointer; transition: background 0.14s;
+}
+.sf-toggle:hover { background: #EEF2F6; }
+.sf-toggle-text { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+.sf-toggle-text strong { font-size: 15px; font-weight: 600; color: var(--text); }
+.sf-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.sf-toggle-track {
+  flex: none; width: 46px; height: 28px; box-sizing: border-box; padding: 3px; border-radius: 999px;
+  background: #CBD5E0; transition: background 0.18s;
+}
+.sf-toggle-track span {
+  display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(11, 53, 88, 0.25); transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.sf-toggle input:checked + .sf-toggle-track { background: var(--text); }
+.sf-toggle input:checked + .sf-toggle-track span { transform: translateX(18px); }
+.sf-toggle input:focus-visible + .sf-toggle-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .sf-toggle-track, .sf-toggle-track span { transition: none; } }

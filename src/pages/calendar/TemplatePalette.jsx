@@ -69,6 +69,11 @@ export default function TemplatePalette({ onDrop }) {
 
   function onPointerDown(e, tpl) {
     if (e.button > 0) return;                    // left button / touch only
+    /* A press on a template never starts a text selection or the browser's own
+       drag of whatever is under it (user, 2026-10-21: "make sure it doesn't
+       highlight any words or elements"). */
+    if (e.pointerType === 'mouse') e.preventDefault();
+    window.getSelection?.()?.removeAllRanges();
     press.current = { tpl, x0: e.clientX, y0: e.clientY, moved: false };
     // Keeps the gesture on this chip once the pointer leaves it. Throws if the
     // pointer is already gone, which is harmless — the drag still tracks.
@@ -82,6 +87,7 @@ export default function TemplatePalette({ onDrop }) {
       if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < THRESHOLD) return;
       p.moved = true;
       document.body.classList.add('cal-dragging');
+      window.getSelection?.()?.removeAllRanges();
     }
     e.preventDefault();
     const hit = hitTest(e.clientX, e.clientY);

@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase';
 import { CATEGORIES, RECURRENCE, catColor, saveEvent, uploadEventPhoto, iso } from '../../lib/calendar';
 import { fetchLocations } from '../../lib/locations';
 import LocationPicker from './LocationPicker';
+import DateField from '../../components/DateField';
+import TimeField, { toMin, hhmm } from '../../components/TimeField';
 import { useAuth } from '../../context/AuthContext';
 import { useIsMobile } from '../../lib/useIsMobile';
 import '../care/Modal.css';
@@ -34,18 +36,24 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
    * the same time, is one decision presented twice.
    */
   const MOBILE_STEPS = [
-    ['title', 'dates'],
+    ['title', 'dates', 'repeat'],
     ['times', 'location'],
     ['organizer', 'category'],
-    ['description'],
-    ['options'],
+    ['visibility'],
+    ['description', 'request'],
   ];
-  /* Desktop keeps the four it already had. */
+  /*
+   * Desktop keeps four steps. The old "Anything special?" step is gone (user,
+   * 2026-10-21: "put these options somewhere else that make more sense"):
+   * Repeats sits with the dates, who sees it — and Featured, which only an
+   * event everyone sees can be — with the category, and asking for content
+   * with the description.
+   */
   const DESKTOP_STEP = {
-    title: 1, dates: 1,
+    title: 1, dates: 1, repeat: 1,
     times: 2, location: 2, organizer: 2,
-    category: 3,
-    description: 4, options: 4,
+    category: 3, visibility: 3,
+    description: 4, request: 4,
   };
   const lastStep = isMobile ? MOBILE_STEPS.length : 4;
   const show = k => (isMobile ? (MOBILE_STEPS[step - 1] || []).includes(k) : DESKTOP_STEP[k] === step);
@@ -79,6 +87,18 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
   useEffect(() => { fetchLocations().then(r => setLocations(r.rows)); }, []);
 
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  /* Moving the start carries the end with it at the same length; a start with
+     no end yet gets an hour. The end can still be changed or cleared after. */
+  function setStart(v) {
+    setF(p => {
+      const next = { ...p, start_time: v };
+      if (v) {
+        const len = p.start_time && p.end_time ? toMin(p.end_time) - toMin(p.start_time) : 60;
+        next.end_time = hhmm(Math.min(toMin(v) + (len > 0 ? len : 60), 23 * 60 + 45));
+      }
+      return next;
+    });
+  }
   const multiDay = f.end_date && f.end_date !== f.start_date;
 
   /* The picture for a featured event's card. Optional — the app falls back to the room's photo. */
@@ -111,7 +131,7 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
     onSaved();
   }
 
-  const STEPS = ['Basics', 'Timing', 'Category', 'Extras'];   // desktop chips only
+  const STEPS = ['Basics', 'Timing', 'Category', 'Details'];   // desktop chips only
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -144,25 +164,42 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
           {show('dates') && (<>
             <p className="gf-q">Which day?</p>
             <div className="field-row">
-              <label className="field-group"><span>Start Date</span>
-                <input type="date" value={f.start_date} onChange={e => set('start_date', e.target.value)} />
-              </label>
-              <label className="field-group"><span>End Date (optional)</span>
-                <input type="date" value={f.end_date} onChange={e => set('end_date', e.target.value)} />
-              </label>
+              <DateField label="Start Date" value={f.start_date} required
+                onChange={v => setF(p => ({ ...p, start_date: v || p.start_date, end_date: p.end_date && v && p.end_date < v ? '' : p.end_date }))} />
+              <DateField label="End Date (optional)" value={f.end_date} placeholder="Same day"
+                openOn={f.start_date} min={f.start_date} onChange={v => set('end_date', v)} />
             </div>
             {multiDay && <div className="cw-multiday"><Icon d={P.calendar} size={14} />Multi-day event</div>}
+          </>)}
+
+          {/* Repeating is decided when an event is made; an edit changes one date. */}
+          {show('repeat') && !editing && (<>
+            <div className="field-group">
+              <span>Repeats</span>
+              <div className="sf-seg" role="group" aria-label="Repeats">
+                {['Never', ...RECURRENCE].map(r => {
+                  const on = r === 'Never' ? !f.is_recurring : f.is_recurring && f.recurrence === r;
+                  return (
+                    <button key={r} type="button" className={on ? 'on' : ''} aria-pressed={on}
+                      onClick={() => setF(p => (r === 'Never' ? { ...p, is_recurring: false } : { ...p, is_recurring: true, recurrence: r }))}>
+                      {r === 'Every 2 Weeks' ? 'Every 2 weeks' : r}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {f.is_recurring && (
+              <DateField label="Until" value={f.recurrence_end} placeholder="Pick the last day"
+                openOn={f.start_date} min={f.start_date} onChange={v => set('recurrence_end', v)} />
+            )}
           </>)}
 
           {show('times') && (<>
             <p className="gf-q">What time?</p>
             <div className="field-row">
-              <label className="field-group"><span>Start Time</span>
-                <input type="time" value={f.start_time} onChange={e => set('start_time', e.target.value)} />
-              </label>
-              <label className="field-group"><span>End Time</span>
-                <input type="time" value={f.end_time} onChange={e => set('end_time', e.target.value)} />
-              </label>
+              <TimeField label="Start Time" value={(f.start_time || '').slice(0, 5)} onChange={setStart} placeholder="All day" />
+              <TimeField label="End Time" value={(f.end_time || '').slice(0, 5)} after={(f.start_time || '').slice(0, 5)}
+                onChange={v => set('end_time', v)} placeholder="Add an end" />
             </div>
           </>)}
 
@@ -197,20 +234,29 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
             </div>
           </>)}
 
-          {show('description') && (<>
-            <p className="gf-q">Anything to add?</p>
-            <label className="field-group"><span>Description</span>
-              <textarea rows={3} value={f.description} onChange={e => set('description', e.target.value)} placeholder="Event details…" />
-            </label>
-          </>)}
-
-          {show('options') && (<>
-            <p className="gf-q">Anything special?</p>
-            <label className="cw-check">
-              <input type="checkbox" checked={f.featured} onChange={e => set('featured', e.target.checked)} disabled={f.is_private} />
-              <Icon d={P.star} size={15} /> Featured — first in Announcements on the app’s Home page, and at the top of its Calendar
-            </label>
-            {f.featured && (
+          {show('visibility') && (<>
+            <p className="gf-q">Who sees it?</p>
+            <div className="sf-seg wide" role="group" aria-label="Who sees it">
+              <button type="button" className={!f.is_private ? 'on' : ''} aria-pressed={!f.is_private}
+                onClick={() => set('is_private', false)}>Everyone</button>
+              <button type="button" className={f.is_private ? 'on' : ''} aria-pressed={f.is_private}
+                onClick={() => setF(p => ({ ...p, is_private: true, featured: false }))}>
+                <Icon d={P.lock} size={14} />Staff only
+              </button>
+            </div>
+            {f.is_private ? (
+              <p className="sf-note">Only staff see it in Pillar. It never shows in the app.</p>
+            ) : (
+              <label className="sf-toggle">
+                <span className="sf-toggle-text">
+                  <strong>Feature it in the app</strong>
+                  First in Announcements on the app’s Home page, and at the top of its Calendar.
+                </span>
+                <input type="checkbox" checked={f.featured} onChange={e => set('featured', e.target.checked)} />
+                <span className="sf-toggle-track" aria-hidden="true"><span /></span>
+              </label>
+            )}
+            {f.featured && !f.is_private && (
               <div className="cw-featured">
                 <div className="cw-featured-pic" style={f.image_url ? { backgroundImage: `url("${f.image_url.replace(/["\\\n]/g, encodeURIComponent)}")` } : undefined}>
                   {!f.image_url && <Icon d={P.folder} size={20} />}
@@ -230,35 +276,25 @@ export default function EventWizard({ calendar, initialDate, event, onClose, onS
                 </div>
               </div>
             )}
-            {f.featured && f.is_private && <p className="gf-hint">A private event is never shown in the app.</p>}
-            <label className="cw-check">
-              <input type="checkbox" checked={f.is_private}
-                onChange={e => { set('is_private', e.target.checked); if (e.target.checked) set('featured', false); }} />
-              <Icon d={P.lock} size={15} /> Private event (staff only)
-            </label>
-            {!editing && (
-              <label className="cw-check">
-                <input type="checkbox" checked={f.is_recurring} onChange={e => set('is_recurring', e.target.checked)} />
-                <Icon d={P.repeat} size={15} /> Recurring event
-              </label>
-            )}
-            {f.is_recurring && !editing && (
-              <div className="field-row">
-                <label className="field-group"><span>Frequency</span>
-                  <select value={f.recurrence} onChange={e => set('recurrence', e.target.value)}>
-                    {RECURRENCE.map(r => <option key={r}>{r}</option>)}
-                  </select>
-                </label>
-                <label className="field-group"><span>Repeat Until</span>
-                  <input type="date" value={f.recurrence_end} onChange={e => set('recurrence_end', e.target.value)} />
-                </label>
-              </div>
-            )}
-            <label className="cw-check">
-              <input type="checkbox" checked={f.request_content} onChange={e => set('request_content', e.target.checked)} />
-              <Icon d={P.grid} size={15} /> Request content for this event
+          </>)}
+
+          {show('description') && (<>
+            <p className="gf-q">Anything to add?</p>
+            <label className="field-group"><span>Description</span>
+              <textarea rows={3} value={f.description} onChange={e => set('description', e.target.value)} placeholder="Event details…" />
             </label>
           </>)}
+
+          {show('request') && (
+            <label className="sf-toggle">
+              <span className="sf-toggle-text">
+                <strong>Request content for this event</strong>
+                Ask for graphics, video or a write-up to go with it.
+              </span>
+              <input type="checkbox" checked={f.request_content} onChange={e => set('request_content', e.target.checked)} />
+              <span className="sf-toggle-track" aria-hidden="true"><span /></span>
+            </label>
+          )}
 
           {error && <p className="modal-error">{error}</p>}
         </div>

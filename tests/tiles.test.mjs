@@ -208,10 +208,12 @@ await t("the event's picture goes to the app's own bucket, as a photograph", () 
 
 await t('the wizard offers it, but never on a private event', () => {
   const w = fs.readFileSync(path.join(PILLAR, 'src/pages/calendar/EventWizard.jsx'), 'utf8');
-  assert.ok(/featured/.test(w) && /Featured/.test(w), 'the toggle is there');
-  assert.ok(/'is_private', e\.target\.checked\);\s*if \(e\.target\.checked\) set\('featured', false\)/.test(w),
-    'ticking private clears it');
-  assert.ok(/disabled=\{[^}]*is_private/.test(w), 'and it cannot be ticked on a private event');
+  /* Since 2026-10-21 it is a switch under "Who sees it?" rather than a checkbox
+     on a page of options. */
+  assert.ok(/featured/.test(w) && /Feature it in the app/.test(w), 'the switch is there');
+  assert.ok(/is_private: true, featured: false/.test(w), 'choosing Staff only clears it');
+  assert.ok(/\{f\.is_private \?\s*\(\s*<p className="sf-note">/.test(w), 'a private event shows a note in place of the switch');
+  assert.ok(/f\.featured && !f\.is_private/.test(w), 'and the picture only for an event everyone sees');
   assert.ok(/later/i.test(w), 'the office is told a picture can come later');
 });
 

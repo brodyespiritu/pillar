@@ -25,4 +25,32 @@
 .float-list .loc-item { border-radius: 12px; }
 
 /* The date picker, floating */
-.float-list.cdp-panel { margin: 0; padding: 16px; gap: 0; border-radius: 22px; }
+.float-list.cdp-panel { margin: 0; padding: 16px; gap: 0; border-radius: 22px; overflow-x: hidden; }
+.float-list.cdp-panel .cdp-head { margin-bottom: 10px; }
+.float-list.cdp-panel .cdp-month { font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 18px; font-weight: 500; letter-spacing: -0.015em; }
+.float-list.cdp-panel .cdp-nav { width: 34px; height: 34px; border-radius: 50%; background: #F1F4F7; color: var(--text); }
+.float-list.cdp-panel .cdp-nav:hover { background: #E4E9EF; }
+.float-list.cdp-panel .cdp-grid { row-gap: 2px; }
+.float-list.cdp-panel .cdp-day {
+  width: 40px; height: 40px; justify-self: center; border: none; border-radius: 50%;
+  font-weight: 500; transition: background 0.1s;
+}
+.float-list.cdp-panel .cdp-day:hover:not(:disabled) { background: #F1F5FB; }
+.float-list.cdp-panel .cdp-day.today { box-shadow: inset 0 0 0 2px #1F5EFF; color: #1F5EFF; }
+.float-list.cdp-panel .cdp-day.sel { background: var(--text); color: #fff; box-shadow: none; }
+.float-list.cdp-panel .cdp-day:disabled { color: #B4C2D0; cursor: default; }
+.float-list.cdp-panel .cdp-foot { border-top: 1px solid #EEF1F5; }
+.float-list.cdp-panel .cdp-link:disabled { opacity: 0.4; cursor: default; }
+
+/* Times: a quick list, the likely one already in view. */
+.float-list.tf-list { padding: 6px; gap: 1px; }
+.tf-opt {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 9px 12px; border: none; border-radius: 12px; background: none; text-align: left;
+  font-size: 14.5px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.tf-opt em { font-style: normal; font-size: 12.5px; color: var(--text-2); }
+.tf-opt.on { background: #F1F5FB; }
+.tf-opt.sel { font-weight: 700; }
+.tf-opt.sel::after { content: ''; }
+.tf-none { margin: 0; padding: 10px 12px; font-size: 13.5px; color: var(--text-2); }

@@ -8,6 +8,7 @@ import { fetchChurchMembers } from '../../lib/members';
 import { placeSuggest } from '../../lib/places';
 import { useIsMobile } from '../../lib/useIsMobile';
 import FloatingList from '../../components/FloatingList';
+import DateField from '../../components/DateField';
 import './Modal.css';
 import '../guests/Guests.css';
 import '../../styles/sheetForm.css';
@@ -258,7 +259,7 @@ export default function MemberForm({ member, onClose, onSaved }) {
                 placeholder="Auto-fills from care notes"
               />
             </Field>
-            <CareDatePicker label="Surgery Date" value={form.surgery_date || ''} onChange={v => set('surgery_date', v)} />
+            <DateField label="Surgery Date" value={form.surgery_date || ''} onChange={v => set('surgery_date', v)} />
           </>)}
 
           {key === 'where' && (
@@ -273,7 +274,7 @@ export default function MemberForm({ member, onClose, onSaved }) {
                 <HospitalField value={form.hospital_name || ''} onChange={v => set('hospital_name', v)} />
               </Field>
             )}
-            <CareDatePicker label="Admission Date" value={form.admission_date || ''} onChange={v => set('admission_date', v)} />
+            <DateField label="Admission Date" value={form.admission_date || ''} onChange={v => set('admission_date', v)} />
           </>)}
 
           {key === 'room' && (
@@ -377,105 +378,6 @@ function HospitalField({ value, onChange }) {
           ? <FloatingList anchor={inputRef} open role="listbox">{items}</FloatingList>
           : <div className="cf-ac-menu">{items}</div>;
       })()}
-    </div>
-  );
-}
-
-/* Large in-flow calendar. Expands inside the form (the modal grows), so it
-   can never be clipped small the way the native popup was. */
-function CareDatePicker({ label, value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const trigRef = useRef(null);
-  const floating = !useIsMobile();
-  const [view, setView] = useState(() => {
-    const m = String(value || '').match(/^(\d{4})-(\d{2})/);
-    const now = new Date();
-    return m ? new Date(+m[1], +m[2] - 1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
-  });
-
-  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const today = iso(new Date());
-  const pretty = v => {
-    const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return '';
-    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US',
-      { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-  };
-
-  const first = new Date(view.getFullYear(), view.getMonth(), 1);
-  const daysInMonth = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-  const lead = first.getDay();
-  const cells = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-  const monthLabel = view.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const shift = n => setView(v => new Date(v.getFullYear(), v.getMonth() + n, 1));
-
-  return (
-    <div className="field-group">
-      <span>{label}</span>
-      <button type="button" ref={trigRef} className={`cdp-trigger ${open ? 'open' : ''}`} onClick={() => setOpen(o => !o)}
-        onBlur={() => { if (floating) setTimeout(() => setOpen(false), 120); }}>
-        <Icon d={P.calendar} size={16} />
-        <span className={value ? '' : 'cdp-placeholder'}>{value ? pretty(value) : 'Pick a date…'}</span>
-        <Icon d={P.chevron} size={16} className="cdp-caret" />
-      </button>
-
-      {open && (floating ? (
-        <FloatingList anchor={trigRef} open className="cdp-panel" maxHeight={420}>
-          <div className="cdp-head">
-            <button type="button" className="cdp-nav" onClick={() => shift(-1)} aria-label="Previous month"><Icon d={P.chevL} size={18} /></button>
-            <span className="cdp-month">{monthLabel}</span>
-            <button type="button" className="cdp-nav" onClick={() => shift(1)} aria-label="Next month"><Icon d={P.chevR} size={18} /></button>
-          </div>
-          <div className="cdp-grid cdp-dow">
-            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i}>{d}</span>)}
-          </div>
-          <div className="cdp-grid">
-            {cells.map((d, i) => {
-              if (!d) return <span key={`b${i}`} />;
-              const dv = iso(new Date(view.getFullYear(), view.getMonth(), d));
-              return (
-                <button type="button" key={dv}
-                  className={`cdp-day ${dv === value ? 'sel' : ''} ${dv === today ? 'today' : ''}`}
-                  onClick={() => { onChange(dv); setOpen(false); }}>
-                  {d}
-                </button>
-              );
-            })}
-          </div>
-          <div className="cdp-foot">
-            <button type="button" className="cdp-link" onClick={() => { onChange(today); setOpen(false); setView(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); }}>Today</button>
-            {value && <button type="button" className="cdp-link danger" onClick={() => { onChange(''); setOpen(false); }}>Clear</button>}
-          </div>
-        </FloatingList>
-      ) : (
-        <div className="cdp-panel">
-          <div className="cdp-head">
-            <button type="button" className="cdp-nav" onClick={() => shift(-1)} aria-label="Previous month"><Icon d={P.chevL} size={18} /></button>
-            <span className="cdp-month">{monthLabel}</span>
-            <button type="button" className="cdp-nav" onClick={() => shift(1)} aria-label="Next month"><Icon d={P.chevR} size={18} /></button>
-          </div>
-          <div className="cdp-grid cdp-dow">
-            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i}>{d}</span>)}
-          </div>
-          <div className="cdp-grid">
-            {cells.map((d, i) => {
-              if (!d) return <span key={`b${i}`} />;
-              const dv = iso(new Date(view.getFullYear(), view.getMonth(), d));
-              return (
-                <button type="button" key={dv}
-                  className={`cdp-day ${dv === value ? 'sel' : ''} ${dv === today ? 'today' : ''}`}
-                  onClick={() => { onChange(dv); setOpen(false); }}>
-                  {d}
-                </button>
-              );
-            })}
-          </div>
-          <div className="cdp-foot">
-            <button type="button" className="cdp-link" onClick={() => { onChange(today); setOpen(false); setView(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); }}>Today</button>
-            {value && <button type="button" className="cdp-link danger" onClick={() => { onChange(''); setOpen(false); }}>Clear</button>}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }
