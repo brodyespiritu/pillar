@@ -2,19 +2,16 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import TopNav from '../../components/TopNav';
-import AttendanceFullScreen from './AttendanceFullScreen';
 import { P, Icon } from '../../lib/icons';
 import { fetchMembers, computeStats } from '../../lib/care';
 import { fetchGuests, computeGuestStats } from '../../lib/guests';
-import { fetchChurchMembers } from '../../lib/members';
-import { fetchRecentReads } from '../../lib/attendance';
+import { fetchChurchMembers, isInactive } from '../../lib/members';
 import {
   fetchEvents, eventCoversDay, monthGrid, startOfMonth, addMonths, monthLabel, iso, parseISO, fmtTime, upcomingEvents,
 } from '../../lib/calendar';
 import { fetchThreads } from '../../lib/conversations';
 import { fetchLibrary, fetchContacts } from '../../lib/broadcast';
 import { buildHistory } from '../../lib/smsHistory';
-import { SERVICE_TIMES } from '../services/blocks';
 import { useGlobalSearch } from '../../lib/globalSearch';
 import { useIsMobile } from '../../lib/useIsMobile';
 import HomeMobile from './HomeMobile';
@@ -53,14 +50,6 @@ function sentWhen(at) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/* This Sunday, or the next one once this one's services are over. */
-function nextSunday(now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const ahead = (7 - d.getDay()) % 7;
-  d.setDate(d.getDate() + (ahead === 0 && now.getHours() >= 13 ? 7 : ahead));
-  return d;
-}
-
 export default function HomePage() {
   const { profile } = useAuth();
   const navigate = useNavigate();
@@ -70,9 +59,8 @@ export default function HomePage() {
   const [guests, setGuests]   = useState([]);
   const [events, setEvents]   = useState([]);
   const [memberCount, setMemberCount] = useState(0);
-  const [attendance, setAttendance] = useState(null);   // real reads only — never the sample
+  const [directory, setDirectory] = useState([]);        // for the week's birthdays
   const [texts, setTexts] = useState(null);              // null while loading
-  const [mapOpen, setMapOpen] = useState(false);
   const [focus, setFocus] = useState('all');
   const [q, setQ] = useState('');
 
@@ -80,8 +68,10 @@ export default function HomePage() {
     (async () => {
       const [m, g, e] = await Promise.all([fetchMembers(), fetchGuests(), fetchEvents('church')]);
       setMembers(m); setGuests(g); setEvents(e);
-      try { const cm = await fetchChurchMembers(); if (!cm.missing) setMemberCount(cm.rows.length); } catch { /* ignore */ }
-      try { const real = await fetchRecentReads(6); if (real?.length) setAttendance(real); } catch { /* none yet */ }
+      try {
+        const cm = await fetchChurchMembers();
+        if (!cm.missing) { setMemberCount(cm.rows.length); setDirectory(cm.rows); }
+      } catch { /* ignore */ }
     })();
   }, []);
 
@@ -128,7 +118,6 @@ export default function HomePage() {
           care={care}
           memberCount={memberCount} events={events}
         />
-        {mapOpen && <AttendanceFullScreen onClose={() => setMapOpen(false)} />}
       </>
     );
   }
@@ -213,7 +202,8 @@ export default function HomePage() {
                         <span className="hd-tile-sub">to follow up</span>
                       </span>
                     </button>
-                    <SundayTile attendance={attendance} className={dim('events')} onOpen={() => setMapOpen(true)} />
+                    <BirthdayTile people={directory} className={dim('events')}
+                      onOpen={m => navigate('/members', m ? { state: { openMember: m.id } } : undefined)} />
                   </div>
                 </div>
               </div>
@@ -228,7 +218,6 @@ export default function HomePage() {
         </div>
       </main>
 
-      {mapOpen && <AttendanceFullScreen onClose={() => setMapOpen(false)} />}
     </div>
   );
 }
@@ -363,27 +352,52 @@ function CareTile({ care, onOpen, className = '' }) {
   );
 }
 
-/* "8:30 and 10:30 AM" — the AM/PM said once when every time shares it. */
-function serviceTimes(times = SERVICE_TIMES) {
-  const half = t => (t.match(/\s?(AM|PM)$/i) || [])[1];
-  const same = times.length > 1 && times.every(t => half(t) && half(t) === half(times[0]));
-  if (!same) return times.join(' and ');
-  const bare = times.map(t => t.replace(/\s?(AM|PM)$/i, ''));
-  return `${bare.slice(0, -1).join(', ')} and ${bare[bare.length - 1]} ${half(times[0])}`;
+/*
+ * The week's birthdays (user, 2026-10-21, in place of the Sunday tile: "Change
+ * this to something else"): how many in the directory have one in the next
+ * seven days, and who; with none this week, the next one coming. Pressing it
+ * opens whoever is next.
+ */
+function upcomingBirthdays(people, from = new Date()) {
+  const day0 = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const out = [];
+  for (const m of people) {
+    if (isInactive(m)) continue;
+    const b = String(m.birthday || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!b) continue;
+    let next = new Date(day0.getFullYear(), +b[2] - 1, +b[3]);
+    if (next < day0) next = new Date(day0.getFullYear() + 1, +b[2] - 1, +b[3]);
+    out.push({ m, next, days: Math.round((next - day0) / 864e5) });
+  }
+  return out.sort((a, b) => a.days - b.days || String(a.m.name).localeCompare(String(b.m.name)));
 }
+const firstOf = n => String(n || '').trim().split(/\s+/)[0];
+const namesLine = list => {
+  const names = list.map(x => firstOf(x.m.name));
+  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+};
 
-/* The coming Sunday — its services, and how full the room was last time. */
-function SundayTile({ attendance, onOpen, className = '' }) {
-  const sunday = nextSunday();
-  const last = attendance?.[attendance.length - 1];
+function BirthdayTile({ people, onOpen, className = '' }) {
+  const all = useMemo(() => upcomingBirthdays(people), [people]);
+  const week = all.filter(x => x.days < 7);
+  const today = week.filter(x => x.days === 0);
+  const next = all[0];
   return (
-    <button type="button" className={`hd-tile hd-sunday${className}`} onClick={onOpen}>
-      <span className="hd-tile-top"><span className="hd-tile-label">Sunday</span><span className="hd-tile-open">Room<Icon d={P.arrowRight} size={14} /></span></span>
+    <button type="button" className={`hd-tile hd-bdays${className}`} onClick={() => onOpen(next?.m)}>
+      <span className="hd-tile-top"><span className="hd-tile-label">Birthdays</span><span className="hd-tile-open">Open<Icon d={P.arrowRight} size={14} /></span></span>
       <span className="hd-tile-stack">
-        <span className="hd-num hd-num-date">{sunday.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-        <span className="hd-tile-sub">
-          {last?.total ? `About ${last.total} last time` : serviceTimes()}
-        </span>
+        {week.length > 0 ? (<>
+          <span className="hd-num">{week.length}</span>
+          <span className="hd-tile-sub">
+            {today.length ? `Today: ${namesLine(today)}` : `This week: ${namesLine(week)}`}
+          </span>
+        </>) : next ? (<>
+          <span className="hd-num hd-num-date">{next.next.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+          <span className="hd-tile-sub">Next: {next.m.name}</span>
+        </>) : (<>
+          <span className="hd-num">—</span>
+          <span className="hd-tile-sub">No birthdays in the directory yet</span>
+        </>)}
       </span>
     </button>
   );

@@ -156,4 +156,4 @@ button.hd-tile:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba
 .hd-care-dot.on { background: #1F5EFF; }
 
 .hd-guests { flex: 1 1 0; min-width: 0; padding: 20px; background: #0B3558; color: #fff; }
-.hd-sunday { flex: 1 1 0; min-width: 0; padding: 20px; background: #DCE8FF; color: #0B3558; }
+.hd-bdays { flex: 1 1 0; min-width: 0; padding: 20px; background: #DCE8FF; color: #0B3558; }
