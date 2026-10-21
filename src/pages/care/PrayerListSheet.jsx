@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { fetchMembers } from '../../lib/care';
-import { fetchAccounts } from '../../lib/email';
 import { fetchEmailGroups, createGroup, addGroupEmail } from '../../lib/emailGroups';
 import { confirmDialog } from '../../lib/dialog';
 import { flashSaved } from '../../lib/flash';
@@ -29,7 +28,9 @@ import './PrayerListSheet.css';
  * The list sits in two columns, and the last place in it is a bar to add
  * someone who isn't on the Care List (user, 2026-10-21: "add another
  * horizontal bar with an outline and plus button"). They show a little darker
- * than the people in care, and Save keeps them too.
+ * than the people in care, and Save keeps them too. Each column stacks on its
+ * own, so a note sliding open moves down only what is under it — no gap
+ * beside it (user, 2026-10-21: "Make sure these spaces don't happen").
  *
  * The group can be made right there (user, 2026-10-21: "when selecting a
  * group, allow option to create an email group"): New group asks its name and
@@ -43,6 +44,8 @@ const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim();
 export default function PrayerListSheet({ members: given, onClose }) {
   const { user, profile } = useAuth();
   const sender = profile?.name || '';
+  /* It goes from the church's address; replies come back to whoever sent it. */
+  const replyTo = profile?.email || user?.email || '';
   const [members, setMembers] = useState(given || []);
   const [saved, setSaved] = useState({});              // id → their note as saved (people in care)
   const [extras, setExtras] = useState([]);            // people added by hand: [{ id, name }]
@@ -55,7 +58,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const [step, setStep] = useState(0);
   const [groups, setGroups] = useState(null);          // { name: [{ email, name }] }
   const [missing, setMissing] = useState(false);
-  const [account, setAccount] = useState(null);
   const [group, setGroup] = useState('');
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -64,14 +66,15 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const [draft, setDraft] = useState(null);            // a group being made: { name, people, who, email }
   const [creating, setCreating] = useState(false);
   const whoRef = useRef(null);
+  const addRef = useRef(null);
 
   useEffect(() => { tapOpen(); }, []);
   useEffect(() => {
     let live = true;
     (async () => {
       /* Fresh from the database, so someone added a minute ago is on it. */
-      const [fresh, g, accts, pn, px] = await Promise.all([
-        fetchMembers(), fetchEmailGroups(), fetchAccounts(), fetchPrayerNotes(), fetchPrayerExtras(),
+      const [fresh, g, pn, px] = await Promise.all([
+        fetchMembers(), fetchEmailGroups(), fetchPrayerNotes(), fetchPrayerExtras(),
       ]);
       if (!live) return;
       if (fresh?.length) setMembers(fresh);
@@ -84,7 +87,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
       setNotesMissing(pn.missing || px.missing);
       setGroups(g.groups || {});
       setMissing(!!g.missing);
-      setAccount(accts.find(a => a.app_password) || accts[0] || null);
       const names = Object.keys(g.groups || {});
       const remembered = lastGroup();
       setGroup(names.includes(remembered) ? remembered : names.find(n => /prayer/i.test(n)) || names[0] || '');
@@ -100,6 +102,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const unsaved = people.filter(p => (notes[p.id] || '').trim() !== (saved[p.id] || '').trim());
   const extraChanges = prayerExtrasDiff(savedExtras, extras.map(x => ({ ...x, note: notes[x.id] || '' })));
   const changes = unsaved.length + extraChanges.added.length + extraChanges.changed.length + extraChanges.removed.length;
+  /* The list as it is laid out: everyone, then the add bar. */
+  const cells = [...everyone.map((p, i) => ({ p, i })), { p: null, i: everyone.length }];
   const addName = cleanName(adding);
   const alreadyOn = (addName && everyone.find(p => p.name.toLowerCase() === addName.toLowerCase())) || null;
   const recipients = useMemo(() => (groups?.[group] || []).filter(r => /\S+@\S+\.\S+/.test(r.email || '')), [groups, group]);
@@ -118,6 +122,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
   function addNote(p) {
     tapSelect();
     setOpen(o => ({ ...o, [p.id]: true }));
+    /* The field is already there, folded away; into it as it slides open. */
+    setTimeout(() => document.getElementById(`pl-note-${p.id}`)?.focus({ preventScroll: true }));
   }
   function removeNote(p) {
     tapSelect();
@@ -131,6 +137,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
     tapSelect();
     setExtras(x => [...x, { id: crypto.randomUUID(), name: addName }]);
     setAdding('');
+    /* They take the bar's place, and the bar moves to the other column. */
+    setTimeout(() => addRef.current?.focus({ preventScroll: true }));
   }
   function removeExtra(p) {
     tapSelect();
@@ -224,7 +232,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
     setProgress({ done: 0, total: targets.length, sent: 0, failed: 0 });
     try {
       const res = await sendCareUpdates({
-        account, recipients: targets, subject, text, html: prayerHtml(lines, { sender }),
+        recipients: targets, subject, text, html: prayerHtml(lines, { sender }), replyTo,
         senderName: sender, createdBy: user?.id, onProgress: setProgress,
       });
       rememberGroup(group);
@@ -284,43 +292,53 @@ export default function PrayerListSheet({ members: given, onClose }) {
             {notesMissing && <p className="pl-why">The list can’t be saved until supabase/care-prayer-notes.sql has been run.</p>}
             {people.length === 0 && <p className="pl-empty">Nobody is on the Care List right now.</p>}
             <div className="pl-list">
-              {everyone.map(p => (
-                <div key={p.id} className={`pl-row${p.extra ? ' extra' : ''}${open[p.id] ? ' on' : ''}`}>
-                  <div className="pl-row-top">
-                    <span className="pl-name">{p.name}</span>
-                    <span className="pl-row-tools">
-                      {open[p.id] ? (
-                        <button type="button" className="pl-note-btn ghost" onClick={() => removeNote(p)}>Remove note</button>
-                      ) : (
-                        <button type="button" className="pl-note-btn" onClick={() => addNote(p)}>
-                          <Icon d={P.plus} size={14} />Add note
-                        </button>
-                      )}
-                      {p.extra && (
-                        <button type="button" className="pl-person-x" onClick={() => removeExtra(p)} aria-label={`Take ${p.name} off the prayer list`}>
-                          <Icon d={P.close} size={14} />
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                  {open[p.id] && (
-                    <input className="pl-line-input" value={notes[p.id] || ''} maxLength={300}
-                      autoFocus={!saved[p.id] && !savedExtras.some(x => x.id === p.id && x.note)}
-                      placeholder="e.g. having surgery Thursday"
-                      onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
-                      aria-label={`Note for ${p.name}`} />
-                  )}
+              {/* Two columns, filled across (1 2 / 3 4 …), each stacking on its own.
+                  On a phone they fold into one, and `order` keeps it 1 2 3 4. */}
+              {[0, 1].map(c => (
+                <div key={c} className="pl-col">
+                  {cells.filter((_, i) => i % 2 === c).map(({ p, i }) => p ? (
+                    <div key={p.id} style={{ order: i }} className={`pl-row${p.extra ? ' extra' : ''}${open[p.id] ? ' on' : ''}`}>
+                      <div className="pl-row-top">
+                        <span className="pl-name">{p.name}</span>
+                        <span className="pl-row-tools">
+                          {open[p.id] ? (
+                            <button type="button" className="pl-note-btn ghost" onClick={() => removeNote(p)}>Remove note</button>
+                          ) : (
+                            <button type="button" className="pl-note-btn" onClick={() => addNote(p)}>
+                              <Icon d={P.plus} size={14} />Add note
+                            </button>
+                          )}
+                          {p.extra && (
+                            <button type="button" className="pl-person-x" onClick={() => removeExtra(p)} aria-label={`Take ${p.name} off the prayer list`}>
+                              <Icon d={P.close} size={14} />
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                      {/* Always here, folded away until Add note, so it can slide open and shut. */}
+                      <div className="pl-note" inert={!open[p.id]}>
+                        <div className="pl-note-clip">
+                          <input id={`pl-note-${p.id}`} className="pl-line-input" value={notes[p.id] || ''} maxLength={300}
+                            placeholder="e.g. having surgery Thursday"
+                            onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
+                            aria-label={`Note for ${p.name}`} />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    /* The last place on the list: add someone who isn't on the Care List. */
+                    <form key="add" style={{ order: i }} className={`pl-add${alreadyOn ? ' taken' : ''}`}
+                      onSubmit={e => { e.preventDefault(); addExtra(); }}>
+                      <input ref={addRef} value={adding} maxLength={80} placeholder="Add someone else" aria-label="Add someone to the prayer list"
+                        title={alreadyOn ? `${alreadyOn.name} is already on the list` : undefined}
+                        onChange={e => setAdding(e.target.value)} />
+                      <button type="submit" className="pl-add-btn" disabled={!addName || !!alreadyOn} aria-label="Add to the prayer list">
+                        <Icon d={P.plus} size={18} />
+                      </button>
+                    </form>
+                  ))}
                 </div>
               ))}
-              {/* The last place on the list: add someone who isn't on the Care List. */}
-              <form className={`pl-add${alreadyOn ? ' taken' : ''}`} onSubmit={e => { e.preventDefault(); addExtra(); }}>
-                <input value={adding} maxLength={80} placeholder="Add someone else" aria-label="Add someone to the prayer list"
-                  title={alreadyOn ? `${alreadyOn.name} is already on the list` : undefined}
-                  onChange={e => setAdding(e.target.value)} />
-                <button type="submit" className="pl-add-btn" disabled={!addName || alreadyOn} aria-label="Add to the prayer list">
-                  <Icon d={P.plus} size={18} />
-                </button>
-              </form>
             </div>
             {alreadyOn && <p className="pl-why">{alreadyOn.name} is already on the list.</p>}
           </>) : making ? (<>
@@ -376,13 +394,11 @@ export default function PrayerListSheet({ members: given, onClose }) {
                 </button>
               </div>
             )}
-            {group && (
-              <p className="sf-note">
-                {recipients.length
-                  ? recipients.map(r => r.name || r.email).join(', ')
-                  : `Nobody on ${group} has an email address yet.`}
-              </p>
-            )}
+            {group && !recipients.length && <p className="sf-note">Nobody on {group} has an email address yet.</p>}
+            <p className="pl-from">
+              <Icon d={P.mail} size={15} />
+              <span>From the church’s address, noreply@bethesdaupdates.org.{replyTo && <> Replies come to {replyTo}.</>}</span>
+            </p>
 
             <p className="gf-q">What they’ll get</p>
             <div className="pl-preview">

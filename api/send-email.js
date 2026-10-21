@@ -40,6 +40,10 @@ export default async function handler(req, res) {
   try { b = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); }
   catch { return res.status(400).json({ error: 'Malformed request.' }); }
   const { to, cc, bcc, subject, text, html, attachments } = b;
+  // Where replies go — the staff member sending from the church's no-reply address. One plain
+  // address or nothing: a header built from the request must never carry anything else.
+  const replyTo = typeof b.replyTo === 'string' && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(b.replyTo.trim())
+    ? b.replyTo.trim() : undefined;
 
   // Either the sender's OWN connected account (all of host, user and password come from the
   // request), or the church-wide account from the environment (all of it). Never a mix: a
@@ -77,6 +81,7 @@ export default async function handler(req, res) {
      */
     const info = await transporter.sendMail({
       from: from || user,
+      replyTo,
       to: to || from || user,      // a message needs a To: header even when everyone is BCC'd
       cc: cc || undefined,
       bcc: bcc || undefined,

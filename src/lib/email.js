@@ -115,7 +115,7 @@ export async function fetchMessages(account, folder = 'INBOX') {
   return { sample: true, messages: sampleMessages(folder) };
 }
 
-export async function sendMessage(account, { to, cc, bcc, subject, body, htmlBody, attachments }) {
+export async function sendMessage(account, { to, cc, bcc, subject, body, htmlBody, attachments, replyTo }) {
   // SMTP runs in a Vercel serverless function (same origin) — works in the web
   // app and the desktop app, and reliably holds the TCP socket SMTP needs.
   //
@@ -125,6 +125,7 @@ export async function sendMessage(account, { to, cc, bcc, subject, body, htmlBod
     to, cc: cc || '', bcc: bcc || '', subject,
     text: body || '', html: htmlBody || '',
     attachments: attachments || [],
+    replyTo: replyTo || undefined,
   };
   if (account?.app_password) {
     payload.host = account.smtp_host;
