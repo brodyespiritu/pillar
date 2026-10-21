@@ -132,7 +132,9 @@ export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {
                   <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search staff"
                     aria-label="Search staff" autoFocus={!editing} />
                 </label>
-                <div className="so-people" role="radiogroup" aria-label="Who is off" key={`${page}|${q}`}>
+                {/* Not keyed by the page or search: circles already showing stay put,
+                    and only ones newly shown pop in — typing never replays them. */}
+                <div className="so-people" role="radiogroup" aria-label="Who is off">
                   {onPage.map((x, i) => {
                     const on = x.id === f.staff_id;
                     const [bg, ink] = tintFor(x.name);
@@ -159,6 +161,10 @@ export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {
               </div>
             )}
 
+            {/* The form keeps its full width inside a wrapper that opens from
+                nothing, so nothing in it re-flows while the sheet widens — it is
+                uncovered, not squeezed. */}
+            <div className={`so-out${picked ? ' open' : ''}`}>
             {picked && (
             <div className="so-form">
               {loaded && staff.length === 0 && (
@@ -195,6 +201,7 @@ export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {
               {error && <p className="modal-error">{error}</p>}
             </div>
             )}
+            </div>
           </div>
         </div>
 

@@ -494,23 +494,35 @@ body.cal-dragging .tw-ev { pointer-events: none; }
 .so-none { grid-column: 1 / -1; margin: 8px 4px; font-size: 13.5px; color: var(--text-2); }
 .so-pager { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 13px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .so-pager .cal-round:disabled { opacity: 0.35; cursor: default; }
+.so-out { flex: 1; min-width: 0; }
 .so-form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .so-form .gf-q strong { font-weight: 500; font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-size: 1.12em; }
-@keyframes soOut { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+@keyframes soFade { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 768px) {
-  .modal.sheet.sf.so-sheet { width: 330px; transition: width 0.42s cubic-bezier(0.2, 0.7, 0.2, 1); }
-  .modal.sheet.sf.so-sheet.picked { width: 860px; }
-  .modal.sf .so-person { animation: sfPop 0.24s calc(0.04s + var(--i, 0) * 18ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
-  .modal.sf .so-form { animation: soOut 0.4s 0.14s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  /* The sheet is as wide as what it holds: the circles, then the form's
+     wrapper opening from 0 to its full width. Only that wrapper's width moves;
+     the form inside is already its final size, so it is revealed, not
+     re-laid-out, and simply fades up as it comes. */
+  .modal.sheet.sf.so-sheet { width: auto; }
+  .so-grid { gap: 0; }
+  .so-out {
+    flex: none; width: 0; margin-left: 0; overflow: hidden;
+    transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), margin-left 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .so-out.open { width: 540px; margin-left: 28px; }
+  .so-out .so-form { width: 540px; animation: soFade 0.35s 0.12s ease backwards; }
+  .modal.sf.so-sheet.picked .modal-foot .btn-primary { animation: soFade 0.3s 0.2s ease backwards; }
+  .modal.sf .so-person { animation: sfPop 0.22s calc(0.03s + var(--i, 0) * 16ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 }
 /* A phone: the circles become one row to swipe along, above the form. */
 @media (max-width: 767px) {
   .so-grid { flex-direction: column; gap: 16px; }
+  .so-out { width: 100%; }
   .so-left { width: 100%; }
   .so-people { display: flex; overflow-x: auto; min-height: 0; gap: 6px; }
   .so-person { flex: 0 0 72px; }
 }
-@media (prefers-reduced-motion: reduce) { .so-av { transition: none; } .modal.sf .so-person, .modal.sf .so-form { animation: none; } .modal.sheet.sf.so-sheet { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .so-av, .so-out { transition: none; } .modal.sf .so-person, .so-out .so-form, .modal.sf.so-sheet .modal-foot .btn-primary { animation: none; } }
 /* Full day or part of it: the toolbar's segment control, as a question. */
 .so-seg { display: flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; }
 .so-seg button {
