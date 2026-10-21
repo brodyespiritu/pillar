@@ -101,8 +101,11 @@ export async function createTimeOff(row) {
   return supabase.from('time_off_requests').insert(row).select().single();
 }
 
-/* Inclusive day count for a PTO request (0.5 for half days) */
+/* Inclusive day count for a PTO request (0.5 for half days). A request made
+   from someone's profile says what it costs already — part of a day in
+   quarter days (lib/staffOff ptoCost) — and that is what it takes. */
 export function ptoDays(r) {
+  if (Number(r.pto_days) > 0) return Number(r.pto_days);
   if (r.half_day) return 0.5;
   if (!r.start_date || !r.end_date) return 1;
   const ms = new Date(r.end_date) - new Date(r.start_date);

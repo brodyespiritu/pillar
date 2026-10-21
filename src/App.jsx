@@ -22,6 +22,7 @@ import SmsPage from './pages/sms/SmsPage';
 import MembersPage from './pages/members/MembersPage';
 import ReportsPage from './pages/reports/ReportsPage';
 import TimecardPage from './pages/timecard/TimecardPage';
+import ProfilePage from './pages/profile/ProfilePage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
 import AppHomePage from './pages/app/HomePage';
@@ -124,6 +125,7 @@ export default function App() {
         <Route path="/members"  element={<MembersPage />} />
         <Route path="/reports"  element={<ReportsPage />} />
         <Route path="/timecard" element={<TimecardPage />} />
+        <Route path="/profile"  element={<ProfilePage />} />
         <Route path="/services" element={<ServicePlanner />} />
 
         {/* Bethesda App admin — gated to admins only */}

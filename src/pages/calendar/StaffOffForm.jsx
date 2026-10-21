@@ -3,7 +3,7 @@ import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { confirmDialog } from '../../lib/dialog';
 import { fetchStaff, updateStaff } from '../../lib/admin';
-import { saveStaffOff, deleteStaffOff, staffOffSaveError, isPartOfDay } from '../../lib/staffOff';
+import { saveStaffOff, deleteStaffOff, staffOffSaveError, isPartOfDay, ptoCost, fmtDays } from '../../lib/staffOff';
 import { iso } from '../../lib/calendar';
 import { useCountUp } from '../../lib/useCountUp';
 import DateField from '../../components/DateField';
@@ -32,25 +32,6 @@ const initialsOf = n => String(n || '').trim().split(/\s+/).map(w => w[0]).slice
 const TINTS = [['#DCE8FF', '#1A3F8F'], ['#E3F6EF', '#065F46'], ['#FDF2DC', '#7A4304'], ['#EFE9FE', '#5B21B6'], ['#FDE5E9', '#9F1239'], ['#E0F3FC', '#075985']];
 const tintFor = n => TINTS[[...String(n || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
 
-/*
- * What a stretch of time off costs in PTO days (user, 2026-10-21: "have number
- * of PTO days remaining … the system should immediately calculate that").
- * Whole days count every day from the first to the last, as Admin's own count
- * does; part of a day counts its hours against an 8-hour day, to the nearest
- * quarter day (9 AM–1 PM is half a day).
- */
-const WORKDAY_HOURS = 8;
-function ptoCost({ part, start_date, end_date, start_time, end_time }) {
-  if (part) {
-    const mins = (toMin(end_time) ?? 0) - (toMin(start_time) ?? 0);
-    if (mins <= 0) return 0;
-    return Math.min(1, Math.max(0.25, Math.round((mins / 60 / WORKDAY_HOURS) * 4) / 4));
-  }
-  if (!start_date) return 0;
-  const a = new Date(`${start_date}T12:00:00`), b = new Date(`${end_date || start_date}T12:00:00`);
-  return Math.max(1, Math.round((b - a) / 864e5) + 1);
-}
-const fmtDays = n => String(Math.round(n * 4) / 4 || 0);   // quarter days; never "-0"
 
 
 export default function StaffOffForm({ initialDate, entry, onClose, onSaved }) {

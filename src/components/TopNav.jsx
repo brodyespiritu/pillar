@@ -11,7 +11,7 @@ import './TopNav.css';
 const PAGE_LABELS = {
   '/': 'Home', '/cares': 'Care List', '/guests': 'Guest List',
   '/calendar': 'Calendar', '/email': 'Email', '/admin': 'Admin', '/rsvps': 'RSVP',
-  '/members': 'Directory', '/cares/texts': 'Care Texts',
+  '/members': 'Directory', '/cares/texts': 'Care Texts', '/profile': 'Your profile',
 };
 
 /*
@@ -236,11 +236,16 @@ export default function TopNav() {
             )}
 
             <div className="tn-pcard">
-              <span className="tn-pcard-ava" aria-hidden="true">{initials}</span>
-              <span className="tn-pcard-id">
-                <span className="tn-pcard-name">{profile?.name || 'Signed in'}</span>
-                {profile?.email && <span className="tn-pcard-email">{profile.email}</span>}
-              </span>
+              {/* Who is signed in opens their profile — their PTO and time off. */}
+              <button type="button" className="tn-pcard-me" onClick={() => closePanel(() => navigate('/profile'))}
+                aria-current={location.pathname === '/profile' ? 'page' : undefined}>
+                <span className="tn-pcard-ava" aria-hidden="true">{initials}</span>
+                <span className="tn-pcard-id">
+                  <span className="tn-pcard-name">{profile?.name || 'Signed in'}</span>
+                  <span className="tn-pcard-email">{profile?.email || 'Your profile'}</span>
+                </span>
+                <Icon d={P.chevR} size={18} className="tn-pcard-go" />
+              </button>
               <button type="button" className="tn-pcard-out" onClick={() => closePanel(() => signOut())}>
                 <Icon d={P.lock} size={15} />Sign out
               </button>
