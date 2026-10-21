@@ -6,8 +6,10 @@ import { fetchChurchMembers, initials, isHiddenProspect, isInactive, isArchived,
 import { fetchContacts, fetchGroups, fetchMemberships } from '../../lib/broadcast';
 import { normPhone, formatPhone } from '../../lib/conversations';
 import { printHtml } from '../../lib/printDoc';
+import { useCountUp } from '../../lib/useCountUp';
+import Segmented from '../../components/Segmented';
+import FloatingList from '../../components/FloatingList';
 import { buildReportDoc, buildDeaconRosterDoc } from './reportDoc';
-import '../home/HomePage.css';
 import './reports.css';
 
 /*
@@ -20,14 +22,25 @@ const LISTS = {
   Inactive:  isInactive,
 };
 
-/* Grouped query fields (mirrors Realm's report field picker). */
 /* Everyone on the texting list. Not a member field — it reads sms_contacts,
    which is a different set of people from the directory. */
 const SMS_FIELD = 'SMS';
+/* Every deacon and the households they shepherd. */
+const DEACONS_FIELD = 'Deacon roster';
 
+/*
+ * Reports in the new look (user, 2026-10-21: "redesign the reports page to our
+ * new system"): a large title with one picker beside it, and whatever is
+ * chosen listed in one white card, with Print beside it. No tiles ("Remove the
+ * large boxes for reports. Its not needed") — the lists that are always wanted
+ * lead the picker instead.
+ */
+const labelOf = f => (f === SMS_FIELD ? 'Texting list' : f);
+
+/* Grouped query fields (mirrors Realm's report field picker): first the lists,
+   which show everyone at once, then what is searched by a value. */
 const FIELD_GROUPS = [
-  { label: 'Status', options: Object.keys(LISTS) },
-  { label: 'Communication', options: [SMS_FIELD] },
+  { label: 'Lists', options: [...Object.keys(LISTS), SMS_FIELD, DEACONS_FIELD] },
   { label: 'Account', options: [
     'Date Last Logged In', 'Date Marked Inactive', 'Individual Status', 'Profile',
   ] },
@@ -112,6 +125,7 @@ export default function ReportsPage() {
   const [groups, setGroups] = useState([]);
   const [memberships, setMemberships] = useState([]);
   const ddRef = useRef(null);
+  const listRef = useRef(null);
 
   useEffect(() => { fetchChurchMembers().then(d => setMembers(d.rows || [])); }, []);
   useEffect(() => { fetchContacts().then(d => setContacts(d.rows || [])); }, []);
@@ -123,7 +137,10 @@ export default function ReportsPage() {
   // Close the menu on outside click or Escape.
   useEffect(() => {
     if (!open) return;
-    const onDoc = e => { if (ddRef.current && !ddRef.current.contains(e.target)) setOpen(false); };
+    const onDoc = e => {
+      if (ddRef.current?.contains(e.target) || listRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
     const onKey = e => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
@@ -168,6 +185,10 @@ export default function ReportsPage() {
     };
   }, [groups, memberships, contacts]);
   const isSms = field === SMS_FIELD;
+  const isDeacons = field === DEACONS_FIELD;
+  /* A list (a tile) shows everyone at once and filters by name; anything else
+     is searched by a value, with a condition. */
+  const isList = !!listFilter || isSms || isDeacons;
   const query = q.trim().toLowerCase();
 
   /* A member row for each texting contact where one exists, so the list can
@@ -217,7 +238,44 @@ export default function ReportsPage() {
     return out;
   }, [members, field, query, op, accessor, listFilter, groupsOf]);
 
-  const shown = isSms ? smsResults : results;
+  /*
+   * The deacon roster — every deacon and the households they shepherd.
+   *
+   * Its own tile: it lists the deacons, and Print gives the whole roster with
+   * every household, so it never depends on anyone having searched the right
+   * way first.
+   */
+  const deaconRoster = useMemo(() => {
+    const assigned = members.filter(m => m.deacon_id && !isArchived(m));
+    const ids = [...new Set(assigned.map(m => m.deacon_id))];
+    const byId = new Map(members.map(m => [m.id, m]));
+
+    return ids
+      .map(id => byId.get(id))
+      .filter(Boolean)
+      .map(d => ({
+        id: d.id,
+        photo_url: d.photo_url,
+        name: d.name || '(no name)',
+        phone: formatPhone(d.phone) || '',
+        /* Grouped into households, so a family of four reads as one visit. */
+        households: groupByFamily(assignedToDeacon(assigned, d.id)).map(g => ({
+          label: g.label,
+          members: g.members.map(m => ({ name: m.name || '', phone: formatPhone(m.phone) || '' })),
+        })),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }, [members]);
+
+  const deaconResults = useMemo(() => {
+    if (!isDeacons) return [];
+    return deaconRoster
+      .filter(d => !query || d.name.toLowerCase().includes(query))
+      .map(d => ({ m: d, val: d.phone, households: d.households.length }));
+  }, [isDeacons, query, deaconRoster]);
+
+  const shown = isSms ? smsResults : isDeacons ? deaconResults : results;
+  const shownCount = useCountUp(shown.length);
 
   /* The list as printed — the whole set, not the 60 the screen caps at. */
   function print() {
@@ -237,193 +295,136 @@ export default function ReportsPage() {
     printHtml(html, { filename });
   }
 
-  /*
-   * The deacon roster — every deacon and the households they shepherd.
-   *
-   * Stands apart from the Print button above, which prints whatever the filters
-   * are showing. This one always prints the same thing, so it does not depend on
-   * anyone having searched the right way first.
-   */
-  const deaconRoster = useMemo(() => {
-    const assigned = members.filter(m => m.deacon_id && !isArchived(m));
-    const ids = [...new Set(assigned.map(m => m.deacon_id))];
-    const byId = new Map(members.map(m => [m.id, m]));
-
-    return ids
-      .map(id => byId.get(id))
-      .filter(Boolean)
-      .map(d => ({
-        name: d.name || '(no name)',
-        phone: formatPhone(d.phone) || '',
-        /* Grouped into households, so a family of four reads as one visit. */
-        households: groupByFamily(assignedToDeacon(assigned, d.id)).map(g => ({
-          label: g.label,
-          members: g.members.map(m => ({ name: m.name || '', phone: formatPhone(m.phone) || '' })),
-        })),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  }, [members]);
-
   function printRoster() {
     const { html, filename } = buildDeaconRosterDoc({ deacons: deaconRoster });
     printHtml(html, { filename });
   }
 
   const openMember = m => navigate('/members', { state: { openMember: m.id } });
+  const title = labelOf(field);
+  const subFor = ({ m, val, contact, households }) => (
+    isDeacons ? [`${households} ${households === 1 ? 'household' : 'households'}`, val].filter(Boolean).join(' · ')
+      : isSms ? [val, contact?.email || m.email].filter(Boolean).join(' · ')
+      /* "Inactive: Ed Inactive" says nothing — for a list, show how to reach them instead. */
+      : listFilter ? ([m.email, m.phone].filter(Boolean).join(' · ') || 'No contact details on file')
+      : `${field}: ${Array.isArray(val) ? val.join(', ') : val}`
+  );
 
   return (
-    <div className="hp2-wrap">
+    <div className="rp-wrap">
       <TopNav />
-      <main className="hp2-scroll">
-
-        {/* ── Hero (grey) ── */}
-        <section className="hero">
-          <div className="hero-inner">
-            <span className="hero-pill">Reporting</span>
-            <h1 className="hero-title">Reports</h1>
-            <p className="hero-sub">
-              Search your congregation by any field — pick one below, then type to
-              find matching members.
-            </p>
-
-            {/* Custom field dropdown */}
-            <div className="rp-field" ref={ddRef}>
-              <button
-                type="button"
-                className={`rp-trigger ${open ? 'open' : ''} ${field ? '' : 'placeholder'}`}
-                onClick={() => setOpen(o => !o)}
-                aria-haspopup="listbox"
-                aria-expanded={open}
-              >
-                <span className="rp-trigger-label">{field || 'Choose a field…'}</span>
-                <Icon d={P.chevron} size={18} className="rp-trigger-ic" />
-              </button>
-
+      <main className="rp-scroll">
+        <div className="rp-container">
+          {/* ── Title, and searching by any field ── */}
+          <header className="rp-hero">
+            <div className="rp-hero-l">
+              <span className="rp-pill">Reporting</span>
+              <h1 className="rp-title">Church <em>Reports</em></h1>
+            </div>
+            <div className="rp-find">
+              <div className="rp-field" ref={ddRef}>
+                <button type="button" className={`rp-trigger${open ? ' open' : ''}${field ? '' : ' placeholder'}`}
+                  onClick={() => setOpen(o => !o)} aria-haspopup="listbox" aria-expanded={open}>
+                  <Icon d={P.search} size={18} className="rp-trigger-search" />
+                  <span className="rp-trigger-label">{field ? labelOf(field) : 'Choose a list or a field…'}</span>
+                  <Icon d={P.chevron} size={18} className="rp-trigger-ic" />
+                </button>
+              </div>
               {open && (
-                <div className="rp-menu" role="listbox">
-                  {FIELD_GROUPS.map(g => (
-                    <div className="rp-group" key={g.label}>
-                      <p className="rp-group-label">{g.label}</p>
-                      {g.options.map(o => (
-                        <button
-                          key={o}
-                          type="button"
-                          role="option"
-                          aria-selected={field === o}
-                          className={`rp-option ${field === o ? 'selected' : ''}`}
-                          onClick={() => choose(o)}
-                        >
-                          {o}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
+                <FloatingList anchor={ddRef} open className="rp-menu" maxHeight={340} role="listbox">
+                  <div ref={listRef}>
+                    {FIELD_GROUPS.map(g => (
+                      <div className="rp-group" key={g.label}>
+                        <p className="rp-group-label">{g.label}</p>
+                        {g.options.map(o => (
+                          <button key={o} type="button" role="option" aria-selected={field === o}
+                            className={`rp-option${field === o ? ' selected' : ''}`} onClick={() => choose(o)}>
+                            {labelOf(o)}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </FloatingList>
+              )}
+              {/* Chosen a field: how to match, and what to match — it comes in under the field. */}
+              {field && !isList && (
+                <div className="rp-clause" key={field}>
+                  <Segmented label="Condition" options={OPERATORS.map(o => ({ key: o, label: o.replace(/^./, c => c.toUpperCase()) }))}
+                    value={op} onChange={setOp} />
+                  <div className="rp-value">
+                    <input value={q} onChange={e => setQ(e.target.value)} placeholder={`${field}…`} aria-label={`${field} ${op}`}
+                      autoComplete="off" autoFocus />
+                    {q && <button type="button" className="rp-clear" onClick={() => setQ('')} aria-label="Clear"><Icon d={P.close} size={16} /></button>}
+                  </div>
                 </div>
               )}
             </div>
+          </header>
 
-            {/* An "If <field> <operator>" clause animates in, search bar to its right */}
-            {field && (
-              <div className="rp-clause" key={field}>
-                <div className="rp-if">
-                  <span className="rp-if-kw">{listFilter || isSms ? 'Showing' : 'If'}</span>
-                  <span className="rp-if-field">{field}</span>
-                  {/* "starts with" is meaningless for a list — it's already the whole set. */}
-                  {!listFilter && !isSms && (
-                    <select className="rp-if-op" value={op} onChange={e => setOp(e.target.value)} aria-label="Condition">
-                      {OPERATORS.map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
+          {/* ── Whatever is chosen ── */}
+          {field ? (
+            <section className="rp-results">
+              <div className="rp-results-head">
+                <h2 className="rp-results-title">
+                  {title}
+                  {!isList && query && <span className="rp-results-what">{op} “{q.trim()}”</span>}
+                  {(isList || query) && <span className="rp-count">{shownCount}{!isList && shown.length === MAX_RESULTS ? '+' : ''}</span>}
+                </h2>
+                <div className="rp-results-tools">
+                  {/* A list filters by name, here beside it; a field search has its value up top. */}
+                  {isList && (
+                    <div className="rp-filter">
+                      <Icon d={P.search} size={16} className="rp-filter-ic" />
+                      <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Filter by name"
+                        aria-label={`Filter ${title} by name`} />
+                    </div>
                   )}
-                  {(listFilter || isSms) && <span className="rp-if-count">{shown.length}</span>}
-                </div>
-                <div className="rp-search">
-                  <Icon d={P.search} size={19} />
-                  <input
-                    value={q}
-                    onChange={e => setQ(e.target.value)}
-                    placeholder={listFilter || isSms ? 'Filter by name…' : 'Value…'}
-                    autoComplete="off"
-                    autoFocus
-                  />
-                  {q && <button type="button" className="hero-search-x" onClick={() => setQ('')} aria-label="Clear"><Icon d={P.close} size={16} /></button>}
+                  {shown.length > 0 && (
+                    <button type="button" className="rp-chip" onClick={isDeacons ? printRoster : print}
+                      title={isDeacons ? `Print all ${deaconRoster.length} deacons and their households` : `Print this list of ${shown.length}`}>
+                      <Icon d={P.print} size={16} />{isDeacons ? 'Print roster' : 'Print'}
+                    </button>
+                  )}
                 </div>
               </div>
-            )}
 
-            {/* Under the fields, because it prints whatever they are showing. */}
-            {shown.length > 0 && (
-              <button type="button" className="rp-print" onClick={print}
-                      title={`Print this list of ${shown.length}`}>
-                <Icon d={P.print} size={18} />
-                <span>Print</span>
-              </button>
-            )}
-
-            {/* Always available: it does not depend on the filters above. */}
-            {deaconRoster.length > 0 && (
-              <button type="button" className="rp-print ghost" onClick={printRoster}
-                      title={`Print all ${deaconRoster.length} deacons and their families`}>
-                <Icon d={P.print} size={18} />
-                <span>Print deacon roster</span>
-              </button>
-            )}
-          </div>
-        </section>
-
-        {/* ── Results (below the grey) ── */}
-        <section className="roles">
-          <div className="roles-inner">
-            {isSms && shown.length === 0 && (
-              <p className="rp-note">
-                {query
-                  ? `Nobody on the texting list matches “${q.trim()}”.`
-                  : 'Nobody is on the texting list yet. Add people from the SMS page, under Contacts.'}
-              </p>
-            )}
-            {field && !accessor && !listFilter && !isSms && (
-              <p className="rp-note">“{field}” isn’t in your imported data yet. Try First Name, Last Name, Email, Phone Number, Address, or Family Name.</p>
-            )}
-            {listFilter && results.length === 0 && (
-              <p className="rp-note">
-                {query
-                  ? `No one in ${field} matches “${q.trim()}”.`
-                  : `Nobody is marked ${field.toLowerCase()} right now. Mark someone from their member profile — the ⋯ menu.`}
-              </p>
-            )}
-            {field && accessor && !listFilter && !isSms && !query && (
-              <p className="rp-note">Type above to search members by {field.toLowerCase()}.</p>
-            )}
-            {field && accessor && !listFilter && !isSms && query && results.length === 0 && (
-              <p className="rp-note">No members match “{q.trim()}” in {field}.</p>
-            )}
-            {shown.length > 0 && (
-              <div className="rp-results">
-                <p className="rp-results-count">{shown.length}{!isSms && shown.length === MAX_RESULTS ? '+' : ''} {shown.length === 1 ? 'match' : 'matches'}</p>
-                {shown.map(({ m, val, contact }) => (
-                  <button key={m.id} type="button" className="rp-result"
-                    onClick={() => String(m.id).startsWith('sms-') ? null : openMember(m)}>
-                    <span className="rp-result-avatar">
-                      {m.photo_url ? <img src={m.photo_url} alt="" /> : <span>{initials(m.name)}</span>}
-                    </span>
-                    <span className="rp-result-text">
-                      <span className="rp-result-name">{m.name}</span>
-                      {/* "Inactive: Ed Inactive" says nothing — for a list, show
-                          how to reach them instead. */}
-                      <span className="rp-result-sub">
-                        {isSms
-                          ? ([val, contact?.email || m.email].filter(Boolean).join(' · '))
-                          : listFilter
-                            ? ([m.email, m.phone].filter(Boolean).join(' · ') || 'No contact details on file')
-                            : `${field}: ${val}`}
-                      </span>
-                    </span>
-                    <Icon d={P.chevR} size={16} className="rp-result-caret" />
-                  </button>
-                ))}
+              <div className="rp-card">
+                {shown.length > 0 ? (
+                  /* Keyed by what is listed, so a new list deals its rows in again. */
+                  <div className="rp-rows" key={`${field}-${op}`}>
+                    {shown.map((r, i) => (
+                      <button key={r.m.id} type="button" className="rp-row" style={{ '--d': `${Math.min(i, 16) * 25}ms` }}
+                        onClick={() => (String(r.m.id).startsWith('sms-') ? null : openMember(r.m))}
+                        disabled={String(r.m.id).startsWith('sms-')}>
+                        <span className="rp-av">{r.m.photo_url ? <img src={r.m.photo_url} alt="" /> : <span>{initials(r.m.name)}</span>}</span>
+                        <span className="rp-row-text">
+                          <span className="rp-row-name">{r.m.name}</span>
+                          <span className="rp-row-sub">{subFor(r)}</span>
+                        </span>
+                        {!String(r.m.id).startsWith('sms-') && <Icon d={P.chevR} size={16} className="rp-row-go" />}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rp-state">
+                    {isSms ? (query ? `Nobody on the texting list matches “${q.trim()}”.` : 'Nobody is on the texting list yet. Add people from the Texting page, under Contacts.')
+                      : isDeacons ? (query ? `No deacon matches “${q.trim()}”.` : 'No deacons have households yet. Assign them in the Directory, under Manage groups.')
+                      : listFilter ? (query ? `No one in ${field} matches “${q.trim()}”.` : `Nobody is marked ${field.toLowerCase()} right now. Change it from someone's profile, in the ⋯ menu.`)
+                      : !accessor ? `“${field}” isn’t in your imported data yet. Try First Name, Last Name, Email, Phone Number, Address, Family Name or Group.`
+                      : !query ? `Type above to search members by ${field.toLowerCase()}.`
+                      : `No members match “${q.trim()}” in ${field}.`}
+                  </p>
+                )}
               </div>
-            )}
-          </div>
-        </section>
+            </section>
+          ) : (
+            <div className="rp-empty">
+              <p className="rp-empty-title">Choose a list or a field above</p>
+              <p className="rp-empty-sub">Prospects, Inactive, the texting list and the deacon roster show everyone at once; any other field searches the congregation.</p>
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );

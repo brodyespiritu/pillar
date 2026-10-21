@@ -1,117 +1,151 @@
-/* ═══ Reports — custom field dropdown ═══ */
-.rp-field { position: relative; max-width: 480px; margin: 34px auto 0; text-align: left; }
-
-.rp-trigger {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: #fff; border: 1px solid var(--border); border-radius: 16px;
-  padding: 15px 18px; font-size: 16px; font-weight: 500; color: var(--text);
-  box-shadow: 0 6px 22px rgba(11,53,88,0.07); cursor: pointer;
-  transition: border-color 0.14s, box-shadow 0.14s;
+/* ═══ Reports (user, 2026-10-21: "redesign the reports page to our new system") ═══
+   The Care List's look: a large "Church Reports" with one picker beside it —
+   the lists first, then any field — and whatever is chosen in one white card. */
+.rp-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
+.rp-scroll { flex: 1; overflow-y: auto; }
+.rp-container {
+  max-width: 1240px; margin: 0 auto; padding: 36px 48px 72px;
+  display: flex; flex-direction: column; gap: 32px;
 }
-.rp-trigger:hover { border-color: #C6D5EC; }
-.rp-trigger.open { border-color: var(--accent); box-shadow: 0 8px 26px rgba(0,107,255,0.16); }
-.rp-trigger.placeholder { color: var(--text-3); }
-.rp-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rp-trigger-ic { flex-shrink: 0; color: var(--text-3); transition: transform 0.16s; }
+
+/* ── Title, and searching by any field ── */
+.rp-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px 48px; }
+.rp-hero-l { flex: 1 1 420px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.rp-pill { padding: 7px 14px; border-radius: 999px; background: #E8ECF1; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.rp-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 96px; font-weight: 500;
+  line-height: 0.95; letter-spacing: -0.05em; color: var(--text);
+}
+.rp-title em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.1em; letter-spacing: -0.015em;
+}
+
+.rp-find { flex: 0 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.rp-field { position: relative; }
+.rp-trigger {
+  width: 100%; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 18px 0 20px;
+  border: 1px solid #E2E7EC; border-radius: 999px; background: var(--surface);
+  font-size: 15.5px; font-weight: 500; color: var(--text); text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.rp-trigger:hover { border-color: #CBD5E1; }
+.rp-trigger.open { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.1); }
+.rp-trigger.placeholder .rp-trigger-label { color: var(--text-2); font-weight: 400; }
+.rp-trigger-search { flex: none; color: var(--text-2); }
+.rp-trigger-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-trigger-ic { flex: none; color: var(--text-2); transition: transform 0.18s; }
 .rp-trigger.open .rp-trigger-ic { transform: rotate(180deg); }
 
-/* Menu — capped to ~5 rows, then scrolls */
-.rp-menu {
-  position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 60;
-  background: #fff; border: 1px solid var(--border); border-radius: 14px;
-  box-shadow: 0 18px 44px rgba(11,53,88,0.18); padding: 6px;
-  max-height: 216px; overflow-y: auto;
-  animation: rp-menu-in 0.15s ease;
-}
-@keyframes rp-menu-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
-
-.rp-group-label {
-  font-size: 12px; font-weight: 700; color: #0B3558; letter-spacing: 0.2px;
-  padding: 10px 12px 4px;
-}
-.rp-group:first-child .rp-group-label { padding-top: 4px; }
-
+/* The fields, floating over everything (components/FloatingList draws the box). */
+.rp-group-label { margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.rp-group:first-child .rp-group-label { padding-top: 6px; }
 .rp-option {
-  width: 100%; display: block; text-align: left; background: none; border: none;
-  padding: 9px 12px; border-radius: 8px; font-size: 14px; color: var(--text);
-  cursor: pointer; transition: background 0.12s;
+  display: block; width: 100%; padding: 10px 12px; border: none; border-radius: 12px; background: none;
+  font-size: 14.5px; color: var(--text); text-align: left; cursor: pointer; transition: background 0.12s;
 }
-.rp-option:hover { background: var(--surface-2); }
-.rp-option.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rp-option:hover { background: #F5F6F8; }
+.rp-option.selected { background: #EEF3FF; color: #1F5EFF; font-weight: 600; }
 
-/* "If <field> <operator>" clause + search — animates in once a field is chosen */
-.rp-clause {
-  display: flex; align-items: stretch; gap: 12px; max-width: 620px; margin: 16px auto 0;
-  animation: rp-search-in 0.24s ease;
+/* How to match, and what to match. */
+.rp-clause { display: flex; flex-direction: column; gap: 8px; animation: rpRise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.rp-clause .seg { width: 100%; display: grid; }
+.rp-clause .seg button { height: 38px; padding: 0 10px; font-size: 13.5px; }
+.rp-value {
+  display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 10px 0 20px;
+  border: 1px solid #E2E7EC; border-radius: 999px; background: var(--surface);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-@keyframes rp-search-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+.rp-value:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.1); }
+.rp-value input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 15.5px; color: var(--text); }
+.rp-value input::placeholder { color: var(--text-2); }
+.rp-clear {
+  flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; background: #EEF2F5; color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+}
+.rp-clear:hover { background: #E2E8EE; }
 
-.rp-if {
-  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
-  background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 0 14px 0 12px;
-  box-shadow: 0 6px 22px rgba(11,53,88,0.07); white-space: nowrap;
+/* ── Whatever is chosen ── */
+.rp-results { display: flex; flex-direction: column; gap: 18px; }
+.rp-results-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.rp-results-title {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px;
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 44px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.035em; color: var(--text);
 }
-.rp-if-kw {
-  font-size: 13px; font-weight: 800; color: var(--accent);
-  background: var(--accent-soft); padding: 5px 12px; border-radius: 999px;
+.rp-results-what {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.05em; letter-spacing: -0.01em; color: var(--text-2);
 }
-.rp-if-field { font-size: 15px; font-weight: 700; color: var(--text); }
-.rp-if-op {
-  border: none; background: var(--surface-2); border-radius: 9px; padding: 7px 10px;
-  font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer;
+.rp-count { color: #5F7690; font-variant-numeric: tabular-nums; }
+.rp-results-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rp-filter { position: relative; width: 260px; max-width: 100%; display: flex; align-items: center; }
+.rp-filter-ic { position: absolute; left: 16px; color: var(--text-2); pointer-events: none; }
+.rp-filter input {
+  width: 100%; height: 44px; box-sizing: border-box; padding: 0 16px 0 40px;
+  border: 1px solid #E2E7EC; border-radius: 999px; background: var(--surface); font-size: 14px; color: var(--text);
 }
-.rp-if-op { padding-right: 30px; }   /* room for the global chevron */
-.rp-if-op:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+.rp-filter input:focus { outline: none; border-color: var(--accent); }
+.rp-filter input::placeholder { color: var(--text-2); }
+.rp-filter input::-webkit-search-cancel-button { display: none; }
+.rp-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 18px; border: none; border-radius: 999px;
+  background: var(--text); font-size: 14px; font-weight: 600; color: #fff; transition: background 0.12s;
+}
+.rp-chip:hover { background: #082A47; }
 
-.rp-search {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
-  background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 14px 18px;
-  box-shadow: 0 6px 22px rgba(11,53,88,0.07); color: var(--text-3);
+.rp-card { padding: 8px; border-radius: 28px; background: var(--surface); }
+.rp-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 2px 8px; }
+.rp-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 12px 14px;
+  border: none; border-radius: 18px; background: none; text-align: left; cursor: pointer;
+  transition: background 0.12s;
+  animation: rpRow 0.4s calc(0.05s + var(--d, 0ms)) cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
-.rp-search input { flex: 1; min-width: 0; border: none; background: none; font-size: 16px; font-weight: 500; color: var(--text); }
-.rp-search input::placeholder { color: var(--text-3); font-weight: 500; }
+.rp-row:hover:not(:disabled) { background: #F5F6F8; }
+.rp-row:disabled { cursor: default; }
+.rp-av {
+  flex: none; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: #DCE8FF; color: var(--text);
+  display: flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 700;
+}
+.rp-av img { width: 100%; height: 100%; object-fit: cover; }
+.rp-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rp-row-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-row-sub { font-size: 13.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rp-row-go { flex: none; color: var(--text-2); transition: transform 0.14s; }
+.rp-row:hover .rp-row-go { transform: translateX(2px); }
+.rp-state { margin: 0; padding: 48px 24px; text-align: center; font-size: 15px; line-height: 1.6; color: var(--text-2); }
 
-@media (max-width: 620px) {
-  .rp-clause { flex-direction: column; }
-  .rp-if { justify-content: flex-start; padding: 10px 12px; }
-}
+/* ── Nothing chosen yet ── */
+.rp-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 20px; text-align: center; }
+.rp-empty-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
+.rp-empty-sub { margin: 0; font-size: 14px; color: var(--text-2); }
 
-/* Results (below the grey) */
-.rp-note { font-size: 15px; color: var(--text-3); text-align: center; margin-top: 8px; }
-.rp-results { max-width: 560px; margin: 0 auto; text-align: left; }
-.rp-results-count { font-size: 13px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); margin-bottom: 12px; }
-.rp-result {
-  width: 100%; display: flex; align-items: center; gap: 13px; padding: 12px 14px; margin-bottom: 8px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; cursor: pointer;
-  text-align: left; transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
-}
-.rp-result:hover { background: var(--surface-2); border-color: #C6D5EC; box-shadow: var(--shadow-md); }
-.rp-result-avatar {
-  width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
-  background: var(--accent-soft); color: var(--accent);
-  display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
-}
-.rp-result-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.rp-result-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.rp-result-name { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-result-sub { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-result-caret { color: var(--text-3); flex-shrink: 0; }
-
-/* Count badge shown instead of an operator when a Status list is selected. */
-.rp-if-count {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 26px; height: 26px; padding: 0 9px;
-  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
-  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+.rp-trigger:focus-visible, .rp-option:focus-visible, .rp-chip:focus-visible, .rp-row:focus-visible, .rp-clear:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
 }
 
-/* Print, under the report fields — it prints whatever they are showing. */
-.rp-print {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 42px;
-  margin: 18px auto 0; padding: 0 18px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
-  font-size: 14px; font-weight: 600; color: var(--text-2);
-  box-shadow: 0 6px 22px rgba(11,53,88,0.07);
-  transition: border-color 0.12s, color 0.12s;
+/* ── Narrower windows and phones ── */
+@media (max-width: 900px) {
+  .rp-container { padding: 28px 24px 56px; }
+  .rp-title { font-size: 72px; }
 }
-.rp-print:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 767px) {
+  .rp-container { padding: 20px 16px 120px; gap: 22px; }
+  .rp-title { font-size: 56px; }
+  .rp-find { flex-basis: 100%; }
+  .rp-results-title { font-size: 32px; }
+  .rp-filter { width: 100%; }
+  .rp-rows { grid-template-columns: 1fr; }
+  .rp-card { border-radius: 24px; }
+}
+
+/* ── Coming in: the title and the picker rise, then the list; a new list deals its rows in again. ── */
+@keyframes rpRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes rpRow { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.rp-hero-l { animation: rpRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.rp-find { animation: rpRise 0.6s 0.07s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.rp-results-head, .rp-empty { animation: rpRise 0.5s 0.14s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-hero-l, .rp-find, .rp-results-head, .rp-empty, .rp-row, .rp-clause { animation: none; }
+}
