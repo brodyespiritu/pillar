@@ -2,16 +2,10 @@ import { supabase } from './supabase';
 import { esc, C, docShell, section, metric } from './docTheme';
 
 /*
- * The prayer list by email (user, 2026-10-21: "Change 'email updates' to
- * 'Email Prayer List' ... list everyone and their care need but default should
- * just be '[Care member] needs prayer'. There should be a toggle to change the
- * description").
- *
- * Everyone in care, one line each. A line says only that they need prayer
- * unless someone turns on that person's details: then the care AI summarizes
- * their care note into a line ("Martha Greene is having surgery. Requests
- * prayer."), which can be reworded before it goes (user, 2026-10-21: "our
- * system should take the care note and summarize it").
+ * The prayer list by email (user, 2026-10-21): everyone in care, by name.
+ * A person can be given a short note ("Make a button to add a note"), kept in
+ * care_prayer_notes when Save is pressed, which the list then says beside
+ * their name.
  */
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -23,39 +17,30 @@ export function prayerPeople(members = []) {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
-export const prayerDefault = p => `${p.name} needs prayer`;
+/* "Martha Greene", or "Martha Greene — having surgery Thursday". */
+export const prayerLine = (p, note) => (clean(note) ? `${p.name} — ${clean(note)}` : p.name);
 
-/* Their care type, said as a prayer line: what a line starts from when the
-   AI cannot write one (off, over the month's limit, or unreachable). */
-const NEED = {
-  Hospitalized: 'is in the hospital',
-  Grieving: 'is grieving',
-  'New Member': 'is new to our church family',
-  Homebound: 'is homebound',
-  Crisis: 'is going through a hard time',
-  Pain: 'is in pain',
-  Sick: 'is sick',
-  Cancer: 'is fighting cancer',
-  'Prayer Request': 'asked for prayer',
-  Surgery: 'is having surgery',
-  'Test/Treatment': 'is going through tests and treatment',
-  Recovering: 'is recovering',
-};
-export const prayerDetail = p => (NEED[p.category] ? `${p.name} ${NEED[p.category]}. Requests prayer.` : `${p.name} needs prayer.`);
+/* The saved notes, { memberId: note }. `missing` until care-prayer-notes.sql has run. */
+export async function fetchPrayerNotes() {
+  const { data, error } = await supabase.from('care_prayer_notes').select('member_id, note');
+  if (error) return { notes: {}, missing: /relation|does not exist|schema cache/i.test(error.message || '') };
+  return { notes: Object.fromEntries((data || []).map(r => [r.member_id, r.note])), missing: false };
+}
 
-/*
- * Lines from the care notes, written on the server by the care AI
- * (supabase/functions/_shared/prayerLines.ts). { lines: { id: line }, error }.
- * Never throws; anyone without a line is left to prayerDetail.
- */
-export async function summarizePrayer(ids) {
-  try {
-    const { data, error } = await supabase.functions.invoke('care-ai', { body: { action: 'prayer', ids } });
-    if (error) return { lines: {}, error: 'The AI could not be reached.' };
-    return { lines: data?.lines || {}, error: data?.error || '' };
-  } catch {
-    return { lines: {}, error: 'The AI could not be reached.' };
+/* Save what changed: a note written is kept, a note cleared is removed. */
+export async function savePrayerNotes(changes, userId) {
+  const keep = changes.filter(c => clean(c.note))
+    .map(c => ({ member_id: c.id, note: clean(c.note).slice(0, 300), updated_by: userId || null, updated_at: new Date().toISOString() }));
+  const drop = changes.filter(c => !clean(c.note)).map(c => c.id);
+  if (keep.length) {
+    const { error } = await supabase.from('care_prayer_notes').upsert(keep, { onConflict: 'member_id' });
+    if (error) return { error };
   }
+  if (drop.length) {
+    const { error } = await supabase.from('care_prayer_notes').delete().in('member_id', drop);
+    if (error) return { error };
+  }
+  return { error: null };
 }
 
 /* The email list last used, remembered on this computer. */

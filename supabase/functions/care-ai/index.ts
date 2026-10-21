@@ -6,9 +6,6 @@
  *   preview  one of the AI's past texts, written again with the rules on the
  *            page (saved or not) and today's corrections. Nothing is sent; the
  *            cost counts toward the month — Cares edit access
- *   prayer   a line for the prayer list for each person asked for, from their
- *            care note and newest updates ("Martha Greene is having surgery.
- *            Requests prayer.") — Cares access (_shared/prayerLines.ts)
  *
  * Everything else on that page (rules, mode, corrections, the drafts) is read
  * and written straight from the app, under row-level security
@@ -25,7 +22,6 @@ import { aiConfigured, loadCareAi, previewCareText } from '../_shared/careAi.ts'
 import { CARE_AI_MODEL, type CareText, type Kind } from '../_shared/careWriter.ts';
 import { splitMessage } from '../_shared/smsParts.ts';
 import { packDigest } from '../_shared/careDigest.ts';
-import { writePrayerLines } from '../_shared/prayerLines.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -89,14 +85,6 @@ Deno.serve(async (req) => {
         cost: Number(out.cost.toFixed(4)),
         parts: out.parts.length,
       });
-    }
-
-    if (action === 'prayer') {
-      const who = await authorizeCares(req, supabase, 'view');
-      if (!who.ok) return json({ error: who.error }, who.status);
-      const ids = Array.isArray(body?.ids) ? body.ids.map((x: unknown) => String(x)).filter(Boolean) : [];
-      if (!ids.length) return json({ lines: {} });
-      return json(await writePrayerLines(supabase, ids));
     }
 
     return json({ error: 'Unknown action.' }, 400);

@@ -1,15 +1,14 @@
 /* ═══ Email prayer list (PrayerListSheet.jsx) ═══
-   An `sf` form sheet: everyone in care as soft rows, each with a Details
-   switch; then the email lists as pills and the email as it will read. */
+   An `sf` form sheet: everyone in care as soft rows, by name, each with Add
+   note; then the email lists as pills and the email as it will read. */
 
-/* Everyone in care: their name, and their line — "needs prayer", or what for. */
+/* Everyone in care: their name, and their note when they have one. */
 .pl-list { display: flex; flex-direction: column; gap: 6px; }
 .pl-row { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 20px; background: #F5F6F8; transition: background 0.15s; }
 .pl-row.on { background: #EEF3FF; }
 .pl-row-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pl-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); }
 .pl-name em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
-.pl-line { margin: 0; font-size: 14px; color: var(--text-2); }
 .pl-line-input { animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
 /* White on the row's tint, so the line being written reads as a field. */
 .pl-row.on .pl-line-input { background: #fff; }
@@ -20,11 +19,17 @@
 @keyframes plWait { 50% { opacity: 0.55; } }
 .pl-why { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
-/* The Details switch: the form sheets' switch, without its panel. */
-.sf-toggle.pl-switch { flex: none; gap: 10px; padding: 0; background: none; }
-.sf-toggle.pl-switch:hover { background: none; }
-.pl-switch-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
-.pl-row.on .pl-switch-label { color: var(--text); }
+/* Add note, and Remove note once it is open. */
+.pl-note-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: none;
+  border-radius: 999px; background: #fff; font-size: 13.5px; font-weight: 600; color: var(--text);
+  box-shadow: 0 1px 2px rgba(11, 53, 88, 0.08); transition: background 0.12s;
+}
+.pl-note-btn:hover { background: #EEF3FF; }
+.pl-note-btn.ghost { background: none; box-shadow: none; color: var(--text-2); font-weight: 500; }
+.pl-note-btn.ghost:hover { background: #FEE9EA; color: #A3262B; }
+.pl-note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-why { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
 /* The email lists. */
 .pl-groups { display: flex; flex-wrap: wrap; gap: 6px; }

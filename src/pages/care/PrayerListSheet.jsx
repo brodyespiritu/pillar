@@ -5,10 +5,11 @@ import { fetchMembers } from '../../lib/care';
 import { fetchAccounts } from '../../lib/email';
 import { fetchEmailGroups } from '../../lib/emailGroups';
 import { confirmDialog } from '../../lib/dialog';
+import { flashSaved } from '../../lib/flash';
 import { tapOpen, tapClose, tapSelect, tapConfirm, tapSaved, tapFailed } from '../../lib/haptics';
 import { sendCareUpdates } from '../../lib/careUpdates';
 import {
-  prayerPeople, prayerDefault, prayerDetail, summarizePrayer, prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
+  prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
 } from '../../lib/prayerList';
 import '../care/Modal.css';
 import '../../styles/sheetForm.css';
@@ -18,11 +19,11 @@ import './PrayerListSheet.css';
  * Email Prayer List (user, 2026-10-21): everyone on the Care List, one line
  * each, emailed to one of the email groups.
  *
- * Two questions, a card each. First the list: every line reads "[Name] needs
- * prayer"; a person's Details switch has the care AI summarize their care note
- * into a line — "Martha Greene is having surgery. Requests prayer." — which can
- * be reworded before it goes. Then who gets it, with the email as it will
- * read. One message per person, so nobody sees the rest of the list.
+ * Two questions, a card each. First the list (user, 2026-10-21: "just list
+ * their names. No note. Make a button to add a note. Add button next to 'Next'
+ * called 'Save'"): everyone by name, an Add note on each, and Save to keep the
+ * notes for next time. Then who gets it, with the email as it will read. One
+ * message per person, so nobody sees the rest of the list.
  */
 const STEPS = ['The list', 'Send'];
 
@@ -30,9 +31,11 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const { user, profile } = useAuth();
   const sender = profile?.name || '';
   const [members, setMembers] = useState(given || []);
-  const [details, setDetails] = useState({});          // id → their line, while their details are on
-  const [writing, setWriting] = useState({});          // id → true while the AI summarizes their note
-  const [why, setWhy] = useState({});                  // id → why their line came from their care type instead
+  const [saved, setSaved] = useState({});              // id → their note as saved
+  const [notes, setNotes] = useState({});              // id → their note as it stands here
+  const [open, setOpen] = useState({});                // id → their note field showing
+  const [notesMissing, setNotesMissing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [step, setStep] = useState(0);
   const [groups, setGroups] = useState(null);          // { name: [{ email, name }] }
   const [missing, setMissing] = useState(false);
@@ -48,9 +51,13 @@ export default function PrayerListSheet({ members: given, onClose }) {
     let live = true;
     (async () => {
       /* Fresh from the database, so someone added a minute ago is on it. */
-      const [fresh, g, accts] = await Promise.all([fetchMembers(), fetchEmailGroups(), fetchAccounts()]);
+      const [fresh, g, accts, pn] = await Promise.all([fetchMembers(), fetchEmailGroups(), fetchAccounts(), fetchPrayerNotes()]);
       if (!live) return;
       if (fresh?.length) setMembers(fresh);
+      setSaved(pn.notes);
+      setNotes(pn.notes);
+      setOpen(Object.fromEntries(Object.keys(pn.notes).map(id => [id, true])));
+      setNotesMissing(pn.missing);
       setGroups(g.groups || {});
       setMissing(!!g.missing);
       setAccount(accts.find(a => a.app_password) || accts[0] || null);
@@ -62,30 +69,41 @@ export default function PrayerListSheet({ members: given, onClose }) {
   }, []);
 
   const people = useMemo(() => prayerPeople(members), [members]);
-  const lines = useMemo(() => people.map(p => (details[p.id] ?? prayerDefault(p)).trim() || prayerDefault(p)), [people, details]);
-  const busy = Object.keys(writing).length > 0;
+  const lines = useMemo(() => people.map(p => prayerLine(p, notes[p.id])), [people, notes]);
+  /* Notes changed here and not yet saved. */
+  const unsaved = people.filter(p => (notes[p.id] || '').trim() !== (saved[p.id] || '').trim());
   const recipients = useMemo(() => (groups?.[group] || []).filter(r => /\S+@\S+\.\S+/.test(r.email || '')), [groups, group]);
   const subject = useMemo(() => prayerSubject(), []);
   const text = useMemo(() => prayerText(lines, { sender }), [lines, sender]);
 
-  async function setDetail(p, on) {
+  function addNote(p) {
     tapSelect();
-    if (!on) {
-      setDetails(d => { const next = { ...d }; delete next[p.id]; return next; });
-      setWhy(w => { const next = { ...w }; delete next[p.id]; return next; });
-      return;
-    }
-    setDetails(d => ({ ...d, [p.id]: '' }));
-    setWriting(w => ({ ...w, [p.id]: true }));
-    const { lines: got, error: err } = await summarizePrayer([p.id]);
-    setWriting(w => { const next = { ...w }; delete next[p.id]; return next; });
-    /* Turned off again while it was writing: leave it off. */
-    setDetails(d => (p.id in d ? { ...d, [p.id]: got[p.id] || prayerDetail(p) } : d));
-    if (!got[p.id]) setWhy(w => ({ ...w, [p.id]: err || 'Nothing in their note to summarize.' }));
+    setOpen(o => ({ ...o, [p.id]: true }));
+  }
+  function removeNote(p) {
+    tapSelect();
+    setOpen(o => ({ ...o, [p.id]: false }));
+    setNotes(n => ({ ...n, [p.id]: '' }));
   }
 
-  function close() {
+  async function save() {
+    if (!unsaved.length || saving) return;
+    setSaving(true); setError('');
+    const { error: err } = await savePrayerNotes(unsaved.map(p => ({ id: p.id, note: notes[p.id] || '' })), user?.id);
+    setSaving(false);
+    if (err) { tapFailed(); return setError(`Couldn't save the notes: ${err.message}`); }
+    setSaved(Object.fromEntries(people.filter(p => (notes[p.id] || '').trim()).map(p => [p.id, notes[p.id].trim()])));
+    tapSaved();
+    flashSaved(unsaved.length === 1 ? 'Note saved' : `${unsaved.length} notes saved`);
+  }
+
+  async function close() {
     if (sending) return;
+    if (unsaved.length && !result && !(await confirmDialog({
+      title: 'Leave without saving?',
+      message: `${unsaved.length} ${unsaved.length === 1 ? 'note has' : 'notes have'} not been saved.`,
+      confirmLabel: 'Leave', danger: true,
+    }))) return;
     tapClose();
     onClose();
   }
@@ -118,7 +136,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
 
   const failedEmails = (result?.failed || []).map(f => f.email);
   const names = Object.keys(groups || {});
-  const onCount = Object.keys(details).length;
 
   return (
     <div className="modal-overlay" onClick={close}>
@@ -160,38 +177,32 @@ export default function PrayerListSheet({ members: given, onClose }) {
             </div>
           ) : step === 0 ? (<>
             <p className="gf-q">Who are we praying for?</p>
-            <p className="sf-note">
-              Everyone on the Care List. Each line says they need prayer; turn on Details to say what for.
-            </p>
+            <p className="sf-note">Everyone on the Care List, by name. Add a note to say more about anyone.</p>
+            {notesMissing && <p className="pl-why">Notes can’t be saved until supabase/care-prayer-notes.sql has been run.</p>}
             {people.length === 0 ? (
               <p className="pl-empty">Nobody is on the Care List right now.</p>
             ) : (
               <div className="pl-list">
-                {people.map(p => {
-                  const on = details[p.id] !== undefined;
-                  return (
-                    <div key={p.id} className={`pl-row${on ? ' on' : ''}`}>
-                      <div className="pl-row-top">
-                        <span className="pl-name">{p.name}{p.category && <em>{p.category}</em>}</span>
-                        <label className="sf-toggle pl-switch">
-                          <span className="pl-switch-label">Details</span>
-                          <input type="checkbox" checked={on} onChange={e => setDetail(p, e.target.checked)}
-                            aria-label={`Say what ${p.name} needs prayer for`} />
-                          <span className="sf-toggle-track" aria-hidden="true"><span /></span>
-                        </label>
-                      </div>
-                      {on ? (<>
-                        <input className="pl-line-input" value={details[p.id]} maxLength={220} autoFocus
-                          disabled={!!writing[p.id]} placeholder={writing[p.id] ? 'Summarizing their care note…' : ''}
-                          onChange={e => setDetails(d => ({ ...d, [p.id]: e.target.value }))}
-                          aria-label={`What the list says about ${p.name}`} />
-                        {why[p.id] && <p className="pl-why">Started from their care type — {why[p.id]}</p>}
-                      </>) : (
-                        <p className="pl-line">{prayerDefault(p)}</p>
+                {people.map(p => (
+                  <div key={p.id} className={`pl-row${open[p.id] ? ' on' : ''}`}>
+                    <div className="pl-row-top">
+                      <span className="pl-name">{p.name}{p.category && <em>{p.category}</em>}</span>
+                      {open[p.id] ? (
+                        <button type="button" className="pl-note-btn ghost" onClick={() => removeNote(p)}>Remove note</button>
+                      ) : (
+                        <button type="button" className="pl-note-btn" onClick={() => addNote(p)}>
+                          <Icon d={P.plus} size={14} />Add note
+                        </button>
                       )}
                     </div>
-                  );
-                })}
+                    {open[p.id] && (
+                      <input className="pl-line-input" value={notes[p.id] || ''} maxLength={300} autoFocus={!saved[p.id]}
+                        placeholder="e.g. having surgery Thursday"
+                        onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
+                        aria-label={`Note for ${p.name}`} />
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </>) : (<>
@@ -234,11 +245,12 @@ export default function PrayerListSheet({ members: given, onClose }) {
             {failedEmails.length > 0 && <button className="btn-ghost" onClick={() => send(failedEmails)}>Try those again</button>}
             <button className="btn-primary" onClick={close}>Done</button>
           </>) : step === 0 ? (<>
-            <span className="pl-foot-note">{onCount ? `${onCount} with details` : ''}</span>
+            <span className="pl-foot-note">{unsaved.length ? `${unsaved.length} not saved` : ''}</span>
             <button className="btn-ghost" onClick={close} disabled={sending}>Cancel</button>
-            <button className="btn-primary" onClick={() => setStep(1)} disabled={!people.length || busy}>
-              {busy ? 'Summarizing…' : 'Next'}
+            <button className="btn-ghost" onClick={save} disabled={!unsaved.length || saving || notesMissing}>
+              {saving ? 'Saving…' : 'Save'}
             </button>
+            <button className="btn-primary" onClick={() => setStep(1)} disabled={!people.length}>Next</button>
           </>) : (<>
             <button className="btn-ghost" onClick={() => setStep(0)} disabled={sending}>Back</button>
             <button className="btn-primary" onClick={() => send()} disabled={sending || !recipients.length || !people.length}>
