@@ -1,0 +1,66 @@
+/* ═══ Financials › Accounts (AccountsTab.jsx) ═══
+   The funds table and the Add / Edit fund sheet. Everything shared comes from
+   Financials.css (fn-); only what this tab needs beyond it is here (fa-). */
+
+/* ── The tiles: a long figure (a six-figure balance) shrinks to fit its tile
+   rather than breaking over two lines; a short one keeps the shared size.
+   --fa-n is how many characters the figure will have once counted up. ── */
+@supports (width: 1cqi) {
+  .fa-tiles .fn-tile { container-type: inline-size; }
+  .fa-tiles .fn-tile-value { white-space: nowrap; overflow-wrap: normal; font-size: min(56px, calc(100cqi / (var(--fa-n, 4) * 0.6))); }
+  @media (max-width: 900px) { .fa-tiles .fn-tile-value { font-size: min(46px, calc(100cqi / (var(--fa-n, 4) * 0.6))); } }
+  @media (max-width: 640px) { .fa-tiles .fn-tile-value { font-size: min(38px, calc(100cqi / (var(--fa-n, 4) * 0.6))); } }
+}
+
+/* Loading inside the card: the spinner beside its words. */
+.fa-loading { display: flex; padding: 18px 4px; }
+
+/* ── The funds table ── */
+.fa-table td { vertical-align: top; }
+.fa-table td.num, .fa-table td.fa-actions { vertical-align: middle; }
+.fa-name-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fa-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.fa-name { font-size: 15px; font-weight: 600; color: var(--text); }
+.fa-desc { font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.fa-inactive .fa-name { color: var(--text-2); }
+.fa-inactive td.num { color: var(--text-2); }
+
+.fa-table .fa-in { color: #065F46; }
+.fa-table .fa-bal { font-weight: 700; }
+.fa-table .fa-neg { color: #7A4304; }
+.fa-table tfoot .fa-in { color: #065F46; }
+
+.fa-actions { width: 1%; white-space: nowrap; text-align: right; }
+.fa-actions .fn-icon-btn:disabled { opacity: 0.4; cursor: default; }
+.fa-actions .fn-icon-btn:disabled:hover { background: none; color: var(--text-2); }
+
+/* Screen readers name the actions column; nobody else needs to see it. */
+.fa-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* In and out under the name, on a phone, where there is no room for their columns. */
+.fa-mobile-sub { display: none; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 500; }
+
+/* Something went wrong reading the figures: amber, with a way to try again. */
+.fa-note {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  padding: 14px 16px 14px 20px; border-radius: 20px; background: #FDF2DC; color: #7A4304;
+  font-size: 14px; line-height: 1.45;
+}
+.fa-note .fn-btn.ghost { background: #fff; height: 38px; }
+
+/* ── The sheet: the form only groups the body and the foot ── */
+.fa-form { display: contents; }
+.fa-sheet .fa-money-input { font-variant-numeric: tabular-nums; }
+/* The toggles' real checkboxes stay a hidden pixel: the sheet's own input
+   rules (height 54px, width 100%) would otherwise stretch them past the row. */
+.fa-sheet .sf-toggle input[type="checkbox"] { width: 1px; height: 1px; margin: 0; padding: 0; border: 0; }
+
+@media (max-width: 640px) {
+  .fa-table .fa-io { display: none; }
+  .fa-mobile-sub { display: block; }
+  .fa-table tfoot .fa-mobile-sub { margin-top: 3px; font-weight: 600; }
+  .fa-table th, .fa-table td { padding-left: 8px; padding-right: 8px; }
+}

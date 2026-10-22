@@ -4,7 +4,8 @@ import { P, Icon } from '../../lib/icons';
 import { confirmDialog } from '../../lib/dialog';
 import {
   fetchDinners, reservations, fetchPrepaid, memberFor, fetchCheckins, checkIn, undoCheckIn,
-  tonight, paidLine, money, whole, platesWord, METHODS, AMOUNTS,
+  walkIns, walkInKey, splitName, last10, tonight, paidLine, money, whole, cents, platesWord, METHODS, AMOUNTS,
+  dueFor, PLATE_PRICE, FAMILY_MAX,
 } from '../../lib/dinnerCheckin';
 import './CheckIn.css';
 
@@ -20,29 +21,37 @@ import './CheckIn.css';
  * one payment if they pay two ways — and Check in. Money paid ahead shows at
  * the top right of the card and comes off as they pay with it.
  *
+ * Walk-ins (user, 2026-10-22: "add walk-ins to the check-in") get the same
+ * card from Walk-in, with their name typed in: someone already on tonight's
+ * list opens their own card instead, and someone in the Directory brings their
+ * prepaid money. Once checked in they are on the list under their letter.
+ *
  * Who is coming is the latest dinner text's answers, read as the printed
  * sheets read them. Tonight's check-ins are kept per person, so a second iPad
- * in the line sees them within seconds.
+ * in the line sees them within seconds. A refresh that fails keeps what is on
+ * the screen; one that began before a check-in or undo is dropped.
  */
 
 const MAX_PLATES = 30;
-const BOX_TOP = 72;              // an amount's box, closed
-const METHOD_H = 42, GAP = 6;    // each way to pay inside it
-const OTHER_H = 46;              // the typed amount, for Other
 const REFRESH_INS = 15000;       // tonight's check-ins, from other iPads
 const REFRESH_ALL = 60000;       // reservations still coming in, and prepaid money
+const EMPTY_PREPAID = { ready: false, byId: new Map(), byPhone: new Map(), byName: new Map(), list: [] };
 
 export default function CheckInPage() {
   const navigate = useNavigate();
-  const night = useMemo(() => tonight(), []);
+  const [night, setNight] = useState(tonight);
   const [dinner, setDinner] = useState(undefined);      // undefined: loading; null: none sent
-  const [people, setPeople] = useState([]);
-  const [prepaid, setPrepaid] = useState({ ready: false, byPhone: new Map(), byName: new Map() });
+  const [failed, setFailed] = useState(false);          // the first load could not be read
+  const [reserved, setReserved] = useState([]);
+  const [prepaid, setPrepaid] = useState(EMPTY_PREPAID);
   const [ins, setIns] = useState({ ready: true, byPerson: new Map() });
   const [letter, setLetter] = useState(null);
-  const [openKey, setOpenKey] = useState(null);
+  const [card, setCard] = useState(null);               // { key } for someone on the list, or { walkIn: true }
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
+  const writes = useRef(0);                             // bumped by every check-in and undo
+  const polling = useRef(false);
+  const loaded = useRef(false);                         // the list has been read at least once
 
   const flash = useCallback(text => {
     clearTimeout(toastTimer.current);
@@ -50,26 +59,59 @@ export default function CheckInPage() {
     toastTimer.current = setTimeout(() => setToast(''), 2600);
   }, []);
 
-  const loadIns = useCallback(() => fetchCheckins(night).then(setIns), [night]);
+  /* Tonight's check-ins, for the date it is when the read starts. Kept
+     through a failed read; dropped if a check-in or undo happened, or
+     midnight passed, while it was on its way. */
+  const loadIns = useCallback(async () => {
+    if (polling.current) return;
+    polling.current = true;
+    const n = tonight();
+    const w = writes.current;
+    const r = await fetchCheckins(n).catch(e => ({ ready: true, byPerson: new Map(), error: e }));
+    polling.current = false;
+    if (w !== writes.current || n !== tonight()) return;
+    setIns(s => (r.error && r.ready ? s : r));
+  }, []);
+
+  /* Money on accounts: its own quick read, so a busy line doesn't keep it from landing. */
+  const loadPrepaid = useCallback(async () => {
+    const w = writes.current;
+    const pre = await fetchPrepaid().catch(() => null);
+    if (pre?.ready && !pre.partial && w === writes.current) setPrepaid(pre);
+  }, []);
+
   const loadAll = useCallback(async () => {
-    const [dinners, pre] = await Promise.all([fetchDinners().catch(() => []), fetchPrepaid().catch(() => null)]);
-    const d = dinners[0] || null;
-    setDinner(d);
-    setPeople(reservations(d));
-    if (pre) setPrepaid(pre);
+    loadPrepaid();
+    const res = await fetchDinners().catch(() => ({ dinners: [], error: true }));
+    if (!res.error) {
+      const d = res.dinners[0] || null;
+      loaded.current = true;
+      setDinner(d);
+      setReserved(reservations(d));
+      setFailed(false);
+    } else if (!loaded.current) {
+      setFailed(true);
+    }
     await loadIns();
-  }, [loadIns]);
+  }, [loadIns, loadPrepaid]);
+
+  /* A new night (the iPad left on past midnight) starts with nobody checked
+     in; anything still on its way from before is dropped. */
+  useEffect(() => { writes.current += 1; setIns(s => ({ ...s, byPerson: new Map() })); }, [night]);
 
   useEffect(() => {
     loadAll();
-    const a = setInterval(loadIns, REFRESH_INS);
+    const a = setInterval(() => { setNight(tonight()); loadIns(); }, REFRESH_INS);
+    const c = setInterval(loadPrepaid, REFRESH_INS * 2);
     const b = setInterval(loadAll, REFRESH_ALL);
-    const back = () => { if (document.visibilityState === 'visible') loadAll(); };
+    const back = () => { if (document.visibilityState === 'visible') { setNight(tonight()); loadAll(); } };
     document.addEventListener('visibilitychange', back);
-    return () => { clearInterval(a); clearInterval(b); document.removeEventListener('visibilitychange', back); clearTimeout(toastTimer.current); };
-  }, [loadAll, loadIns]);
+    return () => { clearInterval(a); clearInterval(b); clearInterval(c); document.removeEventListener('visibilitychange', back); };
+  }, [loadAll, loadIns, loadPrepaid]);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  /* Last names by first letter; the letter shown stays put as the list refreshes. */
+  /* Everyone on the list: who answered the text, and tonight's walk-ins. */
+  const people = useMemo(() => [...reserved, ...walkIns(ins.byPerson, reserved)], [reserved, ins.byPerson]);
   const byLetter = useMemo(() => {
     const m = new Map();
     for (const p of people) { if (!m.has(p.letter)) m.set(p.letter, []); m.get(p.letter).push(p); }
@@ -85,25 +127,33 @@ export default function CheckInPage() {
   const list = (letter && byLetter.get(letter)) || [];
   const here = list.filter(p => ins.byPerson.has(p.key)).length;
   let served = 0, total = 0;
-  for (const p of people) total += p.plates || 1;
-  for (const r of ins.byPerson.values()) served += r.plates || 0;
+  for (const p of reserved) total += p.plates || 1;
+  for (const r of ins.byPerson.values()) {
+    served += r.plates || 0;
+    if (!reserved.some(p => p.key === r.person_key)) total += r.plates || 0;   // a walk-in's plates count too
+  }
 
-  const open = openKey ? people.find(p => p.key === openKey) : null;
-  const weekday = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+  const open = card?.key ? people.find(p => p.key === card.key) : null;
+  const weekday = new Date(`${night}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
 
   async function tap(p) {
     const row = ins.byPerson.get(p.key);
-    if (!row) return setOpenKey(p.key);
+    if (!row) return setCard({ key: p.key });
     /* Already through the line: undoing it takes a yes, since money is on it. */
-    const back = row.prepaid_used > 0 ? ` ${money(row.prepaid_used)} goes back on their prepaid money.` : '';
+    const back = [
+      row.prepaid_used > 0 && row.member_id ? `${money(row.prepaid_used)} goes back on their account.` : '',
+      row.credit > 0 && row.member_id ? `The ${money(row.credit)} credit comes off it.` : '',
+    ].filter(Boolean).map(t => ` ${t}`).join('');
     if (!(await confirmDialog({
       title: `Undo ${p.name}’s check-in?`,
       message: `They paid ${paidLine(row)}. That comes off tonight’s list.${back}`,
       confirmLabel: 'Undo check-in',
     }))) return;
+    writes.current += 1;
     const { error } = await undoCheckIn(row.id);
+    writes.current += 1;
     if (error) return flash(error.message);
-    adjustPrepaid(row.member_id, Number(row.prepaid_used || 0));
+    if (row.member_id) adjustPrepaid(row.member_id, Number(row.prepaid_used || 0) - Number(row.credit || 0));
     setIns(s => { const m = new Map(s.byPerson); m.delete(p.key); return { ...s, byPerson: m }; });
     flash(`${p.name} is no longer checked in`);
   }
@@ -112,15 +162,20 @@ export default function CheckInPage() {
   function adjustPrepaid(memberId, delta) {
     if (!memberId || !delta) return;
     setPrepaid(pre => {
-      const swap = map => new Map([...map].map(([k, m]) => [k, m && m.id === memberId ? { ...m, dinner_prepaid: Number(m.dinner_prepaid) + delta } : m]));
-      return { ...pre, byPhone: swap(pre.byPhone), byName: swap(pre.byName) };
+      const m = pre.byId.get(memberId);
+      if (!m) return pre;
+      const byId = new Map(pre.byId);
+      byId.set(memberId, { ...m, dinner_prepaid: cents(Number(m.dinner_prepaid || 0) + delta) });
+      return { ...pre, byId };
     });
   }
 
   function done(row, p) {
-    setIns(s => { const m = new Map(s.byPerson); m.set(p.key, row); return { ...s, byPerson: m }; });
-    adjustPrepaid(row.member_id, -Number(row.prepaid_used || 0));
-    setOpenKey(null);
+    writes.current += 1;
+    setIns(s => { const m = new Map(s.byPerson); m.set(row.person_key, row); return { ...s, byPerson: m }; });
+    adjustPrepaid(row.member_id, Number(row.credit || 0) - Number(row.prepaid_used || 0));
+    if (p.walkIn) setLetter(splitName(row.name).letter);   // show them where they now are on the list
+    setCard(null);
     flash(`${p.name} is checked in`);
   }
 
@@ -132,6 +187,11 @@ export default function CheckInPage() {
           <h1 className="ci-title">{weekday} <em>supper</em></h1>
         </div>
         <div className="ci-head-r">
+          {dinner && (
+            <button type="button" className="ci-walkin" onClick={() => setCard({ walkIn: true })}>
+              <Icon d={P.plus} size={20} />Walk-in
+            </button>
+          )}
           <span className="ci-count"><b>{served}</b> of {total} plates here</span>
           <button type="button" className="ci-exit" onClick={() => navigate('/')} aria-label="Leave check-in"><Icon d={P.close} size={18} /></button>
         </div>
@@ -141,8 +201,14 @@ export default function CheckInPage() {
         <p className="ci-banner">Check-in isn’t set up yet. An admin needs to run supabase/dinner-checkin.sql.</p>
       )}
 
-      {dinner === undefined ? (
+      {dinner === undefined && !failed ? (
         <div className="ci-empty" aria-busy="true"><span className="ci-spin" />Getting tonight’s list…</div>
+      ) : dinner === undefined ? (
+        <div className="ci-empty">
+          <h2>Couldn’t get the <em>list</em></h2>
+          <p>Check the iPad’s Wi-Fi, then try again.</p>
+          <button type="button" className="ci-retry" onClick={() => { setFailed(false); loadAll(); }}>Try again</button>
+        </div>
       ) : !dinner ? (
         <div className="ci-empty">
           <h2>No dinner text <em>yet</em></h2>
@@ -173,7 +239,7 @@ export default function CheckInPage() {
                 <span className="ci-person-text">
                   <span className="ci-person-name">{p.first && <span>{p.first} </span>}<b>{p.last || p.name}</b></span>
                   <span className={`ci-person-sub${row ? ' here' : bal > 0 ? ' prepaid' : ''}`}>
-                    {row ? `Here · ${paidLine(row)}` : bal > 0 ? `Prepaid ${money(bal)}` : p.plates == null ? 'Didn’t say how many' : `${p.plates} ${platesWord(p.plates)} reserved${p.toGo ? ', to go' : ''}`}
+                    {row ? `${p.walkIn ? 'Walk-in' : 'Here'} · ${paidLine(row)}` : bal > 0 ? `${money(bal)} on account` : p.plates == null ? 'Didn’t say how many' : `${p.plates} ${platesWord(p.plates)} reserved${p.toGo ? ', to go' : ''}`}
                   </span>
                 </span>
                 <span className="ci-person-plates">{row ? row.plates : p.plates ?? '?'}</span>
@@ -183,10 +249,16 @@ export default function CheckInPage() {
         </div>
       </>)}
 
-      {open && (
-        <CheckInCard key={open.key} person={open} member={memberFor(prepaid, open)} dinner={dinner} night={night}
-          onClose={() => setOpenKey(null)} onDone={row => done(row, open)}
-          onAlready={() => { setOpenKey(null); loadIns(); flash(`${open.name} was already checked in`); }} />
+      {(open || card?.walkIn) && (
+        <CheckInCard key={open ? open.key : 'walk-in'} person={open} walkIn={!!card?.walkIn}
+          member={open ? memberFor(prepaid, open) : null} prepaid={prepaid} dinner={dinner}
+          onList={people.filter(p => !ins.byPerson.has(p.key) && !p.walkIn)}
+          hereNow={[...ins.byPerson.values()]}
+          onOpenReserved={key => setCard({ key })}
+          onClose={() => setCard(null)} onDone={(row, p) => done(row, p)}
+          onShort={() => loadAll()}
+          onWriting={() => { writes.current += 1; }}
+          onAlready={name => { setCard(null); loadIns(); flash(`${name} was already checked in`); }} />
       )}
 
       {toast && (
@@ -196,16 +268,32 @@ export default function CheckInPage() {
   );
 }
 
-/* ── Their card ── */
+/* ── Their card: someone on the list, or a walk-in ── */
 
-function CheckInCard({ person, member, dinner, night, onClose, onDone, onAlready }) {
-  const reserved = person.plates ?? 1;
+/*
+ * How they pay (user, 2026-10-22: "each plate is $5 but a max of $20 per
+ * family … change the options below the plate number to 'Cash', 'Card', and
+ * 'Check'. If user pays $20 but don't have enough plates to reach the $20,
+ * then its a credit towards their account. When user clicks cash, the box
+ * expands and reveals the dollar amounts. When user clicks card, the system
+ * automatically calculates $5 per plate."). Check opens the same amounts as
+ * cash, since a check can be written for more; Prepaid, for someone with money
+ * on their account, pays what is due from it. Paying two ways still works:
+ * whatever is left due after one payment is what the next one is for.
+ */
+const OPENS = { cash: true, check: true };   // these show the amounts; card and prepaid work theirs out
+
+function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], dinner, onOpenReserved, onClose, onDone, onShort, onAlready, onWriting }) {
+  const [name, setName] = useState('');
+  const [picked, setPicked] = useState(null);       // a walk-in found in the Directory
+  const [ownKey] = useState(walkInKey);
+  const reserved = walkIn ? 1 : person.plates ?? 1;
   const [plates, setPlates] = useState(reserved);
-  const [go, setGo] = useState(person.toGo ? reserved : 0);
+  const [go, setGo] = useState(!walkIn && person.toGo ? reserved : 0);
   const [split, setSplit] = useState(null);         // null: open only when some go home
-  const [amount, setAmount] = useState(null);       // 5 | 10 | 15 | 20 | 'other'
+  const [method, setMethod] = useState(null);       // 'cash' | 'card' | 'check' | 'prepaid'
+  const [amount, setAmount] = useState(null);       // for cash and check: 5 | 10 | 15 | 20 | 'other'
   const [other, setOther] = useState('');
-  const [method, setMethod] = useState(null);
   const [payments, setPayments] = useState([]);     // taken already, when they pay more than one way
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -216,59 +304,152 @@ function CheckInCard({ person, member, dinner, night, onClose, onDone, onAlready
     return () => window.removeEventListener('keydown', esc);
   }, [onClose]);
 
-  const balance = Number(member?.dinner_prepaid || 0);
-  const used = payments.filter(p => p.method === 'prepaid').reduce((n, p) => n + p.amount, 0);
-  const prepaidLeft = Math.max(0, balance - used);
-  const value = amount === 'other' ? Math.max(0, parseFloat(String(other).replace(/[^0-9.]/g, '')) || 0) : amount || 0;
-  const current = amount !== null && method && (amount !== 'other' || String(other).trim() !== '') ? { amount: value, method } : null;
+  /* Who this card checks in. A walk-in from the Directory is keyed by their
+     record — the same on every iPad, so two can't check them in twice — not
+     by their phone, which a household may share with tonight's reservation.
+     Anyone typed in gets a key of their own. */
+  const typed = name.trim();
+  const who = walkIn
+    ? { key: picked ? `member:${picked.id}` : ownKey, name: typed, plates: null, toGo: false, walkIn: true, ...splitName(typed) }
+    : person;
+  const payer = walkIn ? picked : member;
+  const firstName = who.first || who.last || who.name || 'them';
+
+  /* Typing a walk-in's name: anyone already on tonight's list first, then the Directory. */
+  const q = typed.toLowerCase();
+  const showMatches = walkIn && q.length >= 2 && !(picked && picked.name === name);
+  const listMatches = showMatches ? onList.filter(p => p.name.toLowerCase().includes(q)).slice(0, 3) : [];
+  const dirMatches = showMatches && prepaid.ready
+    ? prepaid.list.filter(m => (m.name || '').toLowerCase().includes(q) && !listMatches.some(p => p.name.toLowerCase() === (m.name || '').toLowerCase())
+        && !hereNow.some(r => (r.name || '').toLowerCase() === (m.name || '').toLowerCase() && !r.member_id)).slice(0, 4)
+    : [];
+  const balanceOf = m => Number(prepaid.byId.get(m.id)?.dinner_prepaid ?? m.dinner_prepaid ?? 0);
+  /* Someone in the Directory who is already through the line tonight. */
+  const sharers = k => (prepaid.byPhone.get(k) || []).length;
+  const isHere = m => {
+    const k = last10(m.phone);
+    return hereNow.some(r => r.member_id === m.id || (!r.member_id && k.length === 10 && r.person_key === k && sharers(k) <= 1));
+  };
+  /* Typed names of people already through the line tonight. */
+  const hereMatches = showMatches ? hereNow.filter(r => !r.member_id && (r.name || '').toLowerCase().includes(q)).slice(0, 3) : [];   // Directory people show below, greyed
+
+  /* What is due, and what is left of it after the payments already taken. */
+  const due = dueFor(plates);
+  const takenSoFar = cents(payments.reduce((n, p) => n + p.amount, 0));
+  const remaining = cents(Math.max(0, due - takenSoFar));
+  const balance = payer ? balanceOf(payer) : 0;
+  const prepaidUsed = cents(payments.filter(p => p.method === 'prepaid').reduce((n, p) => n + p.amount, 0));
+  const prepaidLeft = cents(Math.max(0, balance - prepaidUsed));
+  const fromPrepaidNow = cents(Math.min(remaining, prepaidLeft));
+  const typedAmount = amount === 'other' ? cents(Math.max(0, parseFloat(String(other).replace(/[^0-9.]/g, '')) || 0)) : amount || 0;
+
+  /* The payment being picked: cash or check once an amount is chosen; card and
+     prepaid at once, for what is left due. */
+  const current = method === 'card' ? (remaining > 0 ? { method, amount: remaining } : null)
+    : method === 'prepaid' ? (fromPrepaidNow > 0 ? { method, amount: fromPrepaidNow } : null)
+    : method && amount !== null && (amount !== 'other' || String(other).trim() !== '') ? { method, amount: typedAmount }
+    : null;
   const all = current ? [...payments, current] : payments;
-  const fromPrepaid = all.filter(p => p.method === 'prepaid').reduce((n, p) => n + p.amount, 0);
-  const due = Math.max(0, fromPrepaid - balance);
-  const ways = [...(prepaidLeft > 0 ? ['prepaid'] : []), 'cash', 'card', 'check'];
-  const ready = !!current || (payments.length > 0 && amount === null);
+  const paid = cents(all.reduce((n, p) => n + p.amount, 0));
+  const extra = cents(Math.max(0, paid - due));           // goes on their account as credit
+  const still = cents(Math.max(0, due - paid));           // left unpaid
+  const fromPrepaid = cents(all.filter(p => p.method === 'prepaid').reduce((n, p) => n + p.amount, 0));
+  const noAccount = extra > 0 && !payer;
+  const halfPicked = !!method && !current;
+  /* Ready with a payment in hand (or payments taken and nothing half picked),
+     credit only for someone with an account to hold it, and — a walk-in — a name. */
+  const ready = (!!current || (payments.length > 0 && !method)) && !halfPicked && !noAccount && (!walkIn || typed.length > 0);
+  const ways = ['cash', 'card', 'check', ...(prepaidLeft > 0 ? ['prepaid'] : [])];
   const splitOpen = split ?? go > 0;
   const eat = plates - go;
 
-  function pick(a) {
+  function pickMethod(m) {
     setError('');
-    if (amount === a) { setAmount(null); setMethod(null); return; }
-    setAmount(a);
-    /* Someone with money paid ahead pays from it unless told otherwise. */
-    setMethod(prepaidLeft > 0 ? 'prepaid' : null);
+    setAmount(null); setOther('');
+    setMethod(cur => (cur === m ? null : m));
+  }
+  function pickAmount(a) {
+    setError('');
+    setAmount(cur => (cur === a ? null : a));
   }
   function addAnother() {
     if (!current) return;
     setPayments(ps => [...ps, current]);
-    setAmount(null); setOther(''); setMethod(null);
+    setMethod(null); setAmount(null); setOther('');
   }
   function fewer() { setPlates(n => Math.max(1, n - 1)); setGo(g => Math.min(g, plates - 1)); }
   function more() { setPlates(n => Math.min(MAX_PLATES, n + 1)); }
+  function choose(m) {
+    /* Their household's reservation is on tonight's list under their number:
+       when it's theirs (their name, or nobody else shares the number), open it. */
+    const k = last10(m.phone);
+    const theirs = k.length === 10 && onList.find(p => last10(p.key) === k && (p.name.toLowerCase() === (m.name || '').toLowerCase() || sharers(k) <= 1));
+    if (theirs) return onOpenReserved(theirs.key);
+    setPicked(m); setName(m.name || '');
+    setMethod(null); setAmount(null); setPayments([]); setError('');
+  }
 
   async function submit() {
     if (!ready || busy) return;
     setBusy(true); setError('');
-    const { data, error: err } = await checkIn({ night, dinner, person, plates, toGo: go, payments: all, member });
+    onWriting();
+    const { data, error: err } = await checkIn({ night: tonight(), dinner, person: who, plates, toGo: go, payments: all, member: payer });
     setBusy(false);
-    if (err?.already) return onAlready();
+    if (err?.already) return onAlready(who.name);
+    if (err?.short) { onShort(); return setError(`${err.message}. Pay the rest another way.`); }
     if (err) return setError(err.message || 'That didn’t go through. Try again.');
-    onDone(data);
+    onDone(data, who);
   }
 
-  const boxHeight = a => BOX_TOP + (a === 'other' ? OTHER_H + GAP : 0) + ways.length * METHOD_H + (ways.length - 1) * GAP + 10;
+  const methodSub = m => (m === 'card' ? (method === 'card' || remaining > 0 ? whole(remaining) : 'Paid')
+    : m === 'prepaid' ? `${money(prepaidLeft)} on account`
+    : method === m && amount !== null && current ? whole(current.amount) : '');
+  const methodOff = m => method !== m && (m === 'card' || m === 'prepaid') && remaining <= 0;
 
   return (
     <div className="ci-overlay" onClick={onClose}>
-      <div className="ci-card" role="dialog" aria-label={`Check in ${person.name}`} onClick={e => e.stopPropagation()}>
+      <div className="ci-card" role="dialog" aria-label={walkIn ? 'Add a walk-in' : `Check in ${person.name}`} onClick={e => e.stopPropagation()}>
         <div className="ci-card-head">
-          <h2>{person.first && <>{person.first} </>}<em>{person.last || person.name}</em></h2>
+          {walkIn
+            ? <h2>Add a <em>walk-in</em></h2>
+            : <h2>{person.first && <>{person.first} </>}<em>{person.last || person.name}</em></h2>}
           {balance > 0 && (
-            <div className="ci-prepaid" aria-label="Prepaid money">
-              <span><b>{money(balance)}</b> prepaid</span>
-              {fromPrepaid > 0 && <span className="ci-prepaid-left">{due > 0 ? `${money(due)} more due` : `${money(balance - fromPrepaid)} left after`}</span>}
+            <div className="ci-prepaid" aria-label="Money on their account">
+              <span><b>{money(balance)}</b> on account</span>
+              {(fromPrepaid > 0 || extra > 0) && <span className="ci-prepaid-left">{money(balance - fromPrepaid + extra)} after tonight</span>}
             </div>
           )}
           <button type="button" className="ci-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={18} /></button>
         </div>
+
+        {walkIn && (
+          <div className="ci-name">
+            <input value={name} onChange={e => { setName(e.target.value); if (picked && e.target.value !== picked.name) { setPicked(null); setMethod(null); setAmount(null); setPayments([]); } }}
+              placeholder="First and last name" aria-label="Their name" autoFocus autoComplete="off" autoCapitalize="words" />
+            {(listMatches.length > 0 || dirMatches.length > 0 || hereMatches.length > 0) && (
+              <div className="ci-matches" role="listbox" aria-label="Matching names">
+                {hereMatches.map(r => (
+                  <button key={r.id} type="button" className="ci-match" disabled>
+                    <span>{r.name}</span>
+                    <em>Already here tonight</em>
+                  </button>
+                ))}
+                {listMatches.map(p => (
+                  <button key={p.key} type="button" className="ci-match" onClick={() => onOpenReserved(p.key)}>
+                    <span>{p.name}</span>
+                    <em>On tonight’s list · {p.plates ?? '?'} {platesWord(p.plates || 0)}</em>
+                  </button>
+                ))}
+                {dirMatches.map(m => (
+                  <button key={m.id} type="button" className="ci-match" onClick={() => choose(m)} disabled={isHere(m)}>
+                    <span>{m.name}</span>
+                    <em>{isHere(m) ? 'Already here tonight' : balanceOf(m) > 0 ? `${money(balanceOf(m))} on account` : 'In the Directory'}</em>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Plates tonight, big: as they texted, unless changed at the table */}
         <div className="ci-plates">
@@ -279,7 +460,7 @@ function CheckInCard({ person, member, dinner, night, onClose, onDone, onAlready
           </div>
           <div className="ci-plates-sub">
             <span className="ci-plates-word">{platesWord(plates)}</span>
-            {(person.plates == null || plates !== person.plates) && (
+            {!walkIn && (person.plates == null || plates !== person.plates) && (
               <span className="ci-texted">{person.plates == null ? 'Didn’t say how many' : `Texted for ${person.plates}`}</span>
             )}
             <button type="button" className={`ci-split${splitOpen ? ' on' : ''}`} aria-expanded={splitOpen}
@@ -299,8 +480,15 @@ function CheckInCard({ person, member, dinner, night, onClose, onDone, onAlready
           )}
         </div>
 
-        {/* What they paid: the chosen amount opens downward with how */}
+        {/* How they pay */}
         <div className="ci-pay">
+          <div className="ci-due">
+            <span className="ci-due-label">{payments.length ? 'Left to pay' : 'Due'}</span>
+            <b>{whole(payments.length ? remaining : due)}</b>
+            <span className="ci-due-how">
+              {plates * PLATE_PRICE > FAMILY_MAX ? `${plates} plates · ${whole(FAMILY_MAX)} most for a family` : `${plates} ${platesWord(plates)} × ${whole(PLATE_PRICE)}`}
+            </span>
+          </div>
           {payments.length > 0 && (
             <div className="ci-chips">
               {payments.map((p, i) => (
@@ -312,41 +500,53 @@ function CheckInCard({ person, member, dinner, night, onClose, onDone, onAlready
               ))}
             </div>
           )}
-          <div className="ci-amounts" role="group" aria-label={payments.length ? 'Next payment' : 'Amount paid'}>
-            {[...AMOUNTS, 'other'].map(a => {
-              const on = amount === a;
-              return (
-                <div key={a} className={`ci-amount${on ? ' on' : ''}`} style={{ height: on ? boxHeight(a) : BOX_TOP }}>
-                  <button type="button" className={`ci-amount-top${a === 'other' ? ' other' : ''}`} onClick={() => pick(a)} aria-pressed={on}>
-                    {a === 'other' ? 'Other' : `$${a}`}
-                  </button>
-                  {on && (
-                    <div className="ci-ways">
-                      {a === 'other' && (
-                        <label className="ci-other">
-                          <span>$</span>
-                          <input value={other} onChange={e => setOther(e.target.value)} inputMode="decimal" placeholder="0" aria-label="Other amount" autoFocus />
-                        </label>
-                      )}
-                      {ways.map((w, i) => (
-                        <button key={w} type="button" className={`ci-way${method === w ? ' on' : ''}`} style={{ animationDelay: `${60 + i * 40}ms` }}
-                          onClick={() => setMethod(w)} aria-pressed={method === w}>{METHODS[w]}</button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+          <div className={`ci-methods n${ways.length}`} role="group" aria-label={payments.length ? 'Next payment' : 'How they pay'}>
+            {ways.map(m => (
+              <button key={m} type="button" className={`ci-method${method === m ? ' on' : ''}${OPENS[m] && method === m ? ' open' : ''}`}
+                onClick={() => pickMethod(m)} aria-pressed={method === m} disabled={methodOff(m)}>
+                <span className="ci-method-name">{METHODS[m]}</span>
+                {methodSub(m) && <span className="ci-method-amt">{methodSub(m)}</span>}
+              </button>
+            ))}
           </div>
-          {current && (
-            <button type="button" className="ci-another" onClick={addAnother}><Icon d={P.plus} size={20} />Add another payment</button>
+          {OPENS[method] && (
+            <div className="ci-tray" role="group" aria-label={`${METHODS[method]} amount`}>
+              {AMOUNTS.map(a => (
+                <button key={a} type="button" className={`ci-tray-amt${amount === a ? ' on' : ''}`} onClick={() => pickAmount(a)} aria-pressed={amount === a}>
+                  ${a}
+                </button>
+              ))}
+              {amount === 'other' ? (
+                <label className="ci-tray-other">
+                  <span>$</span>
+                  <input value={other} onChange={e => setOther(e.target.value)} inputMode="decimal" placeholder="0" aria-label="Other amount" autoFocus />
+                </label>
+              ) : (
+                <button type="button" className="ci-tray-amt other" onClick={() => pickAmount('other')}>Other</button>
+              )}
+            </div>
+          )}
+
+          {noAccount ? (
+            <p className="ci-status amber">{walkIn && !picked ? 'They aren’t picked from the Directory' : `${who.name} isn’t in the Directory`}, so there’s no account for the extra {money(extra)}. Pick {whole(remaining)}{walkIn && !picked ? ', or find them in the Directory above' : ''}.</p>
+          ) : extra > 0 ? (
+            <p className="ci-status green">{money(extra)} goes on {firstName}’s account as credit.</p>
+          ) : current && still > 0 ? (
+            <p className="ci-status amber">{money(still)} still due.</p>
+          ) : current && still === 0 ? (
+            <p className="ci-status green">Paid in full.</p>
+          ) : null}
+          {current && still > 0 && !noAccount && (
+            <button type="button" className="ci-another" onClick={addAnother}><Icon d={P.plus} size={20} />Pay the rest another way</button>
           )}
         </div>
 
         {error && <p className="ci-error" role="alert">{error}</p>}
-        <button type="button" className="ci-go" onClick={submit} disabled={!ready || busy}>
-          {busy ? 'Checking in…' : `Check in ${person.first || person.name}`}
-        </button>
+        <div className="ci-foot">
+          <button type="button" className="ci-go" onClick={submit} disabled={!ready || busy}>
+            {busy ? 'Checking in…' : `Check in ${walkIn ? firstName : (person.first || person.name)}`}
+          </button>
+        </div>
       </div>
     </div>
   );

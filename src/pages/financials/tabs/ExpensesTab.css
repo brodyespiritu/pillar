@@ -1,0 +1,65 @@
+/* ═══ Financials → Expenses (ExpensesTab.jsx) ═══
+   Only what the shared fn- classes don't already give: the search and fund
+   filter above the table, the payee's note under its name, the row actions,
+   and the side cards' category and fund shares. */
+
+.fe-head-text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fe-loading { display: flex; padding: 18px 4px; }
+
+.fe-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 18px; border-radius: 18px; background: #FDF2DC; color: #7A4304; }
+.fe-error p { flex: 1 1 240px; margin: 0; font-size: 14.5px; line-height: 1.45; }
+
+/* ── The filters: a search with its glass, and the fund ── */
+.fe-filters { display: flex; flex-wrap: wrap; gap: 10px; }
+.fe-search { position: relative; flex: 1 1 260px; }
+.fe-search svg { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--text-2); pointer-events: none; }
+.fn-field.fe-search input { width: 100%; padding-left: 42px; -webkit-appearance: none; appearance: none; }
+.fe-fund { flex: 0 1 220px; }
+.fn-field.fe-fund select { width: 100%; padding-right: 36px; cursor: pointer; }
+
+.fe-none { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+
+/* ── The table ──
+   Sized to fit its card from 1200px up, and full width (side cards below) under
+   that, so the amount and the row actions are never pushed off past a scroll at
+   1024. A phone scrolls it sideways. */
+.fe-table { min-width: 600px; }
+.fe-payee-th { width: 28%; }
+.fe-date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.fe-payee { display: block; font-weight: 600; }
+/* width 0 + min-width 100%: a long note never widens the table; it fills the
+   Payee column and is cut off with an ellipsis (the whole note is its title). */
+.fe-note {
+  display: block; width: 0; min-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; color: var(--text-2);
+}
+.fe-how { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fe-amt { font-weight: 600; }
+.fe-acts { width: 1%; white-space: nowrap; text-align: right; padding-top: 6px; padding-bottom: 6px; }
+.fe-acts .fn-icon-btn:disabled { opacity: 0.4; cursor: default; }
+.fe-acts .fn-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fe-table tfoot td.num { font-variant-numeric: tabular-nums; }
+
+/* ── The biggest category, named in its tile ── */
+.fe-tile-name { font-weight: 700; }
+
+/* ── By category, by fund: a name and its amount over a share bar ── */
+.fe-split { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.fe-split li { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fe-split-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--text); }
+.fe-split-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fe-split-name.none { font-weight: 500; color: var(--text-2); }
+.fe-split-amt { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fe-split-pct { display: inline-block; min-width: 38px; margin-left: 8px; text-align: right; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+
+/* Under 1200px the 360px side column leaves the table too little room: the
+   table takes the full width and By category / By fund sit side by side below. */
+@media (max-width: 1199px) {
+  .fn-grid.fe-grid { grid-template-columns: minmax(0, 1fr); }
+  .fn-col.fe-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media (max-width: 640px) {
+  .fe-fund { flex: 1 1 100%; }
+  .fn-col.fe-side { display: flex; }
+}

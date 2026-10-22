@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const AuthContext = createContext({});
@@ -8,17 +8,24 @@ export function AuthProvider({ children }) {
   const [profile, setProfile]     = useState(null);
   const [pinVerified, setPinVerified] = useState(false);
   const [loading, setLoading]     = useState(true);
+  const userId = useRef(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
+      userId.current = session?.user?.id ?? userId.current;
       setUser(session?.user ?? null);
       if (session?.user) fetchProfile(session.user.id);
       else setLoading(false);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const same = !!session?.user && session.user.id === userId.current;
+      userId.current = session?.user?.id ?? null;
       setUser(session?.user ?? null);
-      setPinVerified(false);
+      /* The church iPad's dinner check-in stays open through the evening: the
+         same person's session waking or refreshing doesn't ask for the PIN
+         there (leaving the page does — App.jsx). Everywhere else, as before. */
+      if (!(same && /^\/checkin\/?$/i.test(window.location.pathname))) setPinVerified(false);
       if (session?.user) fetchProfile(session.user.id);
       else { setProfile(null); setLoading(false); }
     });
@@ -92,6 +99,11 @@ export function AuthProvider({ children }) {
     setPinVerified(true);
   }
 
+  /* Ask for the PIN again without signing out — as the church iPad leaves dinner check-in. */
+  function lock() {
+    setPinVerified(false);
+  }
+
   async function signOut() {
     setPinVerified(false);
     setProfile(null);
@@ -101,7 +113,7 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       user, profile, pinVerified, loading,
-      signInWithEmail, signInWithGoogle, verifyPin, checkPin, unlock, setPin, completeOnboarding, signOut,
+      signInWithEmail, signInWithGoogle, verifyPin, checkPin, unlock, setPin, completeOnboarding, signOut, lock,
     }}>
       {children}
     </AuthContext.Provider>

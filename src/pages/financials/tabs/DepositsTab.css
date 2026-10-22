@@ -1,0 +1,84 @@
+/* ═══ Financials › Deposits (DepositsTab.jsx) ═══
+   Only what the shared fn- classes do not cover: the tick boxes, a row's
+   name and what it is, the amber notes, the new deposit's totals, and a
+   deposit opened to show what it carried. */
+
+.fdp-alert { padding: 18px 24px; background: #FDF2DC; color: #7A4304; font-size: 14.5px; line-height: 1.45; }
+.fdp-warn {
+  margin: 0; padding: 12px 16px; border-radius: 16px; background: #FDF2DC; color: #7A4304;
+  font-size: 14px; font-weight: 500; line-height: 1.4;
+}
+
+/* ── Ready to deposit: a tick on every row ── */
+.fdp-check-col { width: 40px; padding-right: 0 !important; }
+.fdp-check {
+  appearance: none; -webkit-appearance: none; display: block; width: 22px; height: 22px; margin: 0;
+  border: none; border-radius: 7px; background: #E8ECF1; cursor: pointer; transition: background 0.12s;
+}
+.fdp-check:hover { background: #DFE5EC; }
+.fdp-check:checked {
+  background: var(--text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+.fdp-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.fdp-pick { cursor: pointer; }
+.fdp-pick td { transition: opacity 0.15s; }
+.fdp-pick.off td:not(.fdp-check-col) { opacity: 0.45; }
+.fdp-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.fdp-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fdp-name b { font-weight: 600; color: var(--text); }
+.fdp-name span { font-size: 12.5px; color: var(--text-2); }
+
+/* ── New deposit: the fields, then what it comes to ── */
+.fdp-form { gap: 16px; }
+.fdp-sum { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; border-radius: 20px; background: #F5F6F8; }
+.fdp-sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--text-2); }
+.fdp-sum-row b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.fdp-sum-row.total { margin-top: 4px; padding-top: 12px; border-top: 1px solid #E8ECF1; color: var(--text); font-weight: 600; }
+.fdp-sum-row.total b {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 30px; font-weight: 500; letter-spacing: -0.035em; line-height: 1;
+}
+.fdp-sum-note { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.fdp-error { margin: 0; font-size: 14px; font-weight: 500; color: #B42318; }
+.fdp-go { width: 100%; height: 50px; font-size: 15px; }
+
+/* ── The year's deposits: tap one to see what it carried ── */
+.fdp-dep { cursor: pointer; }
+.fdp-toggle {
+  display: inline-flex; align-items: center; gap: 6px; margin: -6px 0 -6px -8px; padding: 6px 10px 6px 4px; border: none; border-radius: 999px;
+  background: none; color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.fdp-toggle:hover { background: #E8ECF1; }
+.fdp-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fdp-toggle svg { color: var(--text-2); transform: rotate(-90deg); transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.fdp-dep.open .fdp-toggle svg { transform: none; }
+.fdp-total { font-weight: 600; }
+.fdp-actions { width: 84px; white-space: nowrap; text-align: right; }
+.fdp-actions .fn-icon-btn:disabled { opacity: 0.4; cursor: default; }
+
+.fdp-items-row > td { padding-top: 0; border-top: none; }
+.fdp-list tbody tr.fdp-items-row:hover td { background: none; }
+.fdp-items {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 18px; border-radius: 20px; background: #F5F6F8;
+  animation: fdpOpen 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.fdp-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px 130px; align-items: center; gap: 12px; padding: 10px 0;
+}
+.fdp-item + .fdp-item { border-top: 1px solid #E8ECF1; }
+.fdp-item-num { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; color: var(--text); }
+.fdp-item-num span { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.fdp-items-empty, .fdp-note { margin: 0; padding: 10px 0; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.fdp-item + .fdp-note { border-top: 1px solid #E8ECF1; }
+
+@media (max-width: 640px) {
+  .fdp-item { grid-template-columns: minmax(0, 1fr) 96px 96px; gap: 8px; }
+  .fdp-items { padding: 8px 14px; }
+}
+
+@keyframes fdpOpen { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .fdp-items { animation: none; }
+  .fdp-toggle svg, .fdp-pick td { transition: none; }
+}

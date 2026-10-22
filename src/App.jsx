@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation, matchPath } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import LoginPage from './pages/auth/LoginPage';
 import RsvpPage from './pages/rsvp/RsvpPage';
@@ -25,6 +25,7 @@ import TimecardPage from './pages/timecard/TimecardPage';
 import ProfilePage from './pages/profile/ProfilePage';
 import MaintenancePage from './pages/timecard/MaintenancePage';
 import CheckInPage from './pages/checkin/CheckInPage';
+import FinancialsPage from './pages/financials/FinancialsPage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
 import AppHomePage from './pages/app/HomePage';
@@ -54,12 +55,29 @@ const isRsvpHost = typeof window !== 'undefined'
   && /(^|\.)bethesda\.rsvp$/i.test(window.location.hostname);
 
 export default function App() {
-  const { user, profile, pinVerified, loading } = useAuth();
+  const { user, profile, pinVerified, loading, lock } = useAuth();
   const isAdmin = normalizeRole(profile?.role) === 'Admin';
   const [everVerified, setEverVerified] = useState(false);
+  const { pathname } = useLocation();
+  /* "/checkin", "/checkin/", "/CheckIn" — whatever the router itself treats as the check-in page. */
+  const onCheckin = !!matchPath('/checkin', pathname);
+  const wasCheckin = useRef(onCheckin);
+  const [leftCheckin, setLeftCheckin] = useState(false);
 
   useEffect(() => { if (pinVerified) setEverVerified(true); }, [pinVerified]);
   useEffect(() => { if (!user) setEverVerified(false); }, [user]);
+
+  /* Dinner check-in sits on a shared iPad in the line, signed in. Leaving it
+     any way at all — its ×, a back swipe, a menu — asks for the PIN before
+     the rest of Pillar shows (review, 2026-10-22). Watched here rather than
+     in the page itself, so every way out is covered; in a layout effect, so
+     it happens before the next page is ever painted; and with the full PIN
+     screen rather than the see-through one, so nothing shows behind it. */
+  useLayoutEffect(() => {
+    if (wasCheckin.current && !onCheckin && pinVerified) { setLeftCheckin(true); lock(); }
+    wasCheckin.current = onCheckin;
+  }, [onCheckin, pinVerified, lock]);
+  useEffect(() => { if (pinVerified) setLeftCheckin(false); }, [pinVerified]);
 
   if (loading) {
     return (
@@ -118,8 +136,8 @@ export default function App() {
   ) : (
     <SettingsProvider>
       <ControlProvider>
-      {/* Phones get a bottom tab bar; it hides itself above 767px. */}
-      <MobileNav />
+      {/* Phones get a bottom tab bar; it hides itself above 767px. Not on dinner check-in, which stands alone. */}
+      {!onCheckin && <MobileNav />}
       <Routes>
         <Route path="/"       element={isRsvpHost ? <RsvpHome /> : <HomePage />} />
         <Route path="/cares"  element={<CaresPage />} />
@@ -145,6 +163,8 @@ export default function App() {
         <Route path="/timeclock" element={<MaintenancePage />} />
         {/* Dinner check-in on the church iPad: the page alone, no menu (user, 2026-10-22). */}
         <Route path="/checkin" element={<CheckInPage />} />
+        {/* Financials: giving, funds, dinner money, expenses, budget, deposits, statements — admins only (user, 2026-10-22). */}
+        <Route path="/financials" element={isAdmin ? <FinancialsPage /> : <Navigate to="/" replace />} />
         <Route path="/services" element={<ServicePlanner />} />
 
         {/* Bethesda App admin — gated to admins only */}
@@ -174,7 +194,7 @@ export default function App() {
   if (!pinVerified) {
     // First PIN after login → full blue screen.
     // Re-lock while already in the app → blur the page they were on, card on top.
-    return everVerified
+    return everVerified && !leftCheckin
       ? (<>{routes}<PINPage overlay /></>)
       : <PINPage />;
   }

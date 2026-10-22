@@ -11,7 +11,7 @@ import './TopNav.css';
 const PAGE_LABELS = {
   '/': 'Home', '/cares': 'Care List', '/guests': 'Guest List',
   '/calendar': 'Calendar', '/email': 'Email', '/admin': 'Admin', '/rsvps': 'RSVP',
-  '/members': 'Directory', '/cares/texts': 'Care Texts', '/profile': 'Your profile',
+  '/members': 'Directory', '/financials': 'Financials', '/cares/texts': 'Care Texts', '/profile': 'Your profile',
 };
 
 /*
@@ -41,6 +41,7 @@ const EVERYTHING_ELSE = [
   { name: 'Reports',    to: '/reports' },
   { name: 'Timecard',   to: '/timecard' },
   { name: 'Admin',      to: '/admin' },
+  { name: 'Financials', to: '/financials', admin: true },
   { name: 'App',        to: '/app/home', match: '/app', admin: true },
   { name: 'Website',    to: '/website', admin: true },
 ];

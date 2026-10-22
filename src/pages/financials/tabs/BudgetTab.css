@@ -1,0 +1,83 @@
+/* ═══ Financials › Budget (BudgetTab.jsx) ═══
+   Only what the shared fn- classes do not already give: the amber Net tile,
+   the bars inside the tiles, the amount you click to change, the bar column
+   with its percent, and "Not in the budget" under each card. */
+
+/* ── Tiles ── */
+.fn-tile.fb-amber { background: #FDF2DC; color: #7A4304; }
+.fb-tile-foot { display: flex; flex-direction: column; gap: 10px; }
+.fb-tile-bar.fn-bar { height: 8px; background: rgba(11, 53, 88, 0.1); }
+.fn-tile.navy .fb-tile-bar.fn-bar { background: rgba(255, 255, 255, 0.18); }
+.fn-tile.navy .fb-tile-bar.fn-bar > span { background: #8FB0FF; }
+.fn-tile.navy .fb-tile-bar.fn-bar.green > span { background: #6FD3A8; }
+
+/* ── Problems reading some figures ── */
+.fb-error {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  padding: 16px 20px; border-radius: 22px; background: #FDF2DC; color: #7A4304; font-size: 14px; line-height: 1.45;
+}
+
+/* ── No lines yet ── */
+.fb-start { gap: 18px; padding: 36px 36px 34px; }
+.fb-start .fn-card-title { font-size: 38px; }
+.fb-start-text { margin: 0; max-width: 640px; font-size: 15.5px; line-height: 1.55; color: var(--text-2); }
+
+/* ── The lines ── */
+.fb-table td:first-child { min-width: 180px; }
+.fb-name { display: block; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.fb-fund { display: block; margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.fb-link {
+  display: inline; margin-top: 2px; padding: 0; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--text-2); text-decoration: underline; text-decoration-color: #C9D2DC; text-underline-offset: 3px;
+}
+.fb-link:hover { color: var(--text); text-decoration-color: currentColor; }
+.fb-bar-col { width: 200px; }
+.fb-acts-col { width: 84px; }
+.fb-barcell { display: flex; align-items: center; gap: 10px; min-width: 140px; }
+.fb-barcell .fn-bar { flex: 1; }
+.fb-pct { width: 40px; flex: none; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.fb-acts { display: flex; justify-content: flex-end; gap: 2px; }
+.fb-acts .fn-icon-btn:disabled { opacity: 0.4; cursor: default; }
+.fb-good { color: #065F46; font-weight: 600; }
+.fb-warn { color: #7A4304; font-weight: 600; }
+.fb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The budget amount: looks like a figure, turns into a field when clicked. */
+.fb-amt {
+  margin: -6px -10px; padding: 6px 10px; border: none; border-radius: 10px; background: none; cursor: text;
+  font: inherit; color: var(--text); font-variant-numeric: tabular-nums; transition: background 0.12s;
+}
+.fb-amt:hover:not(:disabled) { background: #F1F5FB; }
+.fb-amt:disabled { opacity: 0.5; cursor: default; }
+.fb-amt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fb-amt-edit { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.fb-amt-input {
+  width: 120px; height: 36px; box-sizing: border-box; margin: -6px -4px; padding: 0 10px;
+  border: 1px solid var(--accent); border-radius: 10px; background: #fff; outline: none;
+  box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12);
+  font: inherit; text-align: right; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.fb-amt-input:disabled { opacity: 0.6; }
+.fb-amt-err { margin-top: 6px; max-width: 180px; font-size: 12px; font-weight: 500; white-space: normal; text-align: right; color: #B42318; }
+
+/* ── Not in the budget ── */
+.fb-extra { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 20px 22px 12px; border-radius: 22px; background: #F5F6F8; }
+.fb-extra-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 22px; font-weight: 500;
+  line-height: 1.1; letter-spacing: -0.03em; color: var(--text);
+}
+.fb-extra-title em { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.1em; letter-spacing: -0.01em; }
+.fb-note { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.fb-extra .fn-table td { border-top-color: #E8ECF1; }
+.fb-extra .fn-table tbody tr:hover td { background: none; }
+.fb-extra-act { width: 1%; text-align: right; white-space: nowrap; }
+.fn-btn.fb-small { height: 34px; padding: 0 14px; font-size: 13px; background: #fff; }
+.fn-btn.fb-small:hover:not(:disabled) { background: #E8ECF1; }
+.fb-hint { font-size: 13px; }
+
+@media (max-width: 640px) {
+  .fb-start { padding: 24px 18px; }
+  .fb-start .fn-card-title { font-size: 30px; }
+  .fb-extra { padding: 16px 14px 8px; }
+  .fb-bar-col { width: 140px; }
+}

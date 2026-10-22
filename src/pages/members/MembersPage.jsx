@@ -177,7 +177,9 @@ export default function MembersPage() {
 
   async function removeMember(m) {
     if (!(await confirmDialog({ message: `Remove ${m.name}? This cannot be undone.` }))) return;
-    await deleteChurchMember(m.id);
+    /* Refused while they still have prepaid dinner money (supabase/dinner-checkin.sql) — say why. */
+    const { error } = await deleteChurchMember(m.id);
+    if (error) return alertDialog({ title: `${m.name} wasn’t removed`, message: error.message });
     setViewing(null);
     load();
   }
@@ -931,7 +933,9 @@ export function MemberModal({ member, onClose, onSaved, onDeleted }) {
   }
   async function remove() {
     if (!(await confirmDialog({ message: `Remove ${f.name}? This cannot be undone.` }))) return;
-    await deleteChurchMember(member.id); onDeleted();
+    const { error: err } = await deleteChurchMember(member.id);
+    if (err) return setError(err.message);
+    onDeleted();
   }
 
   return (

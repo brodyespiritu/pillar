@@ -4,7 +4,7 @@ import {
   fetchChurchMembers, initials, isInactive, isHiddenProspect,
   markMemberAsProspect, restoreProspectToMember, markMemberInactive, deleteChurchMember,
 } from '../../lib/members';
-import { confirmDialog } from '../../lib/dialog';
+import { confirmDialog, alertDialog } from '../../lib/dialog';
 import { MemberModal } from './MembersPage';
 import { tapOpen, tapClose, tapSaved } from '../../lib/haptics';
 import './MembersMobile.css';
@@ -160,8 +160,10 @@ function MemberSheet({ member: m, onClose, onEdit, onChanged }) {
     if (!spec || busy) return;
     if (!(await confirmDialog({ message: spec.message, danger: spec.danger }))) return;
     setBusy(kind);
-    await spec.run();
+    const res = await spec.run();
     setBusy('');
+    /* Refused — e.g. removing someone who still has prepaid dinner money. */
+    if (res?.error) return alertDialog({ title: 'That didn’t go through', message: res.error.message });
     tapSaved();
     onChanged?.();
   }

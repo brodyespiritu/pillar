@@ -1,0 +1,85 @@
+/* ═══ Financials > Dinner (DinnerTab.jsx) ═══
+   The shared fn- classes do most of it; these are the nights table's
+   tap-to-open rows, the check-ins under a night, and the side lists. */
+
+/* ── Nights: a row opens to show that night's check-ins ── */
+.fd-table tbody tr.fd-night { cursor: pointer; }
+.fd-table tbody tr.fd-night.fd-open td { background: #F5F6F8; }
+/* A little tighter than the shared table, so the nine money columns fit the main column. */
+.fd-table th, .fd-table td { padding-left: 8px; padding-right: 8px; }
+.fd-table thead th { vertical-align: bottom; }
+.fd-table th.fd-th-wrap { white-space: normal; }
+.fd-table .fd-strong { font-weight: 700; }
+.fd-table .fd-unpaid { color: #7A4304; font-weight: 600; }
+
+.fd-toggle {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0; border: none; background: none;
+  font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap;
+}
+.fd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.fd-caret {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0;
+  border-radius: 50%; background: #E8ECF1; color: var(--text-2); transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.12s;
+}
+.fd-night.fd-open .fd-caret { transform: rotate(90deg); background: var(--text); color: #fff; }
+.fd-day { display: flex; flex-direction: column; gap: 2px; }
+.fd-label {
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 500; color: var(--text-2);
+}
+
+/* The check-ins beneath an open night */
+.fd-table tbody tr.fd-detail td { padding: 0 6px 14px; border-top: none; background: #F5F6F8; }
+.fd-table tbody tr.fd-detail:hover td { background: #F5F6F8; }
+.fd-people {
+  list-style: none; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 4px;
+  border-radius: 20px; background: var(--surface);
+}
+.fd-people li {
+  display: grid; grid-template-columns: minmax(160px, 1.1fr) minmax(140px, 1fr) auto; align-items: center; gap: 6px 16px;
+  padding: 10px 14px; border-radius: 14px;
+}
+.fd-people li + li { border-top: 1px solid #F1F4F7; }
+.fd-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fd-who b { font-weight: 600; overflow-wrap: anywhere; }
+.fd-sub { font-size: 12.5px; color: var(--text-2); }
+.fd-paid { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.fd-flags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.fd-none { margin: 0; padding: 14px; border-radius: 20px; background: var(--surface); font-size: 14px; color: var(--text-2); }
+
+/* ── Side lists: a name and an amount, a total under them ── */
+.fd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fd-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 2px;
+  font-size: 14.5px; color: var(--text);
+}
+.fd-list li + li { border-top: 1px solid #F1F4F7; }
+.fd-list-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fd-list-text > span:first-child { overflow-wrap: anywhere; }
+.fd-list b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fd-list b.fd-plus { color: #065F46; }
+.fd-more { align-self: flex-start; height: 36px; padding: 0 14px; font-size: 13px; }
+.fd-total {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 18px;
+  border-radius: 18px; background: #F5F6F8; font-size: 14.5px; font-weight: 600; color: var(--text);
+}
+.fd-total b { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* The nights table needs the full width below a wide screen (an iPad or a
+   1024px window would hide Taken off to the right); the two side cards then
+   sit side by side under it. */
+@media (max-width: 1240px) {
+  .fn-grid.fd-grid { grid-template-columns: minmax(0, 1fr); }
+  .fd-grid > .fd-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+}
+/* Four tiles across a ~1024px window leave about 170px for a figure; keep a
+   five-figure year ("$18,240") on one line. */
+@media (min-width: 901px) and (max-width: 1100px) {
+  .fd-tiles .fn-tile-value { font-size: clamp(44px, calc(7.3vw - 26px), 56px); }
+}
+@media (max-width: 640px) {
+  .fd-people li { grid-template-columns: 1fr; gap: 4px; }
+  .fd-flags { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-caret { transition: none; }
+}

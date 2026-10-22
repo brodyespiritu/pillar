@@ -1,0 +1,153 @@
+/* ═══ Financials → Giving (GivingTab.jsx) ═══
+   The shared fn- classes do most of it; these are the batch list's rows, the
+   quick entry row with its Directory suggestions, a batch's subtotals, and
+   the side column's fund shares and giver search. */
+
+.fg-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.fg-nowrap { white-space: nowrap; }
+.fg-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--text-2); }
+.fg-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.fg-err { margin: 0; font-size: 13.5px; font-weight: 600; color: #B42318; }
+
+/* ── The tiles: a long figure (a six-figure year) shrinks to fit its tile
+   rather than breaking over two lines; a short one keeps the shared size.
+   --fg-n is how many characters the figure will have once counted up. ── */
+@supports (width: 1cqi) {
+  .fg-tiles .fn-tile { container-type: inline-size; }
+  .fg-tiles .fn-tile-value { white-space: nowrap; overflow-wrap: normal; font-size: min(56px, calc(100cqi / (var(--fg-n, 4) * 0.6))); }
+  @media (max-width: 900px) { .fg-tiles .fn-tile-value { font-size: min(46px, calc(100cqi / (var(--fg-n, 4) * 0.6))); } }
+  @media (max-width: 640px) { .fg-tiles .fn-tile-value { font-size: min(38px, calc(100cqi / (var(--fg-n, 4) * 0.6))); } }
+}
+
+.fg-load-error { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; background: #FDF2DC; }
+.fg-load-error p { margin: 0; font-size: 14.5px; color: #7A4304; }
+
+/* ── The batch list: each row opens its batch ── */
+.fn-table tr.fg-click { cursor: pointer; }
+.fg-link {
+  padding: 0; border: none; background: none; font: inherit; font-weight: 600; color: var(--text);
+  text-align: left; cursor: pointer;
+}
+.fg-link:hover { color: #1F5EFF; }
+.fg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+/* ── One batch ── */
+.fg-batch { gap: 18px; }
+.fg-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.fg-head-l { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
+.fg-total { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.fg-total b {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 40px; font-weight: 500; line-height: 0.95;
+  letter-spacing: -0.04em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.fg-total span { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.fn-btn.ghost.fg-danger:hover:not(:disabled) { background: #FDECEC; color: #B42318; }
+
+.fg-locked {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 16px 18px; border-radius: 20px;
+  background: #F5F6F8; font-size: 14px; line-height: 1.45; color: var(--text-2);
+}
+.fg-locked svg { flex: none; margin-top: 1px; }
+
+/* The quick entry row: a soft panel, white fields */
+.fg-entry { display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 22px; background: #F1F5FB; }
+.fg-entry .fn-field input, .fg-entry .fn-field select { background: #fff; }
+/* At an iPad's width the row is two lines: Giver and Amount, then Fund,
+   Method, Check # and Add together. */
+.fg-entry .fn-row > .fg-giver { flex: 2 1 220px; }
+.fg-entry .fn-row > .fg-amount { flex: 1 1 110px; }
+.fg-entry .fn-row > .fg-fund { flex: 1.4 1 130px; }
+.fg-entry .fn-row > .fg-method { flex: 1 1 100px; }
+.fg-entry .fn-row > .fg-check { flex: 0.8 1 80px; }
+.fg-entry .fg-amount input { font-variant-numeric: tabular-nums; }
+.fg-add { height: 46px; padding: 0 22px; margin-left: auto; }
+
+.fg-name { font-weight: 600; }
+.fg-name.muted { font-weight: 500; color: var(--text-2); }
+.fn-table td.fg-acts { width: 1%; padding-top: 6px; padding-bottom: 6px; white-space: nowrap; text-align: right; }
+
+/* Subtotals: by fund and by method, side by side */
+.fg-subs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fg-subbox { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: 20px; background: #F5F6F8; }
+.fg-subbox h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.fg-subbox ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.fg-subbox li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--text); }
+.fg-subbox li i { font-style: normal; font-size: 12.5px; color: var(--text-2); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.fg-subbox li b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── The giver box and its Directory suggestions ── */
+.fg-ac-wrap { position: relative; display: flex; flex-direction: column; }
+.fg-ac-box { position: relative; display: flex; flex-direction: column; }
+.fg-ac-box > input { width: 100%; box-sizing: border-box; }
+.fg-ac-wrap .fg-ac-box.fg-is-linked > input { padding-right: 42px; }
+.fg-linked {
+  position: absolute; top: 0; bottom: 0; right: 12px; display: inline-flex; align-items: center;
+  color: #065F46; pointer-events: none;
+}
+.fg-ac {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30;
+  display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 6px; list-style: none;
+  border-radius: 18px; background: #fff; box-shadow: 0 14px 34px rgba(11, 53, 88, 0.16);
+}
+.fg-ac[hidden] { display: none; }
+.fg-ac.fg-ac-inline { position: static; margin-top: 8px; box-shadow: 0 8px 24px rgba(11, 53, 88, 0.1); }
+.fg-ac li {
+  display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+}
+.fg-ac li.fg-on { background: #F1F5FB; }
+.fg-ac-name { font-size: 14.5px; font-weight: 600; color: var(--text); }
+.fg-ac-sub { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Beside: each fund's share ── */
+.fg-funds { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; }
+.fg-funds li { display: flex; flex-direction: column; gap: 7px; }
+.fg-fund-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--text); }
+.fg-fund-line span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.fg-fund-line b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fg-funds .fg-sub { margin-top: -2px; }
+
+/* ── Beside: one giver's gifts ── */
+.fg-found { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.fg-found > li { border-radius: 18px; background: #F5F6F8; overflow: hidden; }
+.fg-found-head {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: none; background: none;
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.fg-found-head:hover { background: #EEF1F4; }
+.fg-found-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 18px; }
+.fg-found-name { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.fg-found-head b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fg-found-head svg { flex: none; color: var(--text-2); transition: transform 0.18s; }
+.fg-found > li.fg-open .fg-found-head svg { transform: rotate(180deg); }
+.fg-found-gifts { margin: 0; padding: 0 16px 12px; list-style: none; display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.fg-found-gifts li { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-top: 1px solid #E8ECF1; font-size: 13.5px; color: var(--text); }
+.fg-found-day { flex: none; width: 54px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.fg-found-what { flex: 1; min-width: 0; }
+.fg-found-what .fg-sub { display: inline; margin: 0 0 0 4px; }
+.fg-found-gifts b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fg-more { padding: 4px 4px 0; font-size: 13px; color: var(--text-2); }
+
+/* On a phone a sheet's field is a filled row (mobileForms.css strips the
+   chrome only from an input directly in it); the giver's input sits one
+   level down, so it is stripped here to match. */
+@media (max-width: 767px) {
+  .modal.sheet .field-group .fg-ac-box > input {
+    padding: 0; margin: 0; border: none; outline: none; background: none; box-shadow: none;
+    font-size: 17px; font-weight: 500; color: var(--text); min-height: 26px;
+  }
+  .modal.sheet .field-group .fg-ac-box.fg-is-linked > input { padding-right: 30px; }
+  .modal.sheet .fg-linked { right: 0; }
+}
+
+@media (max-width: 640px) {
+  .fg-entry { padding: 14px; border-radius: 20px; }
+  .fg-entry .fn-row > .fg-giver { flex-basis: 100%; }
+  .fg-add { flex: 1 1 100%; }
+  .fg-subs { grid-template-columns: 1fr; }
+  .fg-total { align-items: flex-start; }
+  .fg-total b { font-size: 34px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fg-found-head svg { transition: none; }
+}

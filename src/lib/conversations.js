@@ -79,7 +79,7 @@ const byLatest = (a, b) => new Date(b.lastAt) - new Date(a.lastAt);
 export async function fetchThreads() {
   const { rows: all, error } = await fetchAllMessages();
   if (error && !all.length) {          // keep what we have rather than showing nothing
-    return { rows: [], missing: /relation|column|does not exist/i.test(error.message || '') };
+    return { rows: [], missing: /relation|column|does not exist/i.test(error.message || ''), error: true };
   }
   const map = new Map();
   for (const m of all || []) {
@@ -89,7 +89,8 @@ export async function fetchThreads() {
     map.get(key).push(m);
   }
   const rows = [...map.entries()].map(([key, msgs]) => threadOf(key, msgs)).sort(byLatest);
-  return { rows, missing: false };
+  /* `partial`: a page of messages failed — what is here is real, but not all of it. */
+  return { rows, missing: false, partial: !!error };
 }
 
 /*

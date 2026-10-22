@@ -183,10 +183,19 @@ class Query {
     return {
       ...(KEYED[this.table] ? {} : { id: newId() }),
       ...(SORTED.has(this.table) ? { sort: 0 } : {}),   // the SQL's `sort integer not null default 0`
+      ...(this.table === 'church_members' ? { dinner_prepaid: 0 } : {}),   // supabase/dinner-checkin.sql
       created_at: nowIso(),
       ...row,
       updated_at: nowIso(),
     };
+  }
+
+  /* church_members.dinner_prepaid changes only through the dinner functions
+     (the SQL's guard trigger): any other write leaves it as it was. */
+  guarded(row) {
+    if (this.table !== 'church_members' || !row || typeof row !== 'object') return row;
+    const { dinner_prepaid, ...rest } = row;   // eslint-disable-line no-unused-vars
+    return rest;
   }
 
   clash(row, except) {
@@ -200,7 +209,7 @@ class Query {
     if (this.op === 'insert') {
       const made = [];
       for (const row of list) {
-        const full = this.withDefaults(clone(row));
+        const full = this.withDefaults(this.guarded(clone(row)));
         const c = this.clash(full);
         if (c) return { error: pgError('23505', `duplicate key value violates unique constraint "${this.table}_${c}_key"`) };
         table.push(full);
@@ -214,7 +223,7 @@ class Query {
         const c = this.clash({ ...r, ...this.payload }, r);
         if (c) return { error: pgError('23505', `duplicate key value violates unique constraint "${this.table}_${c}_key"`) };
       }
-      hit.forEach((r) => Object.assign(r, clone(this.payload), { updated_at: nowIso() }));
+      hit.forEach((r) => Object.assign(r, this.guarded(clone(this.payload)), { updated_at: nowIso() }));
       return { rows: hit };
     }
     if (this.op === 'upsert') {
@@ -223,10 +232,10 @@ class Query {
       for (const row of list) {
         const found = table.find((r) => keys.every((k) => row[k] != null && same(r[k], row[k])));
         if (found) {
-          if (!this.options.ignoreDuplicates) Object.assign(found, clone(row), { updated_at: nowIso() });
+          if (!this.options.ignoreDuplicates) Object.assign(found, this.guarded(clone(row)), { updated_at: nowIso() });
           out.push(found);
         } else {
-          const full = this.withDefaults(clone(row));
+          const full = this.withDefaults(this.guarded(clone(row)));
           table.push(full);
           out.push(full);
         }
@@ -235,6 +244,8 @@ class Query {
     }
     // delete
     const gone = this.matching();
+    const owed = this.table === 'church_members' && gone.find((r) => Number(r.dinner_prepaid || 0) > 0);
+    if (owed) return { error: pgError('P0001', `${owed.name || 'This person'} still has $${Number(owed.dinner_prepaid).toFixed(2)} prepaid for dinners. Subtract it under Financial first.`) };
     db[this.table] = table.filter((r) => !gone.includes(r));
     (CASCADE[this.table] || []).forEach(([child, col]) => {
       db[child] = rowsOf(child).filter((r) => !gone.some((g) => same(g.id, r[col])));
@@ -344,31 +355,45 @@ function dinnerRpc(name, a) {
   const ins = rowsOf('dinner_checkins');
   const log = rowsOf('dinner_prepaid_log');
   const cents = n => Math.round(Number(n) * 100) / 100;
+  if (name === 'dinner_tracked_sends') {
+    return { data: [...new Set(ins.map(r => r.dinner_sent_at).filter(Boolean))], error: null };
+  }
   if (name === 'dinner_prepaid_change') {
     const m = members.find(r => r.id === a.p_member);
     if (!m) return bad('That person is not in the directory');
     const bal = Number(m.dinner_prepaid || 0);
     if (!Number(a.p_amount)) return bad('Enter an amount');
+    if (Number(a.p_amount) !== cents(a.p_amount)) return bad('Enter dollars and cents');
     if (bal + Number(a.p_amount) < 0) return bad(`They only have $${bal.toFixed(2)} prepaid`);
     m.dinner_prepaid = cents(bal + Number(a.p_amount));
-    log.push({ id: newId(), member_id: m.id, amount: cents(a.p_amount), note: a.p_note || '', checkin_id: null, created_by: session.user.id, created_at: nowIso() });
+    log.push({ id: newId(), member_id: m.id, name: m.name || '', amount: cents(a.p_amount), note: a.p_note || '', checkin_id: null, created_by: session.user.id, created_at: nowIso() });
     return { data: m.dinner_prepaid, error: null };
   }
   if (name === 'dinner_check_in') {
     if (ins.some(r => r.night === a.p_night && r.person_key === a.p_person)) return bad('duplicate key value violates unique constraint "dinner_checkins_night_person_key_key"', '23505');
+    if (!(a.p_plates >= 1 && a.p_plates <= 99)) return bad('Check the plates');
     const pays = a.p_payments || [];
-    const want = pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0);
+    for (const p of pays) {
+      if (!p || typeof p !== 'object' || !['prepaid', 'cash', 'card', 'check'].includes(p.method)) return bad(`Unknown way to pay: ${p?.method}`);
+      if (typeof p.amount !== 'number' || p.amount < 0 || p.amount > 1000 || p.amount !== cents(p.amount)) return bad('Check the amount');
+    }
+    /* $5 a plate, $20 at most a family; paying over it goes on their account. */
+    const due = Math.min(a.p_plates * 5, 20);
+    const paid = cents(pays.reduce((n, p) => n + Number(p.amount), 0));
+    const want = cents(pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0));
+    const extra = cents(Math.max(paid - due, 0));
+    if (want > due) return bad(`Prepaid money can only pay what is due ($${due.toFixed(2)})`);
     const m = a.p_member ? members.find(r => r.id === a.p_member) : null;
-    if (want > 0 && !m) return bad('They have no prepaid money');
-    const used = want > 0 ? Math.min(Number(m.dinner_prepaid || 0), cents(want)) : 0;
+    if ((want > 0 || extra > 0) && !m) return bad(want > 0 ? 'They have no prepaid money' : `They aren't in the Directory, so there is no account for the $${extra.toFixed(2)} extra`);
+    if (want > 0 && want > Number(m.dinner_prepaid || 0)) return bad(`They only have $${Number(m.dinner_prepaid || 0).toFixed(2)} prepaid`);
     const row = { id: newId(), night: a.p_night, dinner_sent_at: a.p_dinner_sent_at, dinner_label: a.p_dinner_label || '', person_key: a.p_person,
       name: a.p_name || '', reserved: a.p_reserved, plates: a.p_plates, to_go: a.p_to_go || 0, payments: clone(pays), member_id: a.p_member || null,
-      prepaid_used: used, checked_in_by: session.user.id, created_at: nowIso() };
+      prepaid_used: want, due, credit: extra, checked_in_by: session.user.id, created_at: nowIso() };
     ins.push(row);
-    if (used > 0) {
-      m.dinner_prepaid = cents(Number(m.dinner_prepaid) - used);
-      log.push({ id: newId(), member_id: m.id, amount: -used, note: `Dinner ${new Date(`${a.p_night}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, checkin_id: row.id, created_by: session.user.id, created_at: nowIso() });
-    }
+    const day = new Date(`${a.p_night}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (want > 0 || extra > 0) m.dinner_prepaid = cents(Number(m.dinner_prepaid || 0) - want + extra);
+    if (want > 0) log.push({ id: newId(), member_id: m.id, name: m.name || '', amount: -want, note: `Dinner ${day}`, checkin_id: row.id, created_by: session.user.id, created_at: nowIso() });
+    if (extra > 0) log.push({ id: newId(), member_id: m.id, name: m.name || '', amount: extra, note: `Credit from dinner ${day}`, checkin_id: row.id, created_by: session.user.id, created_at: nowIso() });
     return { data: clone(row), error: null };
   }
   if (name === 'dinner_undo_check_in') {
@@ -376,7 +401,11 @@ function dinnerRpc(name, a) {
     if (i < 0) return { data: null, error: null };
     const r = ins[i];
     const m = r.member_id ? members.find(x => x.id === r.member_id) : null;
-    if (m && r.prepaid_used > 0) m.dinner_prepaid = cents(Number(m.dinner_prepaid || 0) + Number(r.prepaid_used));
+    if (m && (r.prepaid_used > 0 || r.credit > 0)) {
+      const next = cents(Number(m.dinner_prepaid || 0) + Number(r.prepaid_used || 0) - Number(r.credit || 0));
+      if (next < 0) return bad(`They have already used the $${Number(r.credit).toFixed(2)} credit from that night`);
+      m.dinner_prepaid = next;
+    }
     ins.splice(i, 1);
     for (let j = log.length - 1; j >= 0; j--) if (log[j].checkin_id === r.id) log.splice(j, 1);
     return { data: null, error: null };
