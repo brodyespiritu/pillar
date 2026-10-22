@@ -133,6 +133,15 @@ export async function fetchCheckins(night = tonight()) {
   return { ready: true, byPerson: new Map((data || []).map(r => [r.person_key, r])) };
 }
 
+/* The day the dinner text names ("Dinner and Small Groups is Wednesday at 6"),
+   so check-in's title follows the text that went out; Wednesday, the church's
+   dinner night, when it names none (user, 2026-10-22: "Change Thursday supper
+   to 'Wednesday Dinner'"). */
+export function dinnerDay(dinner) {
+  const m = `${dinner?.label || ''} ${dinner?.body || ''}`.match(/\b(sun|mon|tues|wednes|thurs|fri|satur)day\b/i);
+  return m ? m[0][0].toUpperCase() + m[0].slice(1).toLowerCase() : 'Wednesday';
+}
+
 /* The kitchen marks a to-go order ready, or not after all (supabase/dinner-togo-done.sql). */
 export async function markToGoDone(id, done) {
   const { data, error } = await supabase.rpc('dinner_to_go_done', { p_id: id, p_done: done });

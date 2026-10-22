@@ -6,7 +6,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import {
   fetchDinners, reservations, fetchPrepaid, memberFor, fetchCheckins, checkIn, undoCheckIn,
   walkIns, walkInKey, splitName, last10, tonight, paidLine, money, whole, cents, platesWord, METHODS, AMOUNTS,
-  dueFor,
+  dueFor, dinnerDay,
 } from '../../lib/dinnerCheckin';
 import './CheckIn.css';
 
@@ -139,7 +139,7 @@ export default function CheckInPage() {
   }
 
   const open = card?.key ? people.find(p => p.key === card.key) : null;
-  const weekday = new Date(`${night}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  const day = dinnerDay(dinner);
 
   async function tap(p) {
     const row = ins.byPerson.get(p.key);
@@ -189,7 +189,7 @@ export default function CheckInPage() {
       <header className="ci-head">
         <div className="ci-head-l">
           <span className="ci-pill">Dinner check-in</span>
-          <h1 className="ci-title">{weekday} <em>supper</em></h1>
+          <h1 className="ci-title">{day} <em>Dinner</em></h1>
         </div>
         <div className="ci-head-r">
           {dinner && (
@@ -298,7 +298,8 @@ export default function CheckInPage() {
  * what is left, orange while something is, green once nothing is. Card works
  * the same — tap Card, then the amount (user, 2026-10-22: "Change it where the
  * user has to hit 'Card' then a dollar amount instead of automatically
- * deducting"). Paying more than is due puts the rest on their account as credit.
+ * deducting"). Paying more than is due puts the rest on their account as credit,
+ * or — the × on the credit — gives it back to them as change.
  * Paying two ways is tapping two of them, and each one paid shows by Due with
  * an × to take it off.
  *
@@ -326,6 +327,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const [toGoOpen, setToGoOpen] = useState(!walkIn && !!person.toGo);
   const [amounts, setAmounts] = useState({ cash: null, card: null, check: null });   // what each way took
   const [usePrepaid, setUsePrepaid] = useState(false);
+  const [changeFor, setChangeFor] = useState(null);   // the amount over that goes back as change, not credit
   const [open, setOpen] = useState(null);           // the way to pay whose amounts are showing
   const [from, setFrom] = useState('cash');          // the way the drawer last came out of, to close back into
   const [typing, setTyping] = useState({});         // an Other amount being typed, by way
@@ -381,20 +383,35 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const prepaidAmt = usePrepaid ? cents(Math.min(balance, Math.max(0, due - handPaid))) : 0;
   const paid = cents(handPaid + prepaidAmt);
   const left = cents(Math.max(0, due - paid));
-  const extra = cents(Math.max(0, paid - due));          // goes on their account as credit
+  const over = cents(Math.max(0, paid - due));
+  /* Paying over puts the rest on their account as credit — unless the × on
+     the credit gives it back as change instead (user, 2026-10-22: "Just in
+     case the person wants change back instead of crediting their account").
+     That holds for this much over; paying differently, or a plate more or
+     fewer, asks again. */
+  const change = changeFor === over ? over : 0;
+  const extra = cents(over - change);                     // goes on their account as credit
   const noAccount = extra > 0 && !payer;
-  const payments = [
-    ...HOLDS.filter(m => amounts[m] > 0).map(m => ({ method: m, amount: amounts[m] })),
-    ...(prepaidAmt > 0 ? [{ method: 'prepaid', amount: prepaidAmt }] : []),
-  ];
+  /* Change comes out of the cash first, then a check, then a card: what is
+     recorded is what the church keeps; by Due, what they handed over. */
+  const kept = {};
+  let back = change;
+  for (const m of ['cash', 'check', 'card']) {
+    const off = Math.min(amounts[m] || 0, back);
+    kept[m] = cents((amounts[m] || 0) - off);
+    back = cents(back - off);
+  }
+  const fromPrepaid = prepaidAmt > 0 ? [{ method: 'prepaid', amount: prepaidAmt }] : [];
+  const handed = [...HOLDS.filter(m => amounts[m] > 0).map(m => ({ method: m, amount: amounts[m] })), ...fromPrepaid];
+  const payments = [...HOLDS.filter(m => kept[m] > 0).map(m => ({ method: m, amount: kept[m] })), ...fromPrepaid];
   const tone = paid === 0 ? '' : left > 0 ? 'owed' : 'covered';
   const shownLeft = useCountUp(left, 500);
   const ready = payments.length > 0 && !noAccount && (!walkIn || typed.length > 0);
 
-  function setAmount(m, a) { setAmounts(x => ({ ...x, [m]: a })); setError(''); }
+  function setAmount(m, a) { setAmounts(x => ({ ...x, [m]: a })); setChangeFor(null); setError(''); }
   function tapWay(m) {
     setError('');
-    if (m === 'prepaid') { setUsePrepaid(u => !u); setOpen(null); return; }
+    if (m === 'prepaid') { setUsePrepaid(u => !u); setChangeFor(null); setOpen(null); return; }
     if (open === m) { setOpen(null); return; }
     setFrom(m);
     /* From closed, the shape first moves under this way, unseen, and pulls
@@ -423,7 +440,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
     setAmount(open, n > 0 ? n : null);
   }
   function startOver() {
-    setAmounts({ cash: null, card: null, check: null }); setUsePrepaid(false); setOpen(null); setTyping({}); setError('');
+    setAmounts({ cash: null, card: null, check: null }); setUsePrepaid(false); setChangeFor(null); setOpen(null); setTyping({}); setError('');
   }
   function fewer() { setPlates(n => Math.max(1, n - 1)); setGo(g => Math.min(g, plates - 1)); }
   function more() { setPlates(n => Math.min(MAX_PLATES, n + 1)); }
@@ -515,7 +532,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
               <b aria-live="polite">{whole(shownLeft)}</b>
             </div>
             <div className="ci-paid">
-              {payments.map(p => (
+              {handed.map(p => (
                 <span key={p.method} className="ci-paid-item">
                   {METHODS[p.method]} <b>{whole(p.amount)}</b>
                   <button type="button" className="ci-paid-x" onClick={() => takeOff(p.method)} aria-label={`Take off ${METHODS[p.method]} ${whole(p.amount)}`}>
@@ -526,8 +543,12 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
               {extra > 0 && (
                 <span className={`ci-paid-item ${noAccount ? 'warn' : 'credit'}`}>
                   {noAccount ? `No account for ${whole(extra)} extra` : `+${whole(extra)} credit`}
+                  <button type="button" className="ci-paid-x" onClick={() => setChangeFor(over)} aria-label={`Give the ${whole(extra)} back as change instead`}>
+                    <Icon d={P.close} size={16} />
+                  </button>
                 </span>
               )}
+              {change > 0 && <span className="ci-paid-item change">Give <b>{whole(change)}</b> back</span>}
             </div>
           </div>
 
