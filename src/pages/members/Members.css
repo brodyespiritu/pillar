@@ -438,49 +438,37 @@
   .dv-kid .seg { width: 100%; display: grid; }
 }
 
-/* ══════════════ Manage groups ══════════════ */
+/* ══════════════ Manage groups ══════════════
+   One column: the groups as pills, then one list. A deacon's households open
+   in place of the list (ManageGroupsModal.jsx). */
 .mg-modal {
-  margin: auto; width: 94vw; max-width: 980px; max-height: calc(100vh - 60px);
+  margin: auto; width: 94vw; max-width: 640px; height: min(760px, calc(100vh - 60px));
   border-radius: 32px; box-shadow: 0 30px 80px rgba(11, 53, 88, 0.28);
   animation: mSheet 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.mg-body { display: flex; flex: 1; min-height: 0; overflow: hidden; margin-top: 18px; }
 
-/* The groups, down a soft rail. */
-.mg-side {
-  width: 250px; flex-shrink: 0; margin: 0 0 20px 24px; padding: 14px 10px; border-radius: 24px; background: #F5F6F8;
-  overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+/* The groups */
+.mg-groups { display: flex; flex-wrap: wrap; gap: 6px; padding: 18px 32px 0; }
+.mg-pill {
+  display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 16px; border: none; border-radius: 999px;
+  background: #E8ECF1; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background 0.12s, color 0.12s;
 }
-.mg-new {
-  display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; margin-bottom: 10px;
-  border: none; border-radius: 999px; background: var(--text); color: #fff; font-size: 14px; font-weight: 600;
+.mg-pill:hover:not(.on) { background: #DFE5EC; }
+.mg-pill-n {
+  min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 7px; border-radius: 999px; background: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums;
 }
-.mg-new:hover { background: #082A47; }
-.mg-group {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; border: none;
-  border-radius: 14px; background: none; text-align: left; cursor: pointer; transition: background 0.12s;
-}
-.mg-group:hover { background: #EEF2F6; }
-.mg-group.on { background: var(--surface); box-shadow: 0 2px 8px rgba(11, 53, 88, 0.06); }
-.mg-group-name { font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-group-count { flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mg-pill.on { background: var(--text); color: #fff; }
+.mg-pill.on .mg-pill-n { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.mg-pill.add { gap: 6px; padding: 0 16px 0 12px; background: none; color: var(--text-2); box-shadow: inset 0 0 0 1.5px #D5DDE6; }
+.mg-pill.add:hover { background: #F5F6F8; color: var(--text); }
 
-.mg-main { flex: 1; min-width: 0; padding: 6px 32px 24px; overflow-y: auto; }
-.mg-main-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; }
-.mg-main-head h3 {
-  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 28px; font-weight: 500;
-  letter-spacing: -0.03em; color: var(--text);
-}
-.mg-main-sub { font-size: 14px; color: var(--text-2); }
+.modal.sf .modal-body.mg-body { gap: 14px; }
 
-/* Two columns when a deacon list needs its households beside it. */
-.mg-content { display: flex; flex-direction: column; }
-.mg-content.split { flex-direction: row; gap: 28px; align-items: flex-start; }
-.mg-content .mg-col { flex: 1; min-width: 0; }
-.mg-content.split .mg-col-assign { padding-left: 28px; border-left: 1px solid #EEF1F4; }
-
-/* Search to add someone: a filled field with the icon inside. */
-.mg-add { position: relative; display: flex; align-items: center; margin-bottom: 16px; }
+/* Search to add: a filled field with the icon inside, matches beneath. */
+.mg-add { position: relative; display: flex; align-items: center; }
 .mg-add-ic { position: absolute; left: 18px; z-index: 1; color: var(--text-2); pointer-events: none; }
 .mg-add input {
   width: 100%; height: 50px; box-sizing: border-box; padding: 0 16px 0 46px;
@@ -491,72 +479,62 @@
 .mg-add input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
 .modal.sf .mg-add input { height: 50px; padding: 0 16px 0 46px; }
 .mg-add-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; max-height: 260px; overflow-y: auto; padding: 6px;
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; max-height: 300px; overflow-y: auto; padding: 6px;
   border: 1px solid #E2E7EC; border-radius: 18px; background: var(--surface); box-shadow: 0 14px 34px rgba(11, 53, 88, 0.14);
 }
 .mg-add-item {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 11px 12px; border: none;
-  border-radius: 12px; background: none; cursor: pointer; font-size: 14.5px; color: var(--text);
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: none;
+  border-radius: 12px; background: none; cursor: pointer; font-size: 14.5px; color: var(--text); text-align: left;
 }
 .mg-add-item:hover { background: #F1F5FB; }
-.mg-add-item svg { color: #1F5EFF; }
+.mg-add-item em { margin-left: 8px; font-style: normal; font-size: 13px; color: var(--text-2); }
+.mg-add-item svg { flex: none; color: #1F5EFF; }
 
-.mg-list { display: flex; flex-direction: column; gap: 2px; }
-.mg-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 16px; transition: background 0.12s; }
+/* The list: a name a row, what it holds on the right. */
+.mg-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; padding: 0; list-style: none; }
+.mg-row { display: flex; align-items: center; gap: 4px; border-radius: 16px; transition: background 0.12s; }
 .mg-row:hover { background: #F5F6F8; }
-.mg-avatar {
-  width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
-  background: #DCE8FF; color: var(--text); display: flex; align-items: center; justify-content: center;
-  font-size: 13px; font-weight: 700;
+.mg-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 50px; box-sizing: border-box;
+  padding: 0 4px 0 14px; border: none; border-radius: 16px; background: none; color: var(--text-2); text-align: left;
 }
-.mg-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.mg-row-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mg-row-count { color: var(--text-2); font-weight: 600; }
+button.mg-row-main { cursor: pointer; }
+.mg-row-name { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-row-meta { flex: none; font-size: 13.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mg-row-meta.none { color: #9AAABB; }
 .mg-remove {
-  flex-shrink: 0; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; width: 36px; height: 36px; margin-right: 7px; display: flex; align-items: center; justify-content: center;
   border: none; border-radius: 50%; background: none; color: var(--text-2);
   opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s;
 }
 .mg-row:hover .mg-remove, .mg-remove:focus-visible { opacity: 1; }
 .mg-remove:hover:not(:disabled) { background: #FEE9EA; color: #A3262B; }
-.mg-empty { margin: 0; padding: 14px 4px; font-size: 14px; color: var(--text-2); }
+@media (hover: none) { .mg-remove { opacity: 1; } }
+.mg-empty { margin: 0; padding: 10px 4px; font-size: 14.5px; color: var(--text-2); }
 
-/* A deacon row doubles as the picker for the households panel. */
-.mg-row.pick { cursor: pointer; }
-.mg-row.pick.on { background: #EEF3FF; }
-.mg-row.pick.on .mg-row-name { font-weight: 600; }
-.mg-row.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* One deacon, opened from the list */
+.mg-deacon { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.mg-back {
+  display: inline-flex; align-items: center; gap: 4px; height: 32px; margin: 0 0 6px -6px; padding: 0 12px 0 6px;
+  border: none; border-radius: 999px; background: none; color: var(--text-2); font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.mg-back:hover { background: #F1F4F7; color: var(--text); }
+.mg-deacon h3 {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 28px; font-weight: 500;
+  line-height: 1.1; letter-spacing: -0.03em; color: var(--text);
+}
+.mg-deacon p { margin: 0; font-size: 14px; color: var(--text-2); }
 
-.mg-assign h4 {
-  margin: 0 0 6px; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 22px; font-weight: 500;
-  letter-spacing: -0.02em; color: var(--text);
-}
-.mg-assign-sub { margin: 0 0 16px; font-size: 14px; line-height: 1.55; color: var(--text-2); }
-.mg-assign-none {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: 48px 24px; text-align: center; color: var(--text-2);
-}
-.mg-assign-none p { margin: 0; max-width: 240px; font-size: 14px; line-height: 1.6; }
-.mg-bigadd {
-  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 52px; margin-bottom: 14px;
-  border: none; border-radius: 999px; background: #E8ECF1; color: var(--text);
-  font-size: 15px; font-weight: 500; transition: background 0.12s;
-}
-.mg-bigadd:hover:not(:disabled) { background: #DFE5EC; }
-.mg-bigadd:disabled { opacity: 0.5; }
+.modal.sf .modal-foot .btn-ghost.mg-import { margin-right: auto; }
 
-.mg-new:focus-visible, .mg-group:focus-visible, .mg-add-item:focus-visible, .mg-bigadd:focus-visible {
+.mg-pill:focus-visible, .mg-row-main:focus-visible, .mg-back:focus-visible, .mg-add-item:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 
-@media (max-width: 820px) {
-  .mg-content.split { flex-direction: column; gap: 0; }
-  .mg-content.split .mg-col-assign { margin-top: 24px; padding: 22px 0 0; border-left: none; border-top: 1px solid #EEF1F4; }
-}
 @media (max-width: 640px) {
-  .mg-body { flex-direction: column; }
-  .mg-side { width: auto; margin: 0 16px 12px; flex-direction: row; flex-wrap: wrap; }
-  .mg-main { padding: 6px 16px 20px; }
+  .mg-groups { padding: 12px 20px 0; }
+  .modal.sf .modal-body.mg-body { padding: 18px 20px 8px; }
 }
 
 /* ── Narrower windows ── */
