@@ -40,6 +40,8 @@ const EVERYTHING_ELSE = [
   { name: 'Playbooks',  to: '/playbooks' },
   { name: 'Reports',    to: '/reports' },
   { name: 'Timecard',   to: '/timecard' },
+  /* The kitchen's iPad: tonight's plates to go (pages/checkin/KitchenPage; user, 2026-10-22). */
+  { name: 'Kitchen',    to: '/checkin/kitchen' },
   { name: 'Admin',      to: '/admin' },
   { name: 'Financials', to: '/financials', admin: true },
   { name: 'App',        to: '/app/home', match: '/app', admin: true },
