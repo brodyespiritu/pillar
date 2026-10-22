@@ -13,7 +13,7 @@
 .ci-page button:focus-visible, .ci-page input:focus-visible { outline: 3px solid #1F5EFF; outline-offset: 2px; }
 
 /* ── The title, and how many plates are through the line ── */
-.ci-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex: none; }
+.ci-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex: none; animation: ciRise 0.5s var(--ease) backwards; }
 .ci-head-l { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .ci-pill { padding: 6px 13px; border-radius: 999px; background: #E8ECF1; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .ci-title {
@@ -33,17 +33,19 @@
 .ci-walkin {
   display: inline-flex; align-items: center; gap: 8px; height: 56px; padding: 0 22px 0 18px; border: none; border-radius: 999px;
   background: #fff; color: var(--text); font-size: 17px; font-weight: 600; box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06);
-  transition: transform 0.1s;
+  transition: transform 0.15s var(--ease);
 }
-.ci-walkin:active { transform: scale(0.97); }
+.ci-walkin:active { transform: scale(0.95); }
 .ci-retry {
   height: 52px; padding: 0 26px; border: none; border-radius: 999px; background: var(--text); color: #fff;
   font-size: 16px; font-weight: 600;
 }
 .ci-exit {
   width: 48px; height: 48px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: center; justify-content: center; transition: transform 0.15s var(--ease);
 }
+.ci-exit:active { transform: scale(0.92); }
+.ci-count b { display: inline-block; animation: ciIn 0.3s var(--ease); }
 .ci-banner { margin: 0; padding: 12px 18px; border-radius: 16px; background: #FDF2DC; color: #7A4304; font-size: 15px; font-weight: 600; }
 
 /* ── A–Z ── */
@@ -52,14 +54,17 @@
 .ci-letter {
   height: 64px; border: none; border-radius: 18px; background: #fff; color: var(--text);
   font-family: 'Inter Tight', Inter, sans-serif; font-size: 26px; font-weight: 600;
-  box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06); transition: background 0.15s, color 0.15s, transform 0.1s;
+  box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06);
+  transition: background 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease);
+  animation: ciRise 0.5s calc(0.08s + var(--i, 0) * 12ms) var(--ease) backwards;
 }
-.ci-letter:active:not(:disabled) { transform: scale(0.96); }
+.ci-letter:active:not(:disabled) { transform: scale(0.93); }
 .ci-letter.on { background: var(--text); color: #fff; box-shadow: none; }
 .ci-letter:disabled { background: transparent; color: #C3CDD7; box-shadow: none; }
 
 /* ── Everyone whose last name starts with it ── */
 .ci-listhead { flex: none; display: flex; align-items: baseline; gap: 12px; padding: 0 4px; font-size: 16px; color: var(--text-2); }
+.ci-listletter { display: inline-block; animation: ciIn 0.35s var(--ease); }
 .ci-listletter { font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); }
 .ci-people {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -68,16 +73,18 @@
 }
 .ci-person {
   display: flex; align-items: center; gap: 16px; min-width: 0; padding: 0 24px 0 20px; border: none; border-radius: 24px;
-  background: #fff; color: var(--text); text-align: left; transition: background 0.2s, transform 0.1s;
-  animation: ciRise 0.3s var(--d, 0ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  background: #fff; color: var(--text); text-align: left; transition: background 0.35s var(--ease), transform 0.15s var(--ease);
+  animation: ciRise 0.45s var(--d, 0ms) var(--ease) backwards;
 }
-.ci-person:active { transform: scale(0.985); }
+.ci-person:active { transform: scale(0.98); }
 .ci-person.done { background: #E3F6EF; }
 .ci-ring {
   flex: none; width: 44px; height: 44px; box-sizing: border-box; border-radius: 50%; border: 3px solid #C3CFDA; background: #fff;
   display: flex; align-items: center; justify-content: center; color: #fff;
 }
-.ci-person.done .ci-ring { border: none; background: #0F7A55; }
+.ci-person.done .ci-ring { border: none; background: #0F7A55; animation: ciPopIn 0.35s var(--ease); }
+.ci-ring { transition: background 0.3s var(--ease), border-color 0.3s var(--ease); }
+.ci-person-sub { transition: color 0.3s var(--ease); }
 .ci-person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ci-person-name { font-size: 22px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ci-person-name b { font-weight: 700; }
@@ -95,172 +102,207 @@
 .ci-spin { width: 28px; height: 28px; border: 3px solid #DCE8FF; border-top-color: #1F5EFF; border-radius: 50%; animation: ciSpin 0.8s linear infinite; }
 @keyframes ciSpin { to { transform: rotate(360deg); } }
 
-/* ══ Their card ══ */
+/* ══ Their card ══
+   One easing for everything that moves — it starts quickly and settles
+   softly — so the card, its parts, the rolling number and the opening
+   sections all move as one piece. */
+.ci-page { --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+
 .ci-overlay {
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px;
-  background: rgba(11, 53, 88, 0.4); animation: ciFade 0.18s ease;
+  background: rgba(11, 53, 88, 0.4); animation: ciFade 0.28s var(--ease);
+  transition: opacity 0.2s ease;
 }
+.ci-overlay.leaving { opacity: 0; }
 .ci-card {
   width: 640px; max-width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; box-sizing: border-box;
-  display: flex; flex-direction: column; gap: 18px; padding: 26px 32px 28px; border-radius: 32px;
+  display: flex; flex-direction: column; gap: 20px; padding: 28px 32px 28px; border-radius: 32px;
   background: #fff; box-shadow: 0 30px 80px rgba(11, 53, 88, 0.3);
-  animation: ciPop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: ciPop 0.42s var(--ease);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  scrollbar-width: none;   /* no bar flickering in while a section opens; it still scrolls */
 }
-.ci-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.ci-card::-webkit-scrollbar { display: none; }
+.ci-overlay.leaving .ci-card { transform: translateY(12px) scale(0.98); opacity: 0; }
+/* The card's parts settle in one after another. */
+.ci-in { animation: ciRise 0.48s calc(0.06s + var(--n, 0) * 0.05s) var(--ease) backwards; }
+
+.ci-card-head { display: flex; align-items: center; gap: 12px; }
 .ci-card-head h2 {
-  flex: 1; min-width: 0; margin: 2px 0 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 44px; font-weight: 500;
-  letter-spacing: -0.04em; line-height: 1; overflow-wrap: anywhere;
+  flex: 1; min-width: 0; margin: 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 40px; font-weight: 500;
+  letter-spacing: -0.04em; line-height: 1.05; overflow-wrap: anywhere;
 }
-.ci-prepaid {
-  flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 10px 16px; border-radius: 18px;
-  background: #E3F6EF; color: #065F46; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+/* Money on their account: what there is, and what there will be after tonight. */
+.ci-acct {
+  flex: none; display: inline-flex; align-items: baseline; gap: 6px; padding: 9px 14px; border-radius: 999px;
+  background: #E3F6EF; color: #065F46; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.ci-prepaid b { font-size: 18px; font-weight: 700; }
-.ci-prepaid-left { font-size: 14px; animation: ciIn 0.22s ease; }
+.ci-acct b { font-weight: 700; }
+.ci-acct small { font-size: 13px; font-weight: 600; opacity: 0.8; }
+.ci-acct-after {
+  display: inline-block; max-width: 0; overflow: hidden; opacity: 0; font-weight: 700; vertical-align: bottom;
+  transition: max-width 0.4s var(--ease), opacity 0.3s ease;
+}
+.ci-acct-after.on { max-width: 120px; opacity: 1; }
 .ci-x {
   flex: none; width: 44px; height: 44px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: center; justify-content: center; transition: background 0.15s, transform 0.15s var(--ease);
 }
+.ci-x:active { transform: scale(0.92); }
+
+/* Opens and closes in height (Expand in CheckInPage.jsx). */
+.ci-expand {
+  display: grid; grid-template-rows: 0fr; opacity: 0; margin-top: -20px;
+  transition: grid-template-rows 0.38s var(--ease), opacity 0.24s ease, margin-top 0.38s var(--ease);
+}
+.ci-expand.open { grid-template-rows: 1fr; opacity: 1; margin-top: 0; }
+.ci-expand-inner { min-height: 0; overflow: hidden; }
+.ci-plates .ci-expand, .ci-pay .ci-expand, .ci-name .ci-expand { margin-top: -10px; }
+.ci-plates .ci-expand.open, .ci-pay .ci-expand.open, .ci-name .ci-expand.open { margin-top: 0; }
 
 /* A walk-in's name, and who it might be */
-.ci-name { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.ci-name { display: flex; flex-direction: column; gap: 10px; }
 .ci-name input {
   height: 62px; box-sizing: border-box; padding: 0 20px; border: 1px solid transparent; border-radius: 18px; background: #F1F5FB;
   font-size: 21px; font-weight: 500; color: var(--text); outline: none; -webkit-user-select: text; user-select: text;
-  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 .ci-name input:focus { background: #fff; border-color: #1F5EFF; box-shadow: 0 0 0 4px rgba(31, 94, 255, 0.12); }
 .ci-name input::placeholder { color: #5F7690; }
-.ci-matches {
-  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 20px; background: #fff;
-  box-shadow: 0 14px 34px rgba(11, 53, 88, 0.14), 0 0 0 1px rgba(11, 53, 88, 0.06); animation: ciIn 0.18s ease;
-}
+.ci-matches { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 20px; background: #F5F6F8; }
 .ci-match {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px;
   border: none; border-radius: 14px; background: none; color: var(--text); text-align: left; font-size: 18px; font-weight: 600;
+  transition: background 0.15s;
 }
-.ci-match:active { background: #F1F5FB; }
+.ci-match:active:not(:disabled) { background: #fff; }
 .ci-match em { flex: none; font-style: normal; font-size: 14px; font-weight: 600; color: #0F7A55; }
 .ci-match:disabled { opacity: 0.5; }
 .ci-match:disabled em { color: var(--text-2); }
 
-/* Plates tonight */
-.ci-plates { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.ci-plates-row { display: flex; align-items: center; justify-content: center; gap: 28px; }
+/* The plates: − [number / plates] + */
+.ci-plates { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.ci-plates-row { display: flex; align-items: center; justify-content: center; gap: 32px; }
 .ci-big-step {
   flex: none; width: 84px; height: 84px; border: none; border-radius: 50%; background: #F1F5FB; color: var(--text);
-  font-size: 42px; font-weight: 400; line-height: 1; transition: background 0.15s, opacity 0.15s, transform 0.1s;
+  font-size: 42px; font-weight: 400; line-height: 1; transition: background 0.2s, opacity 0.2s, transform 0.18s var(--ease);
 }
-.ci-big-step:active:not(:disabled) { transform: scale(0.94); background: #E4ECF7; }
-.ci-big-step:disabled { opacity: 0.35; }
+.ci-big-step:active:not(:disabled) { transform: scale(0.9); background: #E4ECF7; }
+.ci-big-step:disabled { opacity: 0.3; }
+.ci-count-box { min-width: 160px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
 .ci-big-num {
-  min-width: 170px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 180px; font-weight: 600;
-  letter-spacing: -0.06em; line-height: 0.82; font-variant-numeric: tabular-nums;
+  display: block; font-family: 'Inter Tight', Inter, sans-serif; font-size: 168px; font-weight: 600;
+  letter-spacing: -0.06em; line-height: 0.86; font-variant-numeric: tabular-nums;
 }
-.ci-plates-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
-.ci-plates-word { font-size: 20px; font-weight: 600; }
-.ci-texted { padding: 4px 11px; border-radius: 999px; background: #FDF2DC; color: #7A4304; font-size: 14px; font-weight: 600; animation: ciIn 0.22s ease; }
+.ci-big-num.roll-up { animation: ciRollUp 0.36s var(--ease); }
+.ci-big-num.roll-down { animation: ciRollDown 0.36s var(--ease); }
+.ci-unit { margin-top: 6px; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-2); }
+.ci-plates-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; min-height: 36px; }
+.ci-texted { padding: 5px 12px; border-radius: 999px; background: #FDF2DC; color: #7A4304; font-size: 14px; font-weight: 600; animation: ciIn 0.3s var(--ease); }
 .ci-split {
-  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 12px; border: none; border-radius: 999px;
-  background: transparent; color: #1F5EFF; font-size: 18px; font-weight: 600; transition: background 0.15s;
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 12px; border: none; border-radius: 999px;
+  background: transparent; color: #1F5EFF; font-size: 16px; font-weight: 600; transition: background 0.2s, transform 0.15s var(--ease);
 }
 .ci-split.on { background: #EEF3FF; }
-.ci-togo {
-  align-self: stretch; display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 10px 0 22px;
-  border-radius: 22px; background: #F5F6F8; animation: ciIn 0.24s ease;
-}
+.ci-split:active { transform: scale(0.96); }
+.ci-plates .ci-expand { align-self: stretch; }
+.ci-togo { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 10px 0 22px; border-radius: 22px; background: #F5F6F8; }
 .ci-togo-label { font-size: 17px; font-weight: 600; }
-.ci-togo-n { min-width: 32px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ci-togo-n { min-width: 32px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; animation: ciIn 0.25s var(--ease); }
 .ci-togo-eat { margin-left: auto; padding-right: 12px; font-size: 16px; font-weight: 500; color: var(--text-2); }
 .ci-step {
   flex: none; width: 44px; height: 44px; border: none; border-radius: 50%; background: #fff; color: var(--text);
-  font-size: 24px; font-weight: 500; box-shadow: 0 1px 2px rgba(11, 53, 88, 0.1); transition: opacity 0.15s;
+  font-size: 24px; font-weight: 500; box-shadow: 0 1px 2px rgba(11, 53, 88, 0.1); transition: opacity 0.2s, transform 0.15s var(--ease);
 }
+.ci-step:active:not(:disabled) { transform: scale(0.9); }
 .ci-step:disabled { opacity: 0.35; }
 
-/* What they paid */
-.ci-pay { display: flex; flex-direction: column; gap: 10px; }
+/* What is due, and how they pay */
+.ci-pay { display: flex; flex-direction: column; gap: 12px; }
+.ci-due { display: flex; align-items: baseline; gap: 10px; padding: 0 4px; }
+.ci-due-label { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.ci-due b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; animation: ciIn 0.3s var(--ease); }
+.ci-due-how { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--text-2); }
 .ci-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ci-chip {
   display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 5px 0 18px; border-radius: 999px;
-  background: #EEF3FF; font-size: 17px; font-weight: 500; animation: ciIn 0.22s ease;
+  background: #EEF3FF; font-size: 17px; font-weight: 500; animation: ciPopIn 0.3s var(--ease);
 }
 .ci-chip b { font-weight: 700; }
 .ci-chip button {
   width: 36px; height: 36px; border: none; border-radius: 50%; background: #fff; color: var(--text-2);
   display: flex; align-items: center; justify-content: center;
 }
-/* What is due: "Due $10 · 2 plates × $5" */
-.ci-due { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 0 4px; }
-.ci-due-label { font-size: 15px; font-weight: 600; color: var(--text-2); }
-.ci-due b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.ci-due-how { font-size: 15px; font-weight: 500; color: var(--text-2); }
-
-/* Cash, Card, Check (and Prepaid): big boxes; the chosen one navy */
 .ci-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .ci-methods.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ci-method {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 84px;
-  border: none; border-radius: 20px; background: #F1F5FB; color: var(--text);
-  transition: background 0.18s, color 0.18s, border-radius 0.2s, transform 0.1s;
+  height: 72px; border: none; border-radius: 20px; background: #F1F5FB; color: var(--text);
+  font-family: 'Inter Tight', Inter, sans-serif; font-size: 23px; font-weight: 600; letter-spacing: -0.02em;
+  transition: background 0.25s var(--ease), color 0.25s var(--ease), transform 0.15s var(--ease), opacity 0.2s;
 }
-.ci-method:active:not(:disabled) { transform: scale(0.98); }
+.ci-method:active:not(:disabled) { transform: scale(0.97); }
 .ci-method:disabled { opacity: 0.4; }
 .ci-method.on { background: var(--text); color: #fff; }
-.ci-method-name { font-family: 'Inter Tight', Inter, sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
-.ci-method-amt { font-size: 15px; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
-.ci-method.on .ci-method-amt { opacity: 0.85; }
 
-/* The amounts, opening downward under Cash or Check */
+/* The amounts, opening downward under Cash, Card or Check: our grey, with
+   navy only on the one picked (user, 2026-10-22: "Make this section our grey
+   color. Do dark blue for selection only"). */
 .ci-tray {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: -2px; padding: 10px;
-  border-radius: 20px; background: var(--text); transform-origin: top center; animation: ciTray 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 10px;
+  border-radius: 20px; background: #F1F5FB;
 }
-.ci-tray-amt {
-  height: 56px; border: none; border-radius: 14px; background: rgba(255, 255, 255, 0.14); color: #fff;
-  font-family: 'Inter Tight', Inter, sans-serif; font-size: 22px; font-weight: 600; transition: background 0.15s, color 0.15s;
+.ci-tray-amt, .ci-tray-other button {
+  width: 100%; height: 56px; border: none; border-radius: 14px; background: #fff; color: var(--text);
+  font-family: 'Inter Tight', Inter, sans-serif; font-size: 22px; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06);
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.15s var(--ease);
 }
-.ci-tray-amt.other { font-family: Inter, system-ui, sans-serif; font-size: 16px; }
-.ci-tray-amt.on { background: #fff; color: var(--text); }
-.ci-tray-other {
-  display: flex; align-items: center; height: 56px; padding: 0 10px; border-radius: 14px; background: #fff; color: var(--text);
-  font-size: 20px; font-weight: 600;
+.ci-tray-amt:active, .ci-tray-other button:active { transform: scale(0.95); }
+.ci-tray-other button { font-family: Inter, system-ui, sans-serif; font-size: 16px; }
+.ci-tray-amt.on { background: var(--text); color: #fff; box-shadow: none; }
+.ci-tray-other label {
+  display: flex; align-items: center; height: 56px; padding: 0 10px; border-radius: 14px; background: var(--text); color: #fff;
+  font-size: 20px; font-weight: 600; animation: ciPopIn 0.25s var(--ease);
 }
 .ci-tray-other input {
   width: 100%; min-width: 0; border: none; outline: none; background: none; padding: 0;
-  font-size: 22px; font-weight: 600; color: var(--text); -webkit-user-select: text; user-select: text;
+  font-size: 22px; font-weight: 600; color: #fff; -webkit-user-select: text; user-select: text;
 }
-.ci-tray-other input::placeholder { color: rgba(11, 53, 88, 0.35); }
+.ci-tray-other input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.ci-from-acct { margin: 0; padding: 12px 16px; border-radius: 16px; background: #E3F6EF; color: #065F46; font-size: 15px; font-weight: 600; }
 
-/* What it comes to: credit, still due, or paid in full */
-.ci-status { margin: 0; padding: 10px 14px; border-radius: 14px; font-size: 15px; font-weight: 600; animation: ciIn 0.2s ease; }
+/* What the card has to say: credit, or money still due */
+.ci-status {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px;
+  padding: 10px 10px 10px 16px; border-radius: 16px; font-size: 15px; font-weight: 600;
+}
 .ci-status.green { background: #E3F6EF; color: #065F46; }
 .ci-status.amber { background: #FDF2DC; color: #7A4304; }
 .ci-another {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 10px; border: none;
-  border-radius: 999px; background: transparent; color: #1F5EFF; font-size: 17px; font-weight: 600; animation: ciIn 0.22s ease;
+  height: 38px; padding: 0 14px; border: none; border-radius: 999px; background: #fff; color: #1F5EFF;
+  font-size: 15px; font-weight: 600; transition: transform 0.15s var(--ease);
 }
-
+.ci-another:active { transform: scale(0.96); }
 
 /* Check in stays in reach however tall the card grows: it sits at the card's
    foot, over a strip of white, while the rest scrolls behind it. */
 .ci-foot {
-  position: sticky; bottom: -28px; margin: 0 -32px -28px; padding: 10px 32px 28px;
+  position: sticky; bottom: -28px; margin: 0 -32px -28px; padding: 6px 32px 28px;
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 12px);
 }
 .ci-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--red-soft, #FDECEC); color: var(--red, #B42318); font-size: 15px; font-weight: 600; }
 .ci-go {
   flex: none; width: 100%; height: 68px; border: none; border-radius: 999px; background: #1F5EFF; color: #fff;
-  font-size: 20px; font-weight: 600; transition: background 0.2s, color 0.2s, transform 0.1s;
+  font-size: 20px; font-weight: 600; transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.15s var(--ease);
 }
-.ci-go:active:not(:disabled) { transform: scale(0.99); }
+.ci-go:active:not(:disabled) { transform: scale(0.985); }
 .ci-go:disabled { background: #DCE8FF; color: rgba(11, 53, 88, 0.45); }
 
 .ci-toast {
   position: fixed; left: 50%; bottom: 30px; z-index: 60; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 999px;
   background: var(--text); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap;
-  box-shadow: 0 14px 34px rgba(11, 53, 88, 0.25); animation: ciToast 0.25s ease;
+  box-shadow: 0 14px 34px rgba(11, 53, 88, 0.25); animation: ciToast 0.4s var(--ease);
 }
 .ci-toast svg { color: #5EE0A8; }
 
@@ -276,25 +318,29 @@
   .ci-letter { height: 52px; font-size: 22px; }
   .ci-people { grid-template-columns: 1fr; grid-auto-rows: 88px; }
   .ci-card { padding: 22px 18px; }
-  .ci-foot { bottom: -22px; margin: 0 -18px -22px; padding: 10px 18px 22px; }
+  .ci-foot { bottom: -22px; margin: 0 -18px -22px; padding: 6px 18px 22px; }
   .ci-walkin { height: 48px; padding: 0 16px 0 12px; font-size: 15px; }
-  .ci-big-num { font-size: 132px; min-width: 120px; }
+  .ci-big-num { font-size: 124px; }
+  .ci-count-box { min-width: 120px; }
   .ci-big-step { width: 68px; height: 68px; font-size: 34px; }
   .ci-methods, .ci-methods.n4 { gap: 6px; }
-  .ci-method-name { font-size: 20px; }
+  .ci-method { font-size: 19px; }
   .ci-tray { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-height: 760px) and (min-width: 761px) {
-  .ci-big-num { font-size: 140px; }
+  .ci-big-num { font-size: 132px; }
   .ci-big-step { width: 72px; height: 72px; }
 }
 
 @keyframes ciFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes ciPop { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
-@keyframes ciRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ciPop { from { opacity: 0; transform: translateY(24px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ciRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes ciIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@keyframes ciTray { from { opacity: 0; transform: scaleY(0.6); } to { opacity: 1; transform: none; } }
-@keyframes ciToast { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translateX(-50%); } }
+@keyframes ciPopIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes ciRollUp { from { opacity: 0; transform: translateY(40%); } to { opacity: 1; transform: none; } }
+@keyframes ciRollDown { from { opacity: 0; transform: translateY(-40%); } to { opacity: 1; transform: none; } }
+@keyframes ciToast { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
-  .ci-person, .ci-card, .ci-overlay, .ci-toast, .ci-chip, .ci-togo, .ci-texted, .ci-another, .ci-prepaid-left, .ci-matches, .ci-status, .ci-tray { animation: none; }
+  .ci-head, .ci-letter, .ci-listletter, .ci-count b, .ci-ring, .ci-person, .ci-card, .ci-overlay, .ci-in, .ci-toast, .ci-chip, .ci-texted, .ci-big-num, .ci-due b, .ci-togo-n, .ci-tray-other label { animation: none !important; }
+  .ci-expand, .ci-acct-after, .ci-card, .ci-overlay { transition: none; }
 }
