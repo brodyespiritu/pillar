@@ -14,6 +14,12 @@ import './rsvp.css';
 
 const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/rsvp-forms`;
 
+/* The form's name with its last word in italic, like every title in the new look — when that word is a word, not a date's number. */
+const titled = t => {
+  const m = /^(.*\s)([A-Za-z][A-Za-z'’-]*)$/.exec(String(t || '').trim());
+  return m ? <>{m[1]}<em>{m[2]}</em></> : t;
+};
+
 /* The keyboard and autofill each kind of field should get on a phone. */
 function inputProps(f) {
   if (f.key === 'first_name') return { autoComplete: 'given-name', autoCapitalize: 'words' };
@@ -50,7 +56,10 @@ export default function PublicForm({ form: given = null, onBack }) {
         if (!r.ok) throw new Error(d?.error || 'This sign-up is not available.');
         if (live) setForm(d.form);
       })
-      .catch(e => { if (live) setLoadError(e.message || 'This sign-up is not available.'); });
+      /* A TypeError is the request never arriving (no signal), not the form being gone. */
+      .catch(e => {
+        if (live) setLoadError(e instanceof TypeError ? "This page couldn't load. Check your connection and try again." : e.message || 'This sign-up is not available.');
+      });
     return () => { live = false; };
   }, [slug, given]);
 
@@ -104,7 +113,7 @@ export default function PublicForm({ form: given = null, onBack }) {
     return (
       <div className="rsvp-wrap">
         <main className="rsvp-card">
-          <h1 className="rsvp-title">Sign-up not available</h1>
+          <h1 className="rsvp-title">Sign-up not <em>available</em></h1>
           <p className="rsvp-sub">{loadError}</p>
           <a className="rsvp-again rsvp-link-btn" href="/">See what's open</a>
         </main>
@@ -123,7 +132,7 @@ export default function PublicForm({ form: given = null, onBack }) {
         <main className="rsvp-card rsvp-done">
           {back}
           <div className="rsvp-tick"><Icon d={P.check} size={34} /></div>
-          <h1 className="rsvp-title">You're registered</h1>
+          <h1 className="rsvp-title">You're <em>registered</em></h1>
           <p className="rsvp-sub">
             Thank you{first ? `, ${first}` : ''}. We have your sign-up for <strong>{form.title}</strong>.
           </p>
@@ -139,7 +148,7 @@ export default function PublicForm({ form: given = null, onBack }) {
     <div className="rsvp-wrap">
       <form className="rsvp-card" onSubmit={submit} ref={formRef} noValidate>
         {back}
-        <h1 className="rsvp-title">{form.title}</h1>
+        <h1 className="rsvp-title">{titled(form.title)}</h1>
         {form.description
           ? <p className="rsvp-sub rsvp-desc">{form.description}</p>
           : <p className="rsvp-sub">Bethesda Baptist Church</p>}

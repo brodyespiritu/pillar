@@ -77,7 +77,7 @@ export default function RsvpPage({ onBack }) {
         <main className="rsvp-card rsvp-done">
           {back}
           <div className="rsvp-tick"><Icon d={P.check} size={34} /></div>
-          <h1 className="rsvp-title">Reservation received</h1>
+          <h1 className="rsvp-title">Reservation <em>received</em></h1>
           <p className="rsvp-sub">
             Thank you, {done.name}. We have you down for{' '}
             <strong>{done.plates} {done.plates === 1 ? 'plate' : 'plates'}</strong> on
@@ -95,7 +95,7 @@ export default function RsvpPage({ onBack }) {
     <div className="rsvp-wrap">
       <form className="rsvp-card" onSubmit={submit}>
         {back}
-        <h1 className="rsvp-title">Reserve your plate</h1>
+        <h1 className="rsvp-title">Reserve your <em>plate</em></h1>
         <p className="rsvp-sub">Wednesday night dinner at Bethesda Baptist Church</p>
 
         {menu.length > 0 && (

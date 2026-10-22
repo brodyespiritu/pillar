@@ -54,7 +54,7 @@ export default function RsvpHome() {
     return (
       <div className="rsvp-wrap">
         <main className="rsvp-card">
-          <h1 className="rsvp-title">Nothing to sign up for right now</h1>
+          <h1 className="rsvp-title">Nothing to sign up for right <em>now</em></h1>
           <p className="rsvp-sub">Bethesda Baptist Church. Check back soon.</p>
         </main>
       </div>
@@ -64,7 +64,7 @@ export default function RsvpHome() {
   return (
     <div className="rsvp-wrap">
       <main className={`rsvp-choose ${entries.length === 3 ? 'wide' : ''}`}>
-        <h1 className="rsvp-title">Sign up at Bethesda</h1>
+        <h1 className="rsvp-title">Sign up at <em>Bethesda</em></h1>
         <p className="rsvp-sub">Choose what you'd like to register for.</p>
         <div className={`rsvp-choices count-${Math.min(entries.length, 5)}`}>
           {entries.map(e => (

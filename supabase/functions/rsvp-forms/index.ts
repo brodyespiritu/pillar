@@ -37,7 +37,8 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const cleanSlug = (s: unknown) => String(s ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 32);
+/* Letters, digits and hyphens: a form's link is made from its name now (bethesda.rsvp/form/mens-breakfast). */
+const cleanSlug = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 64);
 
 async function sha256(text: string) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));

@@ -20,7 +20,7 @@
   display: flex;
   flex-direction: column;
   padding: 24px 18px;
-  background: var(--bg);
+  background: #F5F6F8;
 }
 .rsvp-wrap > * { margin: auto; }
 
@@ -28,18 +28,28 @@
   width: 100%;
   max-width: 460px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 32px;
+  box-shadow: 0 24px 60px rgba(11, 53, 88, 0.08);
   padding: 44px 34px 34px;
   text-align: center;
 }
 
 .rsvp-title {
-  font-size: 36px;
-  font-weight: 800;
-  letter-spacing: -1px;
-  line-height: 1.08;
+  margin: 0;
+  font-family: 'Inter Tight', 'Inter', sans-serif;
+  font-size: 42px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
   color: var(--text);
+  text-wrap: balance;
+}
+.rsvp-title em {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.1em;
+  letter-spacing: -0.01em;
 }
 
 .rsvp-sub {
@@ -58,9 +68,9 @@
 
 .rsvp-label {
   display: block;
-  margin-bottom: 8px;
+  margin: 0 0 8px 4px;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -73,21 +83,23 @@
   /* 16px or larger, or iOS zooms the page in on focus. */
   font-size: 20px;
   color: var(--text);
-  background: var(--surface-2);
-  border: 2px solid var(--border);
-  border-radius: 14px;
+  background: #F1F5FB;
+  border: 2px solid transparent;
+  border-radius: 18px;
+  transition: background 0.15s, border-color 0.15s;
 }
-.rsvp-input::placeholder { color: var(--text-3); }
+.rsvp-input::placeholder { color: #5F7690; }
 .rsvp-input:focus {
   outline: none;
   border-color: var(--accent);
   background: var(--surface);
+  box-shadow: 0 0 0 4px rgba(0, 107, 255, 0.12);
 }
 
 .rsvp-error {
   margin: 0 0 16px;
-  padding: 13px 16px;
-  border-radius: 12px;
+  padding: 14px 18px;
+  border-radius: 16px;
   background: var(--red-soft);
   color: var(--red);
   font-size: 16px;
@@ -105,13 +117,16 @@
   margin-top: 6px;
   padding: 20px 22px;
   border: none;
-  border-radius: 16px;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--text);
   color: #fff;
   font-size: 19px;
-  font-weight: 700;
+  font-weight: 600;
+  transition: background 0.12s, transform 0.12s;
 }
-.rsvp-go:active:not(:disabled) { transform: translateY(1px); }
+.rsvp-go:hover:not(:disabled) { background: #082A47; }
+.rsvp-go:active:not(:disabled) { transform: scale(0.99); }
+.rsvp-go:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .rsvp-go:disabled { opacity: 0.45; }
 
 /* ── Confirmation ── */
@@ -132,18 +147,20 @@
 
 .rsvp-again {
   min-height: 52px;
-  padding: 14px 22px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-2);
-  color: var(--text-2);
+  padding: 14px 24px;
+  border: none;
+  border-radius: 999px;
+  background: #E8ECF1;
+  color: var(--text);
   font-size: 16px;
   font-weight: 600;
+  transition: background 0.12s;
 }
+.rsvp-again:hover { background: #DFE5EC; }
 
 @media (max-width: 420px) {
-  .rsvp-card { padding: 34px 22px 26px; border-radius: 20px; }
-  .rsvp-title { font-size: 31px; }
+  .rsvp-card { padding: 34px 22px 26px; border-radius: 26px; }
+  .rsvp-title { font-size: 34px; }
   .rsvp-sub { font-size: 17px; margin-bottom: 26px; }
 }
 
@@ -151,14 +168,15 @@
 .rsvp-menu {
   margin: 0 0 30px;
   padding: 22px 20px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-2);
+  border-radius: 22px;
+  background: #F5F6F8;
 }
 .rsvp-menu-head {
   margin: 0 0 12px;
-  font-size: 20px;
-  font-weight: 800;
+  font-family: 'Inter Tight', 'Inter', sans-serif;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 .rsvp-menu-list {
@@ -203,32 +221,35 @@
   font: inherit;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border: none;
+  border-radius: 28px;
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+  transition: box-shadow 0.15s, transform 0.15s;
 }
-.rsvp-choice:hover { border-color: #C9D8EE; box-shadow: var(--shadow-md); }
+.rsvp-choice:hover { box-shadow: 0 16px 40px rgba(11, 53, 88, 0.12); transform: translateY(-2px); }
 .rsvp-choice:active { transform: translateY(1px); }
 .rsvp-choice:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.rsvp-choice-title { font-size: 25px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; }
+.rsvp-choice-title {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 28px; font-weight: 500;
+  letter-spacing: -0.03em; line-height: 1.1;
+}
 .rsvp-choice-desc { font-size: 17px; line-height: 1.5; color: var(--text-2); }
 .rsvp-choice-go {
   display: inline-flex; align-items: center; gap: 8px;
   margin-top: auto; padding-top: 12px;
-  font-size: 18px; font-weight: 700; color: var(--accent);
+  font-size: 18px; font-weight: 600; color: #1F5EFF;
 }
 
 /* Back to the boxes, top-left inside the card. */
 .rsvp-back {
   display: inline-flex; align-items: center; gap: 4px;
-  margin: -18px 0 18px -8px; padding: 8px 10px;
-  border: none; border-radius: 10px; background: none;
+  margin: -18px 0 18px -8px; padding: 8px 14px 8px 10px;
+  border: none; border-radius: 999px; background: none;
   font-size: 16px; font-weight: 600; color: var(--text-2);
   align-self: flex-start;
 }
 .rsvp-card > .rsvp-back { display: flex; width: fit-content; }
-.rsvp-back:hover { color: var(--text); background: var(--surface-2); }
+.rsvp-back:hover { color: var(--text); background: #F1F4F7; }
 
 /* ── A built form ── */
 .rsvp-desc { white-space: pre-line; }
@@ -245,9 +266,13 @@
 @media (max-width: 640px) {
   .rsvp-choices.count-2, .rsvp-choices.count-3, .rsvp-choices.count-4 { grid-template-columns: minmax(0, 1fr); }
   .rsvp-choice { min-height: 0; padding: 26px 22px 22px; }
-  .rsvp-choice-title { font-size: 23px; }
+  .rsvp-choice-title { font-size: 25px; }
 }
 @media (max-width: 900px) {
   .rsvp-choices.count-3 { grid-template-columns: minmax(0, 1fr); }
   .rsvp-choose.wide { max-width: 780px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rsvp-choice:hover { transform: none; }
 }

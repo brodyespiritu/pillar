@@ -10,6 +10,17 @@ export { PRESETS, FIELD_TYPES, LIMITS, cleanFields, randomToken, formatPhone, RS
 /* The link that opens one form directly, past the chooser. */
 export const formLink = slug => `${RSVP_SITE}/form/${slug}`;
 
+/*
+ * A link people can read and type (user, 2026-10-22: "make sure created forms
+ * have a link that people can use on their browser to go to"): made from the
+ * form's name — "Men's Breakfast, October 3" → mens-breakfast-october-3.
+ */
+export function slugFrom(title) {
+  return String(title || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 40).replace(/-+$/, '') || 'form';
+}
+
 const PAGE = 1000;
 async function pageAll(make) {
   const rows = [];
@@ -30,15 +41,21 @@ export async function fetchForms() {
 }
 
 export async function createForm(owner, { title, description, fields, notify = [] }) {
-  return supabase.from('rsvp_forms').insert({
+  const row = {
     owner: owner || null,
     title: String(title || '').trim().slice(0, LIMITS.title),
     description: String(description || '').trim().slice(0, LIMITS.description) || null,
     fields: cleanFields(fields),
     notify,
     status: 'open',
-    slug: randomToken(10),
-  }).select().single();
+  };
+  /* Its name as the link; a name already taken gets a short code after it. */
+  const base = slugFrom(row.title);
+  let res = await supabase.from('rsvp_forms').insert({ ...row, slug: base }).select().single();
+  for (let i = 0; i < 3 && res.error && (res.error.code === '23505' || /duplicate|unique/i.test(res.error.message || '')); i++) {
+    res = await supabase.from('rsvp_forms').insert({ ...row, slug: `${base}-${randomToken(4)}` }).select().single();
+  }
+  return res;
 }
 
 export async function updateForm(id, patch) {
