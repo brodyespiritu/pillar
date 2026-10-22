@@ -1,5 +1,6 @@
 import { confirmDialog } from "../../lib/dialog";
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
@@ -14,6 +15,7 @@ import {
   fetchScheduled, scheduleBroadcast, cancelScheduled,
 } from '../../lib/broadcast';
 import { fetchChurchMembers, initials } from '../../lib/members';
+import { fetchGuests, isProspect } from '../../lib/guests';
 import { fetchThreads, mergeMessage, sendText, markRead, setRsvp, normPhone, formatPhone, sepLabel } from '../../lib/conversations';
 import { useSmsLive } from '../../lib/smsLive';
 import { useTyping, typingLine } from '../../lib/smsTyping';
@@ -845,6 +847,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           <Icon d={P.print} size={18} />Export
         </button>
       )}
+      {/* The church iPad's check-in reads the latest dinner (pages/checkin). */}
+      {exportDinner && lastDinner && exportDinner.key === lastDinner.key && (
+        <Link to="/checkin" className="pill sms-opt" title="Check people in on the iPad as they come through the line">
+          <Icon d={P.check} size={18} />Check-in
+        </Link>
+      )}
       <button type="button" className="pill sms-opt" onClick={() => setScheduling(true)}
         disabled={sending || !body.trim() || !recipients.length}
         title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
@@ -1389,7 +1397,8 @@ function Contacts({ owner, contacts, groups, members, reload }) {
   const [search, setSearch] = useState('');
   const [edit, setEdit] = useState(null);   // contact being edited, or {} for new
   const [importing, setImporting] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [importMenu, setImportMenu] = useState(false);
+  const [picker, setPicker] = useState(null);   // 'prospects' | 'members' — whose list to pick from
 
   const groupsFor = id => members.filter(m => m.contact_id === id).map(m => groups.find(g => g.id === m.group_id)?.name).filter(Boolean);
   const rows = contacts.filter(c => !search.trim() || [c.name, c.phone].filter(Boolean).some(v => v.toLowerCase().includes(search.toLowerCase())));
@@ -1412,8 +1421,25 @@ function Contacts({ owner, contacts, groups, members, reload }) {
         <h2>Contacts</h2>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <div className="adm-search"><Icon d={P.search} size={16} /><input placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} /></div>
-          <button className="btn-ghost sm" onClick={doImport} disabled={importing}><Icon d={P.folder} size={14} />{importing ? 'Importing…' : 'Import'}</button>
-          <button className="btn-ghost sm" onClick={() => setPickerOpen(true)}><Icon d={P.person} size={14} />From Members</button>
+          {/* One Import, three ways in (user, 2026-10-22): pick from the prospects,
+              pick from the Members page, or bring in everyone at once. */}
+          <div className="sms-import">
+            <button className="btn-ghost sm" onClick={() => setImportMenu(o => !o)} disabled={importing}
+              aria-haspopup="menu" aria-expanded={importMenu}>
+              <Icon d={P.folder} size={14} />{importing ? 'Importing…' : 'Import'}<Icon d={P.chevron} size={14} />
+            </button>
+            {importMenu && (<>
+              <div className="adm-menu-backdrop" onClick={() => setImportMenu(false)} />
+              <div className="adm-menu" role="menu">
+                <button role="menuitem" onClick={() => { setImportMenu(false); setPicker('prospects'); }}><Icon d={P.personAdd} size={16} />From Prospects</button>
+                <button role="menuitem" onClick={() => { setImportMenu(false); setPicker('members'); }}><Icon d={P.users} size={16} />From Members</button>
+                <button role="menuitem" onClick={() => { setImportMenu(false); doImport(); }}>
+                  <Icon d={P.download} size={16} />
+                  <span className="sms-import-text">Bulk Import<small>Everyone in Pillar with a phone number</small></span>
+                </button>
+              </div>
+            </>)}
+          </div>
           <button className="btn-primary sm" onClick={() => setEdit({})}><Icon d={P.plus} size={14} />Add Contact</button>
         </div>
       </div>
@@ -1438,21 +1464,37 @@ function Contacts({ owner, contacts, groups, members, reload }) {
       </div>
 
       {edit && <ContactModal owner={owner} contact={edit} groups={groups} members={members} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
-      {pickerOpen && <MemberPickerModal owner={owner} contacts={contacts} onClose={() => setPickerOpen(false)} onAdded={n => { setPickerOpen(false); reload(); toast(`Added ${n} contact${n === 1 ? '' : 's'} from Members.`); }} />}
+      {picker && (
+        <MemberPickerModal owner={owner} contacts={contacts} source={picker} onClose={() => setPicker(null)}
+          onAdded={n => { const from = PICK_FROM[picker].label; setPicker(null); reload(); toast(`Added ${n} contact${n === 1 ? '' : 's'} from ${from}.`); }} />
+      )}
     </div>
   );
 }
 
-/* ── Pull contacts straight from the member directory ──
-   Left: everyone on the Members page with a phone number. Click a name to
-   stage it on the right; "Add" copies the staged people into SMS Contacts. */
-function MemberPickerModal({ owner, contacts, onClose, onAdded }) {
+/* ── Pull contacts straight from the member directory, or the prospects ──
+   Left: everyone on the Members page (or every prospect on the Guests page)
+   with a phone number. Click a name to stage it on the right; "Add" copies
+   the staged people into SMS Contacts. */
+const PICK_FROM = {
+  members: {
+    label: 'Members',
+    load: () => fetchChurchMembers().then(d => d.rows || []),
+  },
+  prospects: {
+    label: 'Prospects',
+    load: () => fetchGuests().then(gs => gs.filter(isProspect).map(g => ({ id: g.id, name: g.full_name || g.phone, phone: g.phone, photo_url: g.photo_url || null }))),
+  },
+};
+
+function MemberPickerModal({ owner, contacts, source = 'members', onClose, onAdded }) {
+  const from = PICK_FROM[source] || PICK_FROM.members;
   const [directory, setDirectory] = useState(null);   // null = loading
   const [search, setSearch] = useState('');
   const [staged, setStaged] = useState([]);           // member ids, in click order
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { fetchChurchMembers().then(d => setDirectory(d.rows || [])); }, []);
+  useEffect(() => { from.load().then(setDirectory); }, [from]);
 
   const norm = p => String(p || '').replace(/\D/g, '').slice(-10);
   const inContacts = useMemo(() => new Set(contacts.map(c => norm(c.phone)).filter(Boolean)), [contacts]);
@@ -1497,7 +1539,7 @@ function MemberPickerModal({ owner, contacts, onClose, onAdded }) {
       <div className="modal mp-modal" onClick={e => e.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <h2>Add from Members</h2>
+            <h2>Add from {from.label}</h2>
             <p className="tp-sub">Click a name to copy it into SMS Contacts.</p>
           </div>
           <button className="modal-x" onClick={onClose}><Icon d={P.close} size={20} /></button>
@@ -1506,10 +1548,10 @@ function MemberPickerModal({ owner, contacts, onClose, onAdded }) {
         <div className="mp-body">
           {/* Left — the member directory */}
           <div className="mp-left">
-            <div className="adm-search mp-search"><Icon d={P.search} size={16} /><input placeholder="Search members…" value={search} onChange={e => setSearch(e.target.value)} autoFocus /></div>
+            <div className="adm-search mp-search"><Icon d={P.search} size={16} /><input placeholder={`Search ${from.label.toLowerCase()}…`} value={search} onChange={e => setSearch(e.target.value)} autoFocus /></div>
             <div className="mp-list">
-              {directory === null && <p className="mp-note">Loading members…</p>}
-              {directory !== null && rows.length === 0 && <p className="mp-note">{withPhones.length ? 'No matches.' : 'No members with phone numbers yet.'}</p>}
+              {directory === null && <p className="mp-note">Loading {from.label.toLowerCase()}…</p>}
+              {directory !== null && rows.length === 0 && <p className="mp-note">{withPhones.length ? 'No matches.' : `No ${from.label.toLowerCase()} with phone numbers yet.`}</p>}
               {rows.map(m => {
                 const already = inContacts.has(norm(m.phone));
                 const picked = staged.includes(m.id);

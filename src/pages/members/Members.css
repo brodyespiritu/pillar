@@ -581,3 +581,66 @@ button.mg-row-main { cursor: pointer; }
   .mp2-tabs, .mp2-pane, .mp2-pane .mp2-side > *, .mp2-menu, .mp2-pills,
   .mp2-card.editing .mp2-row-value > *, .mp2-card.editing .mp2-edit-foot, .dq-label svg { animation: none; }
 }
+
+/* ══════════════ A profile's Financial tab (MemberFinancial.jsx) ══════════════
+   Their dinners in the main column, prepaid money beside — the profile's own
+   white cards. Green for money in and for who came; amber for who didn't. */
+.mf-card { padding-bottom: 22px; }
+.mf-setup p { margin: 6px 0 12px; font-size: 15px; line-height: 1.5; color: var(--text-2); }
+.mf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 4px 0 14px; }
+.mf-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 20px; background: #F5F6F8; }
+.mf-stat b {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 40px; font-weight: 500; line-height: 0.9;
+  letter-spacing: -0.05em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.mf-stat span { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.mf-empty { margin: 0; padding: 14px 0 4px; border-top: 1px solid #F1F4F7; font-size: 14.5px; color: var(--text-2); }
+.mf-list { margin: 0; padding: 0; list-style: none; }
+.mf-row { display: flex; align-items: center; gap: 18px; padding: 14px 0; border-top: 1px solid #F1F4F7; }
+.mf-when { width: 120px; flex: none; font-size: 13.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mf-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mf-line { font-size: 15px; font-weight: 500; color: var(--text); }
+.mf-sub { font-size: 13px; color: var(--text-2); }
+.mf-chip { flex: none; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.mf-chip.came { background: #E3F6EF; color: #065F46; }
+.mf-chip.missed { background: #FDF2DC; color: #7A4304; }
+.mf-chip.reserved { background: #E8ECF1; color: var(--text-2); }
+
+.mf-balance { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 16px; }
+.mf-balance b {
+  font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 52px; font-weight: 500; line-height: 0.95;
+  letter-spacing: -0.05em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.mf-balance span { font-size: 13.5px; color: var(--text-2); }
+.mf-form { display: flex; flex-direction: column; gap: 10px; padding: 16px 0; border-top: 1px solid #F1F4F7; }
+.mf-money {
+  display: flex; align-items: center; gap: 6px; height: 54px; padding: 0 18px; border-radius: 16px; background: #F1F5FB;
+  font-size: 20px; font-weight: 600; color: var(--text); border: 1px solid transparent;
+}
+.mf-money:focus-within { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.mf-money input { flex: 1; min-width: 0; border: none; outline: none; background: none; font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.mf-note {
+  height: 48px; box-sizing: border-box; padding: 0 16px; border: 1px solid transparent; border-radius: 14px; background: #F1F5FB;
+  font-size: 15px; color: var(--text);
+}
+.mf-note:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.mf-money input::placeholder, .mf-note::placeholder { color: #5F7690; }
+.mf-error { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--red, #B42318); }
+.mf-save {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 48px; border: none; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.12s;
+}
+.mf-save:hover:not(:disabled) { background: #082A47; }
+.mf-save:disabled { opacity: 0.6; cursor: default; }
+.mf-save:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mf-log { margin: 0; padding: 0; list-style: none; }
+.mf-log li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #F1F4F7; }
+.mf-log-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; font-weight: 500; color: var(--text); }
+.mf-log-text > span:first-child { overflow-wrap: anywhere; }
+.mf-log b { flex: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mf-log b.plus { color: #0F7A55; }
+.mf-log b.minus { color: var(--text-2); }
+@media (max-width: 640px) {
+  .mf-row { flex-wrap: wrap; gap: 6px 12px; }
+  .mf-when { width: auto; }
+}

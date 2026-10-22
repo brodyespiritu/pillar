@@ -52,7 +52,8 @@ const byName = (a, b) => {
 
 /*
  * Who is coming to a dinner, from a history item ({ replies, tally }):
- * { eatIn: [{ name, plates }], toGo: [{ name, plates, note }], plates, toGoPlates }.
+ * { eatIn: [{ key, name, plates }], toGo: [{ key, name, plates, note }], plates, toGoPlates },
+ * where `key` is their number's last ten digits (the check-in's person).
  * `plates` is null when the reply could not be read as a number.
  */
 export function dinnerPeople(item) {
@@ -80,7 +81,7 @@ export function dinnerPeople(item) {
     const words = said.get(row.key) || [clean(row.body)];
     const earlier = [...words].reverse().map(w => parseHeadcount(w)?.count).find(n => n > 0);
     const plates = counted ?? earlier ?? null;
-    const person = { name: nameOf.get(row.key) || clean(row.name) || row.key, plates };
+    const person = { key: row.key, name: nameOf.get(row.key) || clean(row.name) || row.key, plates };
     const asked = words.filter(wantsToGo);
     if (asked.length) toGo.push({ ...person, note: asked.join(' · ') });
     else eatIn.push(person);

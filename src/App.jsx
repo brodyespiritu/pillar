@@ -24,6 +24,7 @@ import ReportsPage from './pages/reports/ReportsPage';
 import TimecardPage from './pages/timecard/TimecardPage';
 import ProfilePage from './pages/profile/ProfilePage';
 import MaintenancePage from './pages/timecard/MaintenancePage';
+import CheckInPage from './pages/checkin/CheckInPage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
 import AppHomePage from './pages/app/HomePage';
@@ -142,6 +143,8 @@ export default function App() {
         <Route path="/profile"  element={<ProfilePage />} />
         {/* The maintenance team's screen, for anyone else to open too — to try it (user, 2026-10-21: "Show the timeclock on my phone, Brody so I can test it"). */}
         <Route path="/timeclock" element={<MaintenancePage />} />
+        {/* Dinner check-in on the church iPad: the page alone, no menu (user, 2026-10-22). */}
+        <Route path="/checkin" element={<CheckInPage />} />
         <Route path="/services" element={<ServicePlanner />} />
 
         {/* Bethesda App admin — gated to admins only */}

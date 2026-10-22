@@ -23,6 +23,7 @@ import {
 import ManageGroupsModal from './ManageGroupsModal';
 import DateField from '../../components/DateField';
 import Segmented from '../../components/Segmented';
+import MemberFinancial from './MemberFinancial';
 import { useCountUp } from '../../lib/useCountUp';
 import AddFamilyModal from './AddFamilyModal';
 import DivorceSheet from './DivorceSheet';
@@ -233,6 +234,7 @@ export default function MembersPage() {
               onNewHousehold={familyMembers(data.rows, viewing).length ? () => newHousehold(viewing) : null}
               onStanding={patch => setStanding(viewing, patch)}
               onDelete={() => removeMember(viewing)}
+              isAdmin={isAdmin}
             />
           ) : (<>
             {/* ── Title, and finding someone ── */}
@@ -417,8 +419,10 @@ function MenuChoices({ label, options, value, onPick }) {
 
 /* ── Full member profile ── */
 const PROFILE_TABS = ['Info', 'Notes', 'Groups', 'Attachments'];
+/* Financial — prepaid dinner money and their dinners — is for admins (user, 2026-10-22). */
+const ADMIN_TABS = [...PROFILE_TABS, 'Financial'];
 
-function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onChanged, onBack, onEdit, onStanding, onDelete }) {
+function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onChanged, onBack, onEdit, onStanding, onDelete, isAdmin = false }) {
   const [tab, setTab] = useState('Info');
   const [menu, setMenu] = useState(false);
   const [addFam, setAddFam] = useState(false);
@@ -504,12 +508,14 @@ function MemberProfile({ member, onNewHousehold, allRows = [], onOpenMember, onC
 
       {/* Tabs */}
       <Segmented role="tablist" label="Member" className="mp2-tabs"
-        options={PROFILE_TABS.map(t => ({ key: t, label: t }))} value={tab} onChange={setTab} />
+        options={(isAdmin ? ADMIN_TABS : PROFILE_TABS).map(t => ({ key: t, label: t }))} value={tab} onChange={setTab} />
 
       {/* Keyed by the tab, so each one rises in as it is picked. */}
       <div className="mp2-pane" key={tab}>
 
       {/* Body */}
+      {tab === 'Financial' && isAdmin && <MemberFinancial member={member} onChanged={onChanged} />}
+
       {tab === 'Info' && (
         <div className="mp2-grid">
           <div className="mp2-col">

@@ -1,0 +1,238 @@
+/* ═══ Dinner check-in, on the church iPad (CheckInPage.jsx) ═══
+   The board "Build this — a letter, a name, then pay" on the Dinner Check-in
+   canvas, as a page: the page's grey, white keys and tiles, navy for what is
+   picked, green for who is here, one blue button that does the checking in. */
+.ci-page {
+  position: relative; height: 100vh; height: 100dvh; box-sizing: border-box; overflow: hidden;
+  display: flex; flex-direction: column; gap: 18px; padding: 26px 32px 24px;
+  background: #F5F6F8; color: var(--text); font-family: Inter, system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.ci-page button { font-family: inherit; cursor: pointer; }
+.ci-page button:disabled { cursor: default; }
+.ci-page button:focus-visible, .ci-page input:focus-visible { outline: 3px solid #1F5EFF; outline-offset: 2px; }
+
+/* ── The title, and how many plates are through the line ── */
+.ci-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex: none; }
+.ci-head-l { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ci-pill { padding: 6px 13px; border-radius: 999px; background: #E8ECF1; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.ci-title {
+  margin: 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 48px; font-weight: 500;
+  letter-spacing: -0.045em; line-height: 0.95;
+}
+.ci-title em, .ci-empty h2 em, .ci-card-head h2 em {
+  font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.1em; letter-spacing: -0.01em;
+}
+.ci-head-r { display: flex; align-items: center; gap: 10px; }
+.ci-count {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 22px; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap;
+}
+.ci-count b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.ci-exit {
+  width: 48px; height: 48px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+}
+.ci-banner { margin: 0; padding: 12px 18px; border-radius: 16px; background: #FDF2DC; color: #7A4304; font-size: 15px; font-weight: 600; }
+
+/* ── A–Z ── */
+.ci-letters { flex: none; display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 8px; }
+.ci-letters.wide { grid-template-columns: repeat(14, minmax(0, 1fr)); }
+.ci-letter {
+  height: 64px; border: none; border-radius: 18px; background: #fff; color: var(--text);
+  font-family: 'Inter Tight', Inter, sans-serif; font-size: 26px; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06); transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+.ci-letter:active:not(:disabled) { transform: scale(0.96); }
+.ci-letter.on { background: var(--text); color: #fff; box-shadow: none; }
+.ci-letter:disabled { background: transparent; color: #C3CDD7; box-shadow: none; }
+
+/* ── Everyone whose last name starts with it ── */
+.ci-listhead { flex: none; display: flex; align-items: baseline; gap: 12px; padding: 0 4px; font-size: 16px; color: var(--text-2); }
+.ci-listletter { font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); }
+.ci-people {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 104px; gap: 12px; align-content: start;
+  padding-bottom: 12px;
+}
+.ci-person {
+  display: flex; align-items: center; gap: 16px; min-width: 0; padding: 0 24px 0 20px; border: none; border-radius: 24px;
+  background: #fff; color: var(--text); text-align: left; transition: background 0.2s, transform 0.1s;
+  animation: ciRise 0.3s var(--d, 0ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.ci-person:active { transform: scale(0.985); }
+.ci-person.done { background: #E3F6EF; }
+.ci-ring {
+  flex: none; width: 44px; height: 44px; box-sizing: border-box; border-radius: 50%; border: 3px solid #C3CFDA; background: #fff;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+}
+.ci-person.done .ci-ring { border: none; background: #0F7A55; }
+.ci-person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ci-person-name { font-size: 22px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ci-person-name b { font-weight: 700; }
+.ci-person-sub { font-size: 15px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ci-person-sub.here { color: #065F46; }
+.ci-person-sub.prepaid { color: #0F7A55; }
+.ci-person-plates { flex: none; font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.03em; }
+
+.ci-empty {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  border-radius: 28px; background: #fff; color: var(--text-2); font-size: 17px; text-align: center; padding: 32px;
+}
+.ci-empty h2 { margin: 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 40px; font-weight: 500; letter-spacing: -0.035em; color: var(--text); }
+.ci-empty p { margin: 0; max-width: 44ch; line-height: 1.5; }
+.ci-spin { width: 28px; height: 28px; border: 3px solid #DCE8FF; border-top-color: #1F5EFF; border-radius: 50%; animation: ciSpin 0.8s linear infinite; }
+@keyframes ciSpin { to { transform: rotate(360deg); } }
+
+/* ══ Their card ══ */
+.ci-overlay {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(11, 53, 88, 0.4); animation: ciFade 0.18s ease;
+}
+.ci-card {
+  width: 640px; max-width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 18px; padding: 26px 32px 28px; border-radius: 32px;
+  background: #fff; box-shadow: 0 30px 80px rgba(11, 53, 88, 0.3);
+  animation: ciPop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.ci-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.ci-card-head h2 {
+  flex: 1; min-width: 0; margin: 2px 0 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 44px; font-weight: 500;
+  letter-spacing: -0.04em; line-height: 1; overflow-wrap: anywhere;
+}
+.ci-prepaid {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 10px 16px; border-radius: 18px;
+  background: #E3F6EF; color: #065F46; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.ci-prepaid b { font-size: 18px; font-weight: 700; }
+.ci-prepaid-left { font-size: 14px; animation: ciIn 0.22s ease; }
+.ci-x {
+  flex: none; width: 44px; height: 44px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* Plates tonight */
+.ci-plates { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ci-plates-row { display: flex; align-items: center; justify-content: center; gap: 28px; }
+.ci-big-step {
+  flex: none; width: 84px; height: 84px; border: none; border-radius: 50%; background: #F1F5FB; color: var(--text);
+  font-size: 42px; font-weight: 400; line-height: 1; transition: background 0.15s, opacity 0.15s, transform 0.1s;
+}
+.ci-big-step:active:not(:disabled) { transform: scale(0.94); background: #E4ECF7; }
+.ci-big-step:disabled { opacity: 0.35; }
+.ci-big-num {
+  min-width: 170px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 180px; font-weight: 600;
+  letter-spacing: -0.06em; line-height: 0.82; font-variant-numeric: tabular-nums;
+}
+.ci-plates-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.ci-plates-word { font-size: 20px; font-weight: 600; }
+.ci-texted { padding: 4px 11px; border-radius: 999px; background: #FDF2DC; color: #7A4304; font-size: 14px; font-weight: 600; animation: ciIn 0.22s ease; }
+.ci-split {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 12px; border: none; border-radius: 999px;
+  background: transparent; color: #1F5EFF; font-size: 18px; font-weight: 600; transition: background 0.15s;
+}
+.ci-split.on { background: #EEF3FF; }
+.ci-togo {
+  align-self: stretch; display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 10px 0 22px;
+  border-radius: 22px; background: #F5F6F8; animation: ciIn 0.24s ease;
+}
+.ci-togo-label { font-size: 17px; font-weight: 600; }
+.ci-togo-n { min-width: 32px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ci-togo-eat { margin-left: auto; padding-right: 12px; font-size: 16px; font-weight: 500; color: var(--text-2); }
+.ci-step {
+  flex: none; width: 44px; height: 44px; border: none; border-radius: 50%; background: #fff; color: var(--text);
+  font-size: 24px; font-weight: 500; box-shadow: 0 1px 2px rgba(11, 53, 88, 0.1); transition: opacity 0.15s;
+}
+.ci-step:disabled { opacity: 0.35; }
+
+/* What they paid */
+.ci-pay { display: flex; flex-direction: column; gap: 10px; }
+.ci-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ci-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 5px 0 18px; border-radius: 999px;
+  background: #EEF3FF; font-size: 17px; font-weight: 500; animation: ciIn 0.22s ease;
+}
+.ci-chip b { font-weight: 700; }
+.ci-chip button {
+  width: 36px; height: 36px; border: none; border-radius: 50%; background: #fff; color: var(--text-2);
+  display: flex; align-items: center; justify-content: center;
+}
+.ci-amounts { display: flex; align-items: flex-start; gap: 10px; }
+.ci-amount {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 20px;
+  background: #F1F5FB; color: var(--text);
+  transition: height 0.32s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.18s, color 0.18s;
+}
+.ci-amount.on { background: var(--text); color: #fff; }
+.ci-amount-top {
+  flex: none; width: 100%; height: 72px; border: none; background: none; color: inherit;
+  font-family: 'Inter Tight', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.02em;
+}
+.ci-amount-top.other { font-size: 20px; }
+.ci-ways { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 10px; }
+.ci-way {
+  height: 42px; border: none; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff;
+  font-size: 16px; font-weight: 600; transition: background 0.15s, color 0.15s;
+  animation: ciIn 0.24s ease backwards;
+}
+.ci-way.on { background: #fff; color: var(--text); }
+.ci-other {
+  display: flex; align-items: center; height: 46px; padding: 0 10px; border-radius: 14px; background: #fff; color: var(--text);
+  font-size: 18px; font-weight: 600; animation: ciIn 0.24s 0.06s ease backwards;
+}
+.ci-other input {
+  width: 100%; min-width: 0; border: none; outline: none; background: none; padding: 0;
+  font-size: 20px; font-weight: 600; color: var(--text); -webkit-user-select: text; user-select: text;
+}
+.ci-other input::placeholder { color: rgba(11, 53, 88, 0.35); }
+.ci-another {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 10px; border: none;
+  border-radius: 999px; background: transparent; color: #1F5EFF; font-size: 17px; font-weight: 600; animation: ciIn 0.22s ease;
+}
+
+.ci-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--red-soft, #FDECEC); color: var(--red, #B42318); font-size: 15px; font-weight: 600; }
+.ci-go {
+  flex: none; height: 68px; border: none; border-radius: 999px; background: #1F5EFF; color: #fff;
+  font-size: 20px; font-weight: 600; transition: background 0.2s, color 0.2s, transform 0.1s;
+}
+.ci-go:active:not(:disabled) { transform: scale(0.99); }
+.ci-go:disabled { background: #DCE8FF; color: rgba(11, 53, 88, 0.45); }
+
+.ci-toast {
+  position: fixed; left: 50%; bottom: 30px; z-index: 60; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 14px 34px rgba(11, 53, 88, 0.25); animation: ciToast 0.25s ease;
+}
+.ci-toast svg { color: #5EE0A8; }
+
+/* ── Smaller iPads, and upright ── */
+@media (max-width: 1000px) {
+  .ci-people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .ci-page { padding: 18px 16px; gap: 14px; }
+  .ci-title { font-size: 36px; }
+  .ci-count { height: 48px; padding: 0 16px; font-size: 15px; }
+  .ci-letters, .ci-letters.wide { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .ci-letter { height: 52px; font-size: 22px; }
+  .ci-people { grid-template-columns: 1fr; grid-auto-rows: 88px; }
+  .ci-card { padding: 22px 18px; }
+  .ci-big-num { font-size: 132px; min-width: 120px; }
+  .ci-big-step { width: 68px; height: 68px; font-size: 34px; }
+  .ci-amounts { gap: 6px; }
+}
+@media (max-height: 760px) and (min-width: 761px) {
+  .ci-big-num { font-size: 140px; }
+  .ci-big-step { width: 72px; height: 72px; }
+}
+
+@keyframes ciFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ciPop { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ciRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ciIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes ciToast { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ci-person, .ci-card, .ci-overlay, .ci-toast, .ci-way, .ci-chip, .ci-togo, .ci-texted, .ci-other, .ci-another, .ci-prepaid-left { animation: none; }
+  .ci-amount { transition: none; }
+}

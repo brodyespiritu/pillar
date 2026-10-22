@@ -337,12 +337,60 @@ function popupRpc(name, args = {}) {
   return { data: null, error: null };
 }
 
+/* Dinner check-in and prepaid money (supabase/dinner-checkin.sql), on the sample rows. */
+function dinnerRpc(name, a) {
+  const bad = (message, code = 'P0001') => ({ data: null, error: pgError(code, message) });
+  const members = rowsOf('church_members');
+  const ins = rowsOf('dinner_checkins');
+  const log = rowsOf('dinner_prepaid_log');
+  const cents = n => Math.round(Number(n) * 100) / 100;
+  if (name === 'dinner_prepaid_change') {
+    const m = members.find(r => r.id === a.p_member);
+    if (!m) return bad('That person is not in the directory');
+    const bal = Number(m.dinner_prepaid || 0);
+    if (!Number(a.p_amount)) return bad('Enter an amount');
+    if (bal + Number(a.p_amount) < 0) return bad(`They only have $${bal.toFixed(2)} prepaid`);
+    m.dinner_prepaid = cents(bal + Number(a.p_amount));
+    log.push({ id: newId(), member_id: m.id, amount: cents(a.p_amount), note: a.p_note || '', checkin_id: null, created_by: session.user.id, created_at: nowIso() });
+    return { data: m.dinner_prepaid, error: null };
+  }
+  if (name === 'dinner_check_in') {
+    if (ins.some(r => r.night === a.p_night && r.person_key === a.p_person)) return bad('duplicate key value violates unique constraint "dinner_checkins_night_person_key_key"', '23505');
+    const pays = a.p_payments || [];
+    const want = pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0);
+    const m = a.p_member ? members.find(r => r.id === a.p_member) : null;
+    if (want > 0 && !m) return bad('They have no prepaid money');
+    const used = want > 0 ? Math.min(Number(m.dinner_prepaid || 0), cents(want)) : 0;
+    const row = { id: newId(), night: a.p_night, dinner_sent_at: a.p_dinner_sent_at, dinner_label: a.p_dinner_label || '', person_key: a.p_person,
+      name: a.p_name || '', reserved: a.p_reserved, plates: a.p_plates, to_go: a.p_to_go || 0, payments: clone(pays), member_id: a.p_member || null,
+      prepaid_used: used, checked_in_by: session.user.id, created_at: nowIso() };
+    ins.push(row);
+    if (used > 0) {
+      m.dinner_prepaid = cents(Number(m.dinner_prepaid) - used);
+      log.push({ id: newId(), member_id: m.id, amount: -used, note: `Dinner ${new Date(`${a.p_night}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, checkin_id: row.id, created_by: session.user.id, created_at: nowIso() });
+    }
+    return { data: clone(row), error: null };
+  }
+  if (name === 'dinner_undo_check_in') {
+    const i = ins.findIndex(r => r.id === a.p_id);
+    if (i < 0) return { data: null, error: null };
+    const r = ins[i];
+    const m = r.member_id ? members.find(x => x.id === r.member_id) : null;
+    if (m && r.prepaid_used > 0) m.dinner_prepaid = cents(Number(m.dinner_prepaid || 0) + Number(r.prepaid_used));
+    ins.splice(i, 1);
+    for (let j = log.length - 1; j >= 0; j--) if (log[j].checkin_id === r.id) log.splice(j, 1);
+    return { data: null, error: null };
+  }
+  return { data: null, error: null };
+}
+
 async function rpc(name, args) {
   if (name === 'app_touch') return { data: null, error: null };   // polled after every write: stays quiet
   await wait();
   if (String(name).startsWith('app_test_popup_')) return popupRpc(name, args);
   // any PIN unlocks, and setting one always works — there is no real account behind this
   if (name === 'verify_pin' || name === 'set_pin' || name === 'admin_set_pin') return { data: true, error: null };
+  if (String(name).startsWith('dinner_')) return dinnerRpc(name, args || {});
   /* Timecards: the database's clock-in and clock-out, played out on the sample rows. */
   if (name === 'timecard_clock_in' || name === 'timecard_clock_out') {
     const rows = rowsOf('time_entries');
