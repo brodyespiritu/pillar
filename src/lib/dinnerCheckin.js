@@ -133,6 +133,12 @@ export async function fetchCheckins(night = tonight()) {
   return { ready: true, byPerson: new Map((data || []).map(r => [r.person_key, r])) };
 }
 
+/* The kitchen marks a to-go order ready, or not after all (supabase/dinner-togo-done.sql). */
+export async function markToGoDone(id, done) {
+  const { data, error } = await supabase.rpc('dinner_to_go_done', { p_id: id, p_done: done });
+  return { doneAt: data ?? null, error };
+}
+
 /* Check-ins as they happen on any iPad, through Supabase Realtime
    (supabase/dinner-realtime.sql puts the table in its publication; row-level
    security still applies). Calls onChange for every one; the caller reads

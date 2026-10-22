@@ -396,6 +396,12 @@ function dinnerRpc(name, a) {
     if (extra > 0) log.push({ id: newId(), member_id: m.id, name: m.name || '', amount: extra, note: `Credit from dinner ${day}`, checkin_id: row.id, created_by: session.user.id, created_at: nowIso() });
     return { data: clone(row), error: null };
   }
+  if (name === 'dinner_to_go_done') {
+    const r = ins.find(x => x.id === a.p_id && Number(x.to_go) > 0);
+    if (!r) return { data: null, error: null };
+    r.to_go_done_at = a.p_done ? (r.to_go_done_at || nowIso()) : null;
+    return { data: r.to_go_done_at, error: null };
+  }
   if (name === 'dinner_undo_check_in') {
     const i = ins.findIndex(r => r.id === a.p_id);
     if (i < 0) return { data: null, error: null };

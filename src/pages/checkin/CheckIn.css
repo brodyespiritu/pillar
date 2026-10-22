@@ -235,13 +235,12 @@
    Liquid like"). Behind the buttons, a blob the size of the way stretches
    down while a blob under it spreads out into the drawer; the goo filter —
    a blur, then a hard edge — melts them together, so they neck where they
-   meet and run into each other as they move. The shape is a shade deeper
-   than the other ways; navy is only for the amount picked (user, 2026-10-22:
-   "Make this section our grey color. Do dark blue for selection only"). */
+   meet and run into each other as they move. The shape is the ways' own
+   grey; navy is only for the amount picked (user, 2026-10-22: "Make this
+   section our grey color. Do dark blue for selection only"). */
 .ci-ways-wrap {
-  position: relative; --wh: 76px; --gap: 10px; --shape: #E6ECF4;
-  --cw: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols));        /* one way's width */
-  --at: calc(var(--k, 0) * (var(--cw) + var(--gap)));                       /* its left edge */
+  position: relative; --wh: 76px; --gap: 10px;
+  --shape: #F1F5FB;                                                         /* the ways' own grey, so nothing shows round them as it moves */
   --liquid: cubic-bezier(0.34, 1.4, 0.5, 1);                               /* runs a touch past, then settles */
 }
 .ci-ways { position: relative; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--gap); }
@@ -251,7 +250,7 @@
   transition: background-color 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease);
 }
 .ci-way:active { transform: scale(0.97); }
-.ci-way.has { box-shadow: inset 0 0 0 3px #0F7A55; }          /* has taken an amount */
+.ci-way.has { box-shadow: inset 0 0 0 3px #5CC99A; }          /* has taken an amount */
 .ci-way.open { background: transparent; box-shadow: none; }    /* the shape behind it is its colour now */
 /* Use Prepay, when they have money ahead: green, with how much under it. */
 .ci-way.prepay {
@@ -259,24 +258,33 @@
   background: #E3F6EF; color: #065F46; font-size: 21px;
 }
 .ci-way.prepay small { font-family: Inter, system-ui, sans-serif; font-size: 14px; font-weight: 600; letter-spacing: 0; opacity: 0.85; }
-.ci-way.prepay.on { background: #0F7A55; color: #fff; }
+/* In use: a lighter green than before, still clearly on (user, 2026-10-22: "Change the color green to something lighter"). */
+.ci-way.prepay.on { background: #A7E5C8; color: #064E3B; }
 
+/* The goo layer reaches --pad past the row on every side, so the blur's soft
+   edge is always drawn inside it — drawn outside, it left streaks behind as
+   the shape moved — and it is a layer of its own, repainted whole. The
+   blobs are placed from its padded edge. */
 .ci-goo {
-  position: absolute; inset: 0; pointer-events: none; filter: url(#ci-goo);
+  --pad: 24px;
+  --cw: calc((100% - 2 * var(--pad) - (var(--cols) - 1) * var(--gap)) / var(--cols));   /* one way's width */
+  --at: calc(var(--pad) + var(--k, 0) * (var(--cw) + var(--gap)));                       /* its left edge */
+  position: absolute; inset: calc(var(--pad) * -1); pointer-events: none; filter: url(#ci-goo); will-change: transform;
   opacity: 0; transition: opacity 0.2s ease 0.32s;           /* stays until the shape has drawn back in */
 }
 .ci-ways-wrap.pulled .ci-goo { opacity: 1; transition-delay: 0s; }
 .ci-goo i { position: absolute; display: block; border-radius: 22px; background: var(--shape); }
 .ci-goo-tab {
-  top: 0; left: var(--at); width: var(--cw); height: var(--wh);
+  top: var(--pad); left: var(--at); width: var(--cw); height: var(--wh);
   transition: height 0.3s var(--ease), left 0s;              /* closed, it moves under the next way at once */
 }
-.ci-ways-wrap.pulled .ci-goo-tab { height: calc(var(--wh) + var(--gap) + 30px); transition: height 0.4s var(--liquid), left 0.5s var(--liquid); }
+/* Stretching down runs a touch past; sliding across to another way doesn't, so it never shows beside one. */
+.ci-ways-wrap.pulled .ci-goo-tab { height: calc(var(--wh) + var(--gap) + 30px); transition: height 0.4s var(--liquid), left 0.42s var(--ease); }
 .ci-goo-drawer {
-  top: calc(var(--wh) + var(--gap)); bottom: 0; left: var(--at); right: calc(100% - var(--at) - var(--cw));
+  top: calc(var(--pad) + var(--wh) + var(--gap)); bottom: var(--pad); left: var(--at); right: calc(100% - var(--at) - var(--cw));
   transition: left 0.3s var(--ease), right 0.3s var(--ease);
 }
-.ci-ways-wrap.pulled .ci-goo-drawer { left: 0; right: 0; transition: left 0.55s var(--liquid) 0.06s, right 0.55s var(--liquid) 0.06s; }
+.ci-ways-wrap.pulled .ci-goo-drawer { left: var(--pad); right: var(--pad); transition: left 0.55s var(--liquid) 0.06s, right 0.55s var(--liquid) 0.06s; }
 .ci-goo-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* The drawer's amounts: white on the shape, navy for the one picked; they
@@ -353,10 +361,26 @@
 }
 .kt-order {
   display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-height: 196px; box-sizing: border-box;
-  padding: 24px 26px; border-radius: 28px; background: #fff; color: var(--text);
-  transition: background-color 1.2s ease; animation: ciRise 0.45s var(--d, 0ms) var(--ease) backwards;
+  padding: 24px 26px; border: none; border-radius: 28px; background: #fff; color: var(--text); text-align: left;
+  touch-action: manipulation;                                /* a double-tap marks it; it never zooms */
+  transition: background-color 1.2s ease, opacity 0.3s ease, transform 0.15s var(--ease);
+  animation: ciRise 0.45s var(--d, 0ms) var(--ease) backwards;
 }
+.kt-order:active { transform: scale(0.98); }
 .kt-order.fresh { background: #E3F6EF; animation: ktArrive 0.6s var(--ease); }
+/* Ready: at the end, faded, with a tick. */
+.kt-order.done { background: #E8ECF1; opacity: 0.6; transition: background-color 0.3s ease, opacity 0.3s ease, transform 0.15s var(--ease); animation: ktDone 0.35s var(--ease); }
+.kt-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.kt-tick {
+  display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px 6px 8px; border-radius: 999px;
+  background: #fff; color: var(--text); font-size: 15px; font-weight: 700;
+}
+.kt-hint { flex: none; margin: -6px 0 0; padding: 0 4px; font-size: 15px; font-weight: 500; color: var(--text-2); }
+.kt-ready-count {
+  display: inline-flex; align-items: center; gap: 6px; height: 56px; padding: 0 20px 0 16px; border-radius: 999px;
+  background: #E8ECF1; color: var(--text); font-size: 18px; font-weight: 600; white-space: nowrap;
+}
+.kt-ready-count b { font-weight: 800; font-variant-numeric: tabular-nums; }
 .kt-n {
   display: flex; flex-direction: column; font-family: 'Inter Tight', Inter, sans-serif; font-size: 84px; font-weight: 600;
   letter-spacing: -0.05em; line-height: 0.86; font-variant-numeric: tabular-nums;
@@ -368,6 +392,7 @@
 .kt-order.fresh .kt-n small, .kt-order.fresh .kt-who span { color: #065F46; }
 @keyframes ktArrive { from { opacity: 0; transform: translateY(-14px) scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes ktPulse { 50% { opacity: 0.35; } }
+@keyframes ktDone { 40% { transform: scale(0.95); } to { transform: none; } }
 
 .ci-toast {
   position: fixed; left: 50%; bottom: 30px; z-index: 60; transform: translateX(-50%);
