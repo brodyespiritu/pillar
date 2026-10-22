@@ -17,10 +17,13 @@ import './CheckIn.css';
  * The page alone — no menu around it — as drawn on the Dinner Check-in canvas:
  * tap the first letter of their last name, tap them, and their card comes up
  * with the plates they texted for as one large number (− and + beside it, and
- * Split for plates to go), what they paid — $5, $10, $15, $20 or Other, the
+ * To Go for plates to go), what they paid — $5, $10, $15, $20 or Other, the
  * chosen box opening downward with Prepaid, Cash, Card or Check, and more than
  * one payment if they pay two ways — and Check in. Money paid ahead shows at
  * the top right of the card and comes off as they pay with it.
+ *
+ * Plates to go have their own screen for the kitchen's iPad (KitchenPage),
+ * opened from the "to go" pill at the top.
  *
  * Walk-ins (user, 2026-10-22: "add walk-ins to the check-in") get the same
  * card from Walk-in, with their name typed in: someone already on tonight's
@@ -127,10 +130,11 @@ export default function CheckInPage() {
 
   const list = (letter && byLetter.get(letter)) || [];
   const here = list.filter(p => ins.byPerson.has(p.key)).length;
-  let served = 0, total = 0;
+  let served = 0, total = 0, toGo = 0;
   for (const p of reserved) total += p.plates || 1;
   for (const r of ins.byPerson.values()) {
     served += r.plates || 0;
+    toGo += r.to_go || 0;
     if (!reserved.some(p => p.key === r.person_key)) total += r.plates || 0;   // a walk-in's plates count too
   }
 
@@ -193,6 +197,11 @@ export default function CheckInPage() {
               <Icon d={P.plus} size={20} />Walk-in
             </button>
           )}
+          {/* The kitchen's screen: open it on the kitchen's iPad and leave it there. */}
+          <button type="button" className="ci-walkin ci-kitchen" onClick={() => navigate('/checkin/kitchen')}
+            aria-label={`${toGo} ${platesWord(toGo)} to go. Open the kitchen’s to-go screen.`}>
+            <b key={toGo}>{toGo}</b> to go<Icon d={P.chevR} size={20} />
+          </button>
           <span className="ci-count"><b key={served}>{served}</b> of {total} plates here</span>
           <button type="button" className="ci-exit" onClick={() => navigate('/')} aria-label="Leave check-in"><Icon d={P.close} size={18} /></button>
         </div>
@@ -273,19 +282,25 @@ export default function CheckInPage() {
 
 /*
  * The card, made for anyone to work (user, 2026-10-22: "It has to be SO
- * simple that an 80 year old can do it"): who it is; how many plates, large,
- * with To Go beneath; what is due, one large number; three large ways to pay;
- * Check in. Nothing small, nothing hidden.
+ * simple that an 80 year old can do it"), everything down the middle: who it
+ * is; how many plates, large; what is due, one large number; three large ways
+ * to pay, and Use Prepay in green with what they have when they have some;
+ * then To Go, a pill that turns into − 1 + (under the plates it read as the
+ * number's label), beside Check in. Nothing small, nothing hidden.
  *
  * Paying (user, 2026-10-22: "Simplify the cash, card, and check feature. Make
  * the 'Due: $20' adaptive to the users action … the due amount should turn a
  * orangeish color to signal an amount is still due … replace that with the
  * payment methods that have been hit"): each way to pay holds one amount. Tap
- * Cash, tap $10, and it is taken — Due counts down to what is left, orange
- * while something is, green once nothing is. Card starts on what is left and
- * keeps the amounts open in case they pay more; paying more puts the rest on
- * their account as credit. Paying two ways is tapping two of them. Start over
- * clears it all.
+ * Cash and it pulls out at the bottom, like liquid, into a drawer of amounts
+ * (user, 2026-10-22: "Almost like the option pulls out at the bottom to
+ * reveal. Liquid like"); tap $10 and it is taken — Due counts down to
+ * what is left, orange while something is, green once nothing is. Card works
+ * the same — tap Card, then the amount (user, 2026-10-22: "Change it where the
+ * user has to hit 'Card' then a dollar amount instead of automatically
+ * deducting"). Paying more than is due puts the rest on their account as credit.
+ * Paying two ways is tapping two of them, and each one paid shows by Due with
+ * an × to take it off.
  *
  * $5 a plate, $20 at most a family (dueFor; the database works it out the same).
  */
@@ -312,6 +327,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const [amounts, setAmounts] = useState({ cash: null, card: null, check: null });   // what each way took
   const [usePrepaid, setUsePrepaid] = useState(false);
   const [open, setOpen] = useState(null);           // the way to pay whose amounts are showing
+  const [from, setFrom] = useState('cash');          // the way the drawer last came out of, to close back into
   const [typing, setTyping] = useState({});         // an Other amount being typed, by way
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -380,20 +396,26 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
     setError('');
     if (m === 'prepaid') { setUsePrepaid(u => !u); setOpen(null); return; }
     if (open === m) { setOpen(null); return; }
-    /* Card starts on what is still owed; its amounts stay open to pay more. */
-    if (m === 'card' && amounts.card == null) {
-      const owed = cents(Math.max(0, due - handPaid - prepaidAmt));
-      if (owed > 0) setAmount('card', owed);
-    }
-    setOpen(m);
+    setFrom(m);
+    /* From closed, the shape first moves under this way, unseen, and pulls
+       out a frame later — so it doesn't slide over from the last one. */
+    if (!open && from !== m) requestAnimationFrame(() => requestAnimationFrame(() => setOpen(m)));
+    else setOpen(m);
   }
   function tapAmount(a) {
     const m = open;
     if (!m) return;
     if (a === 'other') { setTyping(t => ({ ...t, [m]: amounts[m] && !AMOUNTS.includes(amounts[m]) ? String(amounts[m]) : '' })); setAmount(m, null); return; }
     setTyping(t => ({ ...t, [m]: undefined }));
-    setAmount(m, amounts[m] === a ? null : a);
+    setAmount(m, a);
     setOpen(null);                                      // taken: the amounts tuck away
+  }
+  /* The × on a payment by Due takes just that one off. */
+  function takeOff(m) {
+    setError('');
+    if (m === 'prepaid') { setUsePrepaid(false); return; }
+    setTyping(t => ({ ...t, [m]: undefined }));
+    setAmount(m, null);
   }
   function typeOther(v) {
     setTyping(t => ({ ...t, [open]: v }));
@@ -406,6 +428,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   function fewer() { setPlates(n => Math.max(1, n - 1)); setGo(g => Math.min(g, plates - 1)); }
   function more() { setPlates(n => Math.min(MAX_PLATES, n + 1)); }
   function toggleToGo() { if (toGoOpen) setGo(0); else if (go === 0) setGo(1); setToGoOpen(!toGoOpen); }
+  function lessToGo() { if (go <= 1) { setGo(0); setToGoOpen(false); } else setGo(go - 1); }   // none to go closes it
   function choose(m) {
     /* Their household's reservation is on tonight's list under their number:
        when it's theirs (their name, or nobody else shares the number), open it. */
@@ -439,7 +462,6 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
           {walkIn
             ? <h2>Add a <em>walk-in</em></h2>
             : <h2>{person.first && <>{person.first} </>}<em>{person.last || person.name}</em></h2>}
-          {balance > 0 && <span className="ci-acct"><b>{money(balance)}</b> prepaid</span>}
           <button type="button" className="ci-x" onClick={close} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
@@ -483,16 +505,6 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
           {!walkIn && (person.plates == null || plates !== person.plates) && (
             <span className="ci-texted">{person.plates == null ? 'Didn’t say how many' : `Texted for ${person.plates}`}</span>
           )}
-          <div className={`ci-togo${toGoOpen ? ' on' : ''}`}>
-            <button type="button" className="ci-togo-btn" onClick={toggleToGo} aria-pressed={toGoOpen}>To Go</button>
-            <Expand open={toGoOpen} className="ci-togo-x">
-              <div className="ci-togo-step" role="group" aria-label="Plates to go">
-                <button type="button" className="ci-step" onClick={() => setGo(g => Math.max(0, g - 1))} disabled={go === 0} aria-label="One fewer to go">−</button>
-                <span className="ci-togo-n" key={go}>{go}</span>
-                <button type="button" className="ci-step" onClick={() => setGo(g => Math.min(plates, g + 1))} disabled={go >= plates} aria-label="One more to go">+</button>
-              </div>
-            </Expand>
-          </div>
         </div>
 
         {/* What is due — it counts down as they pay — and what they've paid */}
@@ -504,51 +516,83 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
             </div>
             <div className="ci-paid">
               {payments.map(p => (
-                <span key={p.method} className="ci-paid-item">{METHODS[p.method]} <b>{whole(p.amount)}</b></span>
+                <span key={p.method} className="ci-paid-item">
+                  {METHODS[p.method]} <b>{whole(p.amount)}</b>
+                  <button type="button" className="ci-paid-x" onClick={() => takeOff(p.method)} aria-label={`Take off ${METHODS[p.method]} ${whole(p.amount)}`}>
+                    <Icon d={P.close} size={16} />
+                  </button>
+                </span>
               ))}
               {extra > 0 && (
                 <span className={`ci-paid-item ${noAccount ? 'warn' : 'credit'}`}>
                   {noAccount ? `No account for ${whole(extra)} extra` : `+${whole(extra)} credit`}
                 </span>
               )}
-              {payments.length > 0 && <button type="button" className="ci-over" onClick={startOver}>Start over</button>}
             </div>
           </div>
 
-          <div className={`ci-ways n${balance > 0 ? 4 : 3}`} role="group" aria-label="How they pay">
-            {HOLDS.map(m => (
-              <button key={m} type="button" className={`ci-way${open === m ? ' open' : ''}${amounts[m] > 0 ? ' has' : ''}`}
-                onClick={() => tapWay(m)} aria-pressed={open === m}>
-                {METHODS[m]}
-              </button>
-            ))}
-            {balance > 0 && (
-              <button type="button" className={`ci-way${usePrepaid ? ' has' : ''}`} onClick={() => tapWay('prepaid')} aria-pressed={usePrepaid}>
-                Prepaid
-              </button>
-            )}
-          </div>
-          <Expand open={!!open}>
-            <div className="ci-tray" role="group" aria-label={open ? `${METHODS[open]} amount` : 'Amount'}>
-              {AMOUNTS.map(a => (
-                <button key={a} type="button" className={`ci-tray-amt${open && amounts[open] === a && !isOther(open) ? ' on' : ''}`} onClick={() => tapAmount(a)}>
-                  ${a}
+          {/* The ways to pay. The one tapped pulls out at the bottom into a
+              drawer of amounts, as one liquid shape: two blobs — the way, and
+              the drawer — drawn behind the buttons and melted together by the
+              goo filter below, so they neck and run into each other as they
+              move. */}
+          <div className={`ci-ways-wrap${open ? ' pulled' : ''}`} style={{ '--cols': balance > 0 ? 4 : 3, '--k': HOLDS.indexOf(from) }}>
+            <div className="ci-goo" aria-hidden><i className="ci-goo-tab" /><i className="ci-goo-drawer" /></div>
+            <div className="ci-ways" role="group" aria-label="How they pay">
+              {HOLDS.map(m => (
+                <button key={m} type="button" className={`ci-way${open === m ? ' open' : ''}${amounts[m] > 0 ? ' has' : ''}`}
+                  onClick={() => tapWay(m)} aria-expanded={open === m}>
+                  {METHODS[m]}
                 </button>
               ))}
-              {open && isOther(open) ? (
-                <label className="ci-tray-other on">
-                  <span>$</span>
-                  <input value={typing[open] ?? String(amounts[open] ?? '')} onChange={e => typeOther(e.target.value)} inputMode="decimal" placeholder="0" aria-label="Other amount" autoFocus />
-                </label>
-              ) : (
-                <button type="button" className="ci-tray-amt other" onClick={() => tapAmount('other')}>Other</button>
+              {balance > 0 && (
+                <button type="button" className={`ci-way prepay${usePrepaid ? ' on' : ''}`} onClick={() => tapWay('prepaid')} aria-pressed={usePrepaid}>
+                  <span>Use Prepay</span>
+                  <small>{usePrepaid ? `${money(cents(balance - prepaidAmt))} left after` : `${money(balance)} prepaid`}</small>
+                </button>
               )}
             </div>
-          </Expand>
+            <Expand open={!!open} className="ci-drawer">
+              <div className="ci-amts" role="group" aria-label={`${METHODS[from]} amount`}>
+                {AMOUNTS.map((a, i) => (
+                  <button key={a} type="button" style={{ '--i': i }} onClick={() => tapAmount(a)} tabIndex={open ? undefined : -1}
+                    className={`ci-amt${open && amounts[open] === a && !isOther(open) ? ' on' : ''}`}>
+                    ${a}
+                  </button>
+                ))}
+                {open && isOther(open) ? (
+                  <label className="ci-amt on typed" style={{ '--i': AMOUNTS.length }}>
+                    <span>$</span>
+                    <input value={typing[open] ?? String(amounts[open] ?? '')} onChange={e => typeOther(e.target.value)} inputMode="decimal" placeholder="0" aria-label="Other amount" autoFocus />
+                  </label>
+                ) : (
+                  <button type="button" className="ci-amt other" style={{ '--i': AMOUNTS.length }} onClick={() => tapAmount('other')} tabIndex={open ? undefined : -1}>
+                    Other
+                  </button>
+                )}
+              </div>
+            </Expand>
+          </div>
+          <svg className="ci-goo-defs" width="0" height="0" aria-hidden focusable="false">
+            <filter id="ci-goo" x="-10%" y="-50%" width="120%" height="250%" colorInterpolationFilters="sRGB">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="7" />
+              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
+            </filter>
+          </svg>
         </div>
 
         <Expand open={!!error}><p className="ci-error" role="alert">{error}</p></Expand>
         <div className="ci-foot ci-in" style={{ '--n': walkIn ? 4 : 3 }}>
+          {/* To Go: a pill that, tapped, turns into how many to go with − and + */}
+          <div className={`ci-togo${toGoOpen ? ' on' : ''}`}>
+            <button type="button" className="ci-togo-btn" onClick={toggleToGo} aria-hidden={toGoOpen || undefined} tabIndex={toGoOpen ? -1 : undefined}>To Go</button>
+            <div className="ci-togo-step" role="group" aria-label="Plates to go" aria-hidden={!toGoOpen || undefined}>
+              <button type="button" className="ci-step" onClick={lessToGo} tabIndex={toGoOpen ? undefined : -1} aria-label="One fewer to go">−</button>
+              <span className="ci-togo-n"><b key={go}>{go}</b><small>to go</small></span>
+              <button type="button" className="ci-step" onClick={() => setGo(g => Math.min(plates, g + 1))} disabled={go >= plates}
+                tabIndex={toGoOpen ? undefined : -1} aria-label="One more to go">+</button>
+            </div>
+          </div>
           <button type="button" className="ci-go" onClick={submit} disabled={!ready || busy}>
             {busy ? 'Checking in…' : walkIn ? (typed ? `Check in ${firstName}` : 'Check in') : `Check in ${person.first || person.name}`}
           </button>

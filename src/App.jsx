@@ -25,6 +25,7 @@ import TimecardPage from './pages/timecard/TimecardPage';
 import ProfilePage from './pages/profile/ProfilePage';
 import MaintenancePage from './pages/timecard/MaintenancePage';
 import CheckInPage from './pages/checkin/CheckInPage';
+import KitchenPage from './pages/checkin/KitchenPage';
 import FinancialsPage from './pages/financials/FinancialsPage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
@@ -59,8 +60,9 @@ export default function App() {
   const isAdmin = normalizeRole(profile?.role) === 'Admin';
   const [everVerified, setEverVerified] = useState(false);
   const { pathname } = useLocation();
-  /* "/checkin", "/checkin/", "/CheckIn" — whatever the router itself treats as the check-in page. */
-  const onCheckin = !!matchPath('/checkin', pathname);
+  /* "/checkin", "/checkin/", "/CheckIn" — whatever the router itself treats as the check-in page —
+     and the kitchen's to-go screen under it, which is part of check-in. */
+  const onCheckin = !!matchPath('/checkin/*', pathname);
   const wasCheckin = useRef(onCheckin);
   const [leftCheckin, setLeftCheckin] = useState(false);
 
@@ -163,6 +165,8 @@ export default function App() {
         <Route path="/timeclock" element={<MaintenancePage />} />
         {/* Dinner check-in on the church iPad: the page alone, no menu (user, 2026-10-22). */}
         <Route path="/checkin" element={<CheckInPage />} />
+        {/* The kitchen's iPad: tonight's plates to go, as they're checked in (user, 2026-10-22). */}
+        <Route path="/checkin/kitchen" element={<KitchenPage />} />
         {/* Financials: giving, funds, dinner money, expenses, budget, deposits, statements — admins only (user, 2026-10-22). */}
         <Route path="/financials" element={isAdmin ? <FinancialsPage /> : <Navigate to="/" replace />} />
         <Route path="/services" element={<ServicePlanner />} />

@@ -24,11 +24,12 @@
   font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.1em; letter-spacing: -0.01em;
 }
 .ci-head-r { display: flex; align-items: center; gap: 10px; }
+/* The number and its words one size, on one line; the number just bolder. */
 .ci-count {
-  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 22px; border-radius: 999px;
-  background: var(--text); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 24px; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 18px; font-weight: 600; white-space: nowrap;
 }
-.ci-count b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.ci-count b, .ci-kitchen b { font-weight: 800; font-variant-numeric: tabular-nums; }
 /* Walk-in: beside the count, white like the letter keys. */
 .ci-walkin {
   display: inline-flex; align-items: center; gap: 8px; height: 56px; padding: 0 22px 0 18px; border: none; border-radius: 999px;
@@ -36,6 +37,10 @@
   transition: transform 0.15s var(--ease);
 }
 .ci-walkin:active { transform: scale(0.95); }
+/* Plates to go tonight, opening the kitchen's screen: white like Walk-in, the same type as the count. */
+.ci-kitchen { gap: 6px; padding: 0 14px 0 22px; font-size: 18px; }
+.ci-kitchen b { display: inline-block; animation: ciIn 0.3s var(--ease); }
+.ci-kitchen svg { margin-left: 2px; color: var(--text-2); }
 .ci-retry {
   height: 52px; padding: 0 26px; border: none; border-radius: 999px; background: var(--text); color: #fff;
   font-size: 16px; font-weight: 600;
@@ -127,17 +132,13 @@
 /* The card's parts settle in one after another. */
 .ci-in { animation: ciRise 0.48s calc(0.06s + var(--n, 0) * 0.05s) var(--ease) backwards; }
 
-.ci-card-head { display: flex; align-items: center; gap: 12px; }
+/* Their name in the middle; × on the right, and an empty cell on the left to balance it. */
+.ci-card-head { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; align-items: center; gap: 12px; }
+.ci-card-head::before { content: ''; }
 .ci-card-head h2 {
-  flex: 1; min-width: 0; margin: 0; font-family: 'Inter Tight', Inter, sans-serif; font-size: 42px; font-weight: 500;
+  margin: 0; text-align: center; text-wrap: balance; font-family: 'Inter Tight', Inter, sans-serif; font-size: 42px; font-weight: 500;
   letter-spacing: -0.04em; line-height: 1.05; overflow-wrap: anywhere;
 }
-/* Money on their account: what there is, and what there will be after tonight. */
-.ci-acct {
-  flex: none; display: inline-flex; align-items: baseline; gap: 6px; padding: 10px 16px; border-radius: 999px;
-  background: #E3F6EF; color: #065F46; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.ci-acct b { font-weight: 700; }
 .ci-x {
   flex: none; width: 52px; height: 52px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text);
   display: flex; align-items: center; justify-content: center; transition: background 0.15s, transform 0.15s var(--ease);
@@ -174,7 +175,7 @@
 .ci-match:disabled { opacity: 0.5; }
 .ci-match:disabled em { color: var(--text-2); }
 
-/* How many plates: − [number / plates] +, and To Go beneath */
+/* How many plates: − [number / plates] + */
 .ci-plates { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .ci-plates-row { display: flex; align-items: center; justify-content: center; gap: 32px; }
 .ci-big-step {
@@ -193,20 +194,6 @@
 .ci-unit { margin-top: 4px; font-size: 19px; font-weight: 600; color: var(--text-2); }
 .ci-texted { padding: 5px 14px; border-radius: 999px; background: #FDF2DC; color: #7A4304; font-size: 15px; font-weight: 600; animation: ciIn 0.3s var(--ease); }
 
-/* To Go: a button; when on, the plates to go beside it — no bar behind */
-.ci-togo { display: flex; align-items: center; justify-content: center; gap: 4px; }
-.ci-togo-btn {
-  height: 48px; padding: 0 22px; border: none; border-radius: 999px; background: #F1F5FB; color: var(--text);
-  font-size: 18px; font-weight: 600; transition: background 0.25s var(--ease), color 0.25s var(--ease), transform 0.15s var(--ease);
-}
-.ci-togo-btn:active { transform: scale(0.96); }
-.ci-togo.on .ci-togo-btn { background: var(--text); color: #fff; }
-/* Opens sideways, beside the button. */
-.ci-expand.ci-togo-x { display: grid; grid-template-columns: 0fr; grid-template-rows: 1fr; margin-top: 0; transition: grid-template-columns 0.38s var(--ease), opacity 0.24s ease; }
-.ci-expand.ci-togo-x.open { grid-template-columns: 1fr; }
-.ci-togo-x .ci-expand-inner { min-width: 0; }
-.ci-togo-step { display: flex; align-items: center; gap: 8px; padding-left: 10px; white-space: nowrap; }
-.ci-togo-n { min-width: 34px; text-align: center; font-family: 'Inter Tight', Inter, sans-serif; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; animation: ciIn 0.25s var(--ease); }
 .ci-step {
   flex: none; width: 48px; height: 48px; border: none; border-radius: 50%; background: #F1F5FB; color: var(--text);
   font-size: 26px; font-weight: 500; transition: opacity 0.2s, transform 0.15s var(--ease), background 0.2s;
@@ -214,10 +201,10 @@
 .ci-step:active:not(:disabled) { transform: scale(0.9); background: #E4ECF7; }
 .ci-step:disabled { opacity: 0.35; }
 
-/* What is due, counting down as they pay; what they've paid beside it */
+/* What is due, counting down as they pay, in the middle; what they've paid under it */
 .ci-pay { display: flex; flex-direction: column; gap: 14px; }
-.ci-due-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 0 4px; }
-.ci-due { display: flex; flex-direction: column; gap: 2px; color: var(--text); transition: color 0.35s var(--ease); }
+.ci-due-row { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ci-due { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--text); transition: color 0.35s var(--ease); }
 .ci-due-label { font-size: 17px; font-weight: 600; color: var(--text-2); }
 .ci-due b {
   font-family: 'Inter Tight', Inter, sans-serif; font-size: 56px; font-weight: 600; line-height: 0.95;
@@ -225,70 +212,162 @@
 }
 .ci-due.owed { color: #C46A0A; }        /* something is still owed */
 .ci-due.covered { color: #0F7A55; }     /* nothing is */
-.ci-paid { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 44px; }
+.ci-paid { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.ci-paid:empty { display: none; }
+/* Each payment, with an × that takes just that one off. */
 .ci-paid-item {
-  display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 14px; border-radius: 999px; background: #F1F5FB;
-  font-size: 17px; font-weight: 500; color: var(--text); animation: ciPopIn 0.3s var(--ease);
+  display: inline-flex; align-items: center; gap: 6px; height: 48px; box-sizing: border-box; padding: 0 16px; border-radius: 999px;
+  background: #F1F5FB; font-size: 17px; font-weight: 500; color: var(--text); white-space: nowrap; animation: ciPopIn 0.3s var(--ease);
 }
 .ci-paid-item b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ci-paid-item.credit { background: #E3F6EF; color: #065F46; font-weight: 700; }
 .ci-paid-item.warn { background: #FDF2DC; color: #7A4304; font-weight: 700; }
-.ci-over {
-  height: 44px; padding: 0 16px; border: none; border-radius: 999px; background: none; color: #1F5EFF;
-  font-size: 16px; font-weight: 600; transition: background 0.2s, transform 0.15s var(--ease); animation: ciPopIn 0.3s var(--ease);
+.ci-paid-x {
+  flex: none; width: 36px; height: 36px; margin: 0 -10px 0 4px; padding: 0; border: none; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: #fff; color: var(--text);
+  transition: background-color 0.15s, scale 0.15s var(--ease);
 }
-.ci-over:active { transform: scale(0.95); background: #EEF3FF; }
+.ci-paid-x:active { scale: 0.88; background: #E8ECF1; }
 
-/* The ways to pay: large; navy only for the one whose amounts are open */
-.ci-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ci-ways.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* The ways to pay, large, in a row, our grey. The one tapped pulls out at
+   the bottom into a drawer of amounts, the two as one liquid shape (user,
+   2026-10-22: "Almost like the option pulls out at the bottom to reveal.
+   Liquid like"). Behind the buttons, a blob the size of the way stretches
+   down while a blob under it spreads out into the drawer; the goo filter —
+   a blur, then a hard edge — melts them together, so they neck where they
+   meet and run into each other as they move. The shape is a shade deeper
+   than the other ways; navy is only for the amount picked (user, 2026-10-22:
+   "Make this section our grey color. Do dark blue for selection only"). */
+.ci-ways-wrap {
+  position: relative; --wh: 76px; --gap: 10px; --shape: #E6ECF4;
+  --cw: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols));        /* one way's width */
+  --at: calc(var(--k, 0) * (var(--cw) + var(--gap)));                       /* its left edge */
+  --liquid: cubic-bezier(0.34, 1.4, 0.5, 1);                               /* runs a touch past, then settles */
+}
+.ci-ways { position: relative; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--gap); }
 .ci-way {
-  position: relative; height: 76px; border: none; border-radius: 22px; background: #F1F5FB; color: var(--text);
-  font-family: 'Inter Tight', Inter, sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.02em;
-  transition: background 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease);
+  height: var(--wh); min-width: 0; padding: 0 8px; border: none; border-radius: 22px; background: #F1F5FB; color: var(--text);
+  font-family: 'Inter Tight', Inter, sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap;
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease);
 }
 .ci-way:active { transform: scale(0.97); }
 .ci-way.has { box-shadow: inset 0 0 0 3px #0F7A55; }          /* has taken an amount */
-.ci-way.open { background: var(--text); color: #fff; box-shadow: none; }
+.ci-way.open { background: transparent; box-shadow: none; }    /* the shape behind it is its colour now */
+/* Use Prepay, when they have money ahead: green, with how much under it. */
+.ci-way.prepay {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  background: #E3F6EF; color: #065F46; font-size: 21px;
+}
+.ci-way.prepay small { font-family: Inter, system-ui, sans-serif; font-size: 14px; font-weight: 600; letter-spacing: 0; opacity: 0.85; }
+.ci-way.prepay.on { background: #0F7A55; color: #fff; }
 
-/* The amounts, opening downward under the way picked: our grey, navy only on
-   the one picked (user, 2026-10-22: "Make this section our grey color. Do
-   dark blue for selection only"). */
-.ci-tray {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 10px;
-  border-radius: 22px; background: #F1F5FB;
+.ci-goo {
+  position: absolute; inset: 0; pointer-events: none; filter: url(#ci-goo);
+  opacity: 0; transition: opacity 0.2s ease 0.32s;           /* stays until the shape has drawn back in */
 }
-.ci-tray-amt {
-  width: 100%; height: 64px; border: none; border-radius: 16px; background: #fff; color: var(--text);
+.ci-ways-wrap.pulled .ci-goo { opacity: 1; transition-delay: 0s; }
+.ci-goo i { position: absolute; display: block; border-radius: 22px; background: var(--shape); }
+.ci-goo-tab {
+  top: 0; left: var(--at); width: var(--cw); height: var(--wh);
+  transition: height 0.3s var(--ease), left 0s;              /* closed, it moves under the next way at once */
+}
+.ci-ways-wrap.pulled .ci-goo-tab { height: calc(var(--wh) + var(--gap) + 30px); transition: height 0.4s var(--liquid), left 0.5s var(--liquid); }
+.ci-goo-drawer {
+  top: calc(var(--wh) + var(--gap)); bottom: 0; left: var(--at); right: calc(100% - var(--at) - var(--cw));
+  transition: left 0.3s var(--ease), right 0.3s var(--ease);
+}
+.ci-ways-wrap.pulled .ci-goo-drawer { left: 0; right: 0; transition: left 0.55s var(--liquid) 0.06s, right 0.55s var(--liquid) 0.06s; }
+.ci-goo-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* The drawer's amounts: white on the shape, navy for the one picked; they
+   come in one after another once the drawer has run out, and go together. */
+.ci-pay .ci-expand.ci-drawer { position: relative; margin-top: 0; opacity: 1; }
+.ci-amts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: var(--gap); padding: 10px; }
+.ci-amt {
+  height: 64px; min-width: 0; border: none; border-radius: 16px; background: #fff; color: var(--text);
   font-family: 'Inter Tight', Inter, sans-serif; font-size: 25px; font-weight: 600; box-shadow: 0 1px 2px rgba(11, 53, 88, 0.06);
-  transition: background 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.15s var(--ease);
+  opacity: 0; translate: 0 -12px; scale: 0.9;
+  transition: opacity 0.16s ease, translate 0.32s var(--ease), scale 0.32s var(--ease),
+    background-color 0.2s var(--ease), color 0.2s var(--ease), transform 0.15s var(--ease);
 }
-.ci-tray-amt:active { transform: scale(0.95); }
-.ci-tray-amt.other { font-family: Inter, system-ui, sans-serif; font-size: 18px; }
-.ci-tray-amt.on { background: var(--text); color: #fff; box-shadow: none; }
-.ci-tray-other {
-  display: flex; align-items: center; height: 64px; padding: 0 12px; border-radius: 16px; background: var(--text); color: #fff;
-  font-size: 22px; font-weight: 600; animation: ciPopIn 0.25s var(--ease);
+.ci-drawer.open .ci-amt {
+  opacity: 1; translate: 0; scale: 1;
+  transition-delay: calc(0.16s + var(--i, 0) * 0.035s), calc(0.16s + var(--i, 0) * 0.035s), calc(0.16s + var(--i, 0) * 0.035s), 0s, 0s, 0s;
 }
-.ci-tray-other input {
+.ci-amt:active { transform: scale(0.95); }
+.ci-amt.on { background: var(--text); color: #fff; box-shadow: none; }
+.ci-amt.other { font-family: Inter, system-ui, sans-serif; font-size: 18px; }
+.ci-amt.typed { display: flex; align-items: center; gap: 2px; padding: 0 12px; cursor: text; font-size: 22px; }
+.ci-amt.typed input {
   width: 100%; min-width: 0; border: none; outline: none; background: none; padding: 0;
-  font-size: 25px; font-weight: 600; color: #fff; -webkit-user-select: text; user-select: text;
+  font: inherit; font-size: 25px; color: #fff; -webkit-user-select: text; user-select: text;
 }
-.ci-tray-other input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.ci-amt.typed input::placeholder { color: rgba(255, 255, 255, 0.45); }
 
 /* Check in stays in reach however tall the card grows: it sits at the card's
-   foot, over a strip of white, while the rest scrolls behind it. */
+   foot, over a strip of white, while the rest scrolls behind it. To Go sits
+   beside it. */
 .ci-foot {
   position: sticky; bottom: -28px; margin: 0 -32px -28px; padding: 6px 32px 28px;
+  display: flex; align-items: center; gap: 10px;
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 12px);
 }
-.ci-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--red-soft, #FDECEC); color: var(--red, #B42318); font-size: 15px; font-weight: 600; }
+/* To Go: a pill. Tapped, it widens and the words give way to how many to go,
+   with − and +; − past one turns it back into the pill. */
+.ci-togo {
+  --open-w: 204px;
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr); width: 132px; height: 68px; overflow: hidden;
+  border-radius: 999px; background: #F1F5FB; color: var(--text); transition: width 0.42s var(--ease);
+}
+.ci-togo.on { width: var(--open-w); }
+.ci-togo-btn, .ci-togo-step { grid-area: 1 / 1; transition: opacity 0.2s ease, scale 0.38s var(--ease), filter 0.25s ease; }
+.ci-togo-btn {
+  border: none; border-radius: 999px; background: none; color: inherit; font-size: 19px; font-weight: 600; transition-delay: 0.1s;
+}
+.ci-togo-step {
+  justify-self: center; width: var(--open-w); box-sizing: border-box; padding: 0 8px;
+  display: flex; align-items: center; justify-content: space-between; opacity: 0; scale: 0.7; pointer-events: none;
+}
+.ci-togo.on .ci-togo-btn { opacity: 0; scale: 0.7; filter: blur(4px); pointer-events: none; transition-delay: 0s; }
+.ci-togo.on .ci-togo-step { opacity: 1; scale: 1; pointer-events: auto; transition-delay: 0.1s; }
+.ci-togo .ci-step { width: 52px; height: 52px; background: #fff; }
+.ci-togo-n { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.ci-togo-n b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; animation: ciIn 0.25s var(--ease); }
+.ci-togo-n small { margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ci-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--red-soft, #FDECEC); color: var(--red, #B42318); font-size: 15px; font-weight: 600; text-align: center; }
 .ci-go {
-  flex: none; width: 100%; height: 68px; border: none; border-radius: 999px; background: #1F5EFF; color: #fff;
+  flex: 1; min-width: 0; height: 68px; border: none; border-radius: 999px; background: #1F5EFF; color: #fff;
   font-size: 20px; font-weight: 600; transition: background 0.3s var(--ease), color 0.3s var(--ease), transform 0.15s var(--ease);
 }
 .ci-go:active:not(:disabled) { transform: scale(0.985); }
 .ci-go:disabled { background: #DCE8FF; color: rgba(11, 53, 88, 0.45); }
+
+/* ══ The kitchen's to-go screen (KitchenPage.jsx) ══
+   Tiles like check-in's people: how many to go, large, then who and when.
+   One just checked in comes in green and fades to white. */
+.kt-live { display: inline-flex; align-items: center; gap: 8px; }
+.kt-live i { width: 8px; height: 8px; border-radius: 50%; background: #0F7A55; animation: ktPulse 2s ease-in-out infinite; }
+.kt-orders {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-content: start; padding-bottom: 12px;
+}
+.kt-order {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-height: 196px; box-sizing: border-box;
+  padding: 24px 26px; border-radius: 28px; background: #fff; color: var(--text);
+  transition: background-color 1.2s ease; animation: ciRise 0.45s var(--d, 0ms) var(--ease) backwards;
+}
+.kt-order.fresh { background: #E3F6EF; animation: ktArrive 0.6s var(--ease); }
+.kt-n {
+  display: flex; flex-direction: column; font-family: 'Inter Tight', Inter, sans-serif; font-size: 84px; font-weight: 600;
+  letter-spacing: -0.05em; line-height: 0.86; font-variant-numeric: tabular-nums;
+}
+.kt-n small { margin-top: 8px; font-family: Inter, system-ui, sans-serif; font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
+.kt-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kt-who b { font-size: 24px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.kt-who span { font-size: 16px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.kt-order.fresh .kt-n small, .kt-order.fresh .kt-who span { color: #065F46; }
+@keyframes ktArrive { from { opacity: 0; transform: translateY(-14px) scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes ktPulse { 50% { opacity: 0.35; } }
 
 .ci-toast {
   position: fixed; left: 50%; bottom: 30px; z-index: 60; transform: translateX(-50%);
@@ -301,6 +380,7 @@
 /* ── Smaller iPads, and upright ── */
 @media (max-width: 1000px) {
   .ci-people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kt-orders { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .ci-page { padding: 18px 16px; gap: 14px; }
@@ -315,10 +395,20 @@
   .ci-big-num { font-size: 116px; }
   .ci-count-box { min-width: 110px; }
   .ci-big-step { width: 68px; height: 68px; font-size: 34px; }
-  .ci-ways, .ci-ways.n4 { gap: 6px; }
-  .ci-way { font-size: 20px; }
+  .ci-ways-wrap { --wh: 68px; --gap: 6px; }
+  .ci-way { border-radius: 18px; font-size: 19px; }
+  .ci-way.prepay { font-size: 16px; white-space: normal; line-height: 1.05; }
+  .ci-way.prepay small { font-size: 12px; }
+  .ci-amts { gap: 6px; padding: 8px; }
+  .ci-amt { height: 56px; font-size: 20px; }
+  .ci-amt.other { font-size: 15px; }
+  .ci-togo { --open-w: 172px; width: 104px; }
+  .ci-togo .ci-step { width: 46px; height: 46px; }
   .ci-due b { font-size: 46px; }
-  .ci-tray { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ci-kitchen { padding: 0 10px 0 16px; font-size: 15px; }
+  .kt-orders { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kt-order { min-height: 160px; padding: 20px; }
+  .kt-n { font-size: 64px; }
 }
 @media (max-height: 760px) and (min-width: 761px) {
   .ci-big-num { font-size: 124px; }
@@ -334,6 +424,6 @@
 @keyframes ciRollDown { from { opacity: 0; transform: translateY(-40%); } to { opacity: 1; transform: none; } }
 @keyframes ciToast { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
-  .ci-head, .ci-letter, .ci-listletter, .ci-count b, .ci-ring, .ci-person, .ci-card, .ci-overlay, .ci-in, .ci-toast, .ci-texted, .ci-big-num, .ci-togo-n, .ci-tray-other, .ci-paid-item, .ci-over { animation: none !important; }
-  .ci-expand, .ci-card, .ci-overlay, .ci-due { transition: none; }
+  .ci-head, .ci-letter, .ci-listletter, .ci-count b, .ci-ring, .ci-person, .ci-card, .ci-overlay, .ci-in, .ci-toast, .ci-texted, .ci-big-num, .ci-togo-n, .ci-paid-item, .ci-kitchen b, .kt-live i, .kt-order { animation: none !important; }
+  .ci-expand, .ci-card, .ci-overlay, .ci-due, .ci-way, .ci-goo, .ci-goo i, .ci-amt, .ci-togo, .ci-togo-btn, .ci-togo-step, .ci-paid-x { transition: none !important; }
 }

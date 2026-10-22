@@ -133,6 +133,18 @@ export async function fetchCheckins(night = tonight()) {
   return { ready: true, byPerson: new Map((data || []).map(r => [r.person_key, r])) };
 }
 
+/* Check-ins as they happen on any iPad, through Supabase Realtime
+   (supabase/dinner-realtime.sql puts the table in its publication; row-level
+   security still applies). Calls onChange for every one; the caller reads
+   again. Returns the way to stop. */
+let watchers = 0;
+export function watchCheckins(onChange) {
+  const ch = supabase.channel(`dinner-checkins-${++watchers}`);
+  ch.on?.('postgres_changes', { event: '*', schema: 'public', table: 'dinner_checkins' }, () => onChange());
+  ch.subscribe?.();
+  return () => { supabase.removeChannel(ch); };
+}
+
 export async function checkIn({ night = tonight(), dinner, person, plates, toGo, payments, member }) {
   const { data, error } = await supabase.rpc('dinner_check_in', {
     p_night: night,

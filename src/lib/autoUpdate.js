@@ -17,8 +17,8 @@ function entryFrom(html) {
 
 async function check() {
   if (!running) return;                 // dev, or we couldn't detect our own bundle
-  // Not during dinner check-in on the church iPad: a reload would ask for the PIN mid-line. It updates once the page is left.
-  if (/^\/checkin\/?$/i.test(window.location.pathname)) return;
+  // Not during dinner check-in on the church iPads (the line's, and the kitchen's to-go screen): a reload would ask for the PIN mid-dinner. It updates once the page is left.
+  if (/^\/checkin(\/kitchen)?\/?$/i.test(window.location.pathname)) return;
   try {
     const res = await fetch('/index.html?ts=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) return;

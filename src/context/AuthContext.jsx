@@ -24,8 +24,9 @@ export function AuthProvider({ children }) {
       setUser(session?.user ?? null);
       /* The church iPad's dinner check-in stays open through the evening: the
          same person's session waking or refreshing doesn't ask for the PIN
-         there (leaving the page does — App.jsx). Everywhere else, as before. */
-      if (!(same && /^\/checkin\/?$/i.test(window.location.pathname))) setPinVerified(false);
+         there, nor on the kitchen's to-go screen (leaving them does — App.jsx).
+         Everywhere else, as before. */
+      if (!(same && /^\/checkin(\/kitchen)?\/?$/i.test(window.location.pathname))) setPinVerified(false);
       if (session?.user) fetchProfile(session.user.id);
       else { setProfile(null); setLoading(false); }
     });
