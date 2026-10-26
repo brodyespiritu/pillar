@@ -21,6 +21,7 @@ import {
   createNewHousehold, newHouseholdPatch,
 } from '../../lib/members';
 import ManageGroupsModal from './ManageGroupsModal';
+import GroupsSheet from './GroupsSheet';
 import DateField from '../../components/DateField';
 import Segmented from '../../components/Segmented';
 import MemberFinancial from './MemberFinancial';
@@ -77,7 +78,16 @@ export default function MembersPage() {
   const [page, setPage] = useState(0);
   const [list, setList] = useState('all');           // all | prospects | inactive
   const [groupFilter, setGroupFilter] = useState('');
-  const [groupsOpen, setGroupsOpen] = useState(false);
+  /* Groups, in one place (GroupsSheet), for all staff; another page's "Manage groups" opens it here.
+     A group's Directory members open in the Directory's editor (admins), and come back to Groups. */
+  const [groupsOpen, setGroupsOpen] = useState(!!location.state?.groups);
+  const [directoryGroup, setDirectoryGroup] = useState(null);   // the group open in the Directory's editor
+  /* Asked for again while already here (Settings opens over the Directory): open it then too. */
+  const [askedKey, setAskedKey] = useState(location.key);
+  if (location.state?.groups && askedKey !== location.key) {
+    setAskedKey(location.key);
+    setGroupsOpen(true);
+  }
   const importRef = useRef(null);
   const openedRef = useRef(false);
   const PAGE_SIZE = 12;
@@ -263,14 +273,10 @@ export default function MembersPage() {
                       {groups.map(g => <option key={g} value={g}>{g}</option>)}
                     </select>
                   </div>
-                  {isAdmin && (
-                    <>
-                      <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />
-                      <button type="button" className="mbr-chip" onClick={() => setGroupsOpen(true)} disabled={importing}>
-                        {importing ? 'Importing…' : 'Manage groups'}
-                      </button>
-                    </>
-                  )}
+                  {isAdmin && <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />}
+                  <button type="button" className="mbr-chip" onClick={() => setGroupsOpen(true)} disabled={importing}>
+                    {importing ? 'Importing…' : 'Groups'}
+                  </button>
                 </div>
               </div>
             </header>
@@ -342,12 +348,21 @@ export default function MembersPage() {
       </main>
 
       {edit && <MemberModal member={edit} onClose={() => setEdit(null)} onSaved={onMemberSaved} onDeleted={() => { setEdit(null); load(); }} />}
-      {groupsOpen && (
+      {groupsOpen && !directoryGroup && (
+        <GroupsSheet
+          rows={data.rows}
+          isAdmin={isAdmin}
+          onClose={() => setGroupsOpen(false)}
+          onOpenDirectory={name => setDirectoryGroup(name)}
+        />
+      )}
+      {directoryGroup && isAdmin && (
         <ManageGroupsModal
           rows={data.rows}
-          onClose={() => setGroupsOpen(false)}
+          initial={directoryGroup}
+          onClose={() => setDirectoryGroup(null)}
           onChanged={load}
-          onImport={isAdmin ? () => importRef.current?.click() : null}
+          onImport={() => importRef.current?.click()}
         />
       )}
     </div>

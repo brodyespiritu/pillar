@@ -1,11 +1,11 @@
-import { confirmDialog, alertDialog } from "../../lib/dialog";
-import { useEffect, useMemo, useState } from 'react';
+import { alertDialog } from "../../lib/dialog";
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { enableDesktopNotifications, notificationPermission, getPermission, blockedHelpText, unsupportedHelpText } from '../../lib/notify';
 import { enablePush as subscribePush, pushSupported } from '../../lib/push';
-import { fetchEmailGroups, createGroup as createEmailGroup, addGroupEmail, removeGroupEmail, deleteGroup } from '../../lib/emailGroups';
 import './Settings.css';
 
 const SECTIONS = [
@@ -42,7 +42,7 @@ export default function SettingsModal({ section = 'general', onClose }) {
           <section className="set-main">
             {active === 'general'       && <General />}
             {active === 'notifications' && <Notifications />}
-            {active === 'groups'        && <Groups />}
+            {active === 'groups'        && <GroupsMoved onClose={onClose} />}
             {active === 'security'      && <Security />}
             {active === 'integrations'  && <Integrations />}
           </section>
@@ -197,99 +197,25 @@ function Notifications() {
   );
 }
 
-/* ── Email Groups ── */
-const validEmail = e => /\S+@\S+\.\S+/.test(e);
-function Groups() {
-  const { user } = useAuth();
-  const [groups, setGroups] = useState({});
-  const [missing, setMissing] = useState(false);
-  const [localNew, setLocalNew] = useState([]);
-  const [selected, setSelected] = useState(null);
-  const [groupName, setGroupName] = useState('');
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [err, setErr] = useState('');
-
-  async function load() {
-    const { groups, missing } = await fetchEmailGroups();
-    setGroups(groups); setMissing(missing);
-    setSelected(sel => sel || Object.keys(groups)[0] || null);
-  }
-  useEffect(() => { load(); }, []);
-
-  const names = useMemo(() => [...new Set([...Object.keys(groups), ...localNew])].sort((a, b) => a.localeCompare(b)), [groups, localNew]);
-
-  async function createGroup() {
-    const n = groupName.trim();
-    if (!n || names.includes(n)) { setGroupName(''); return; }
-    setGroupName('');
-    setLocalNew(l => [...l, n]); setSelected(n);   // instant feedback
-    await createEmailGroup(n, user?.id).catch(() => {}); // persist (safe if table absent)
-    load();
-  }
-  async function addEmail() {
-    if (!selected || !validEmail(email)) return;
-    setErr('');
-    const { error } = await addGroupEmail({ group_name: selected, email, name });
-    if (error) {
-      // Keep the group + input so nothing "disappears"; show why it failed.
-      setErr(/permission|policy|row-level/i.test(error.message || '')
-        ? "Couldn't save — the email_config table's write policy is blocking it. Re-run supabase/email-recap-schema.sql."
-        : error.message);
-      return;
-    }
-    setEmail(''); setName('');
-    await load();   // the persisted group now comes back from the server
-  }
-  async function removeEmail(id) { await removeGroupEmail(id); load(); }
-  async function removeGroup(n) {
-    if (!(await confirmDialog({ message: `Delete the "${n}" group and all its emails?` }))) return;
-    await deleteGroup(n); setLocalNew(l => l.filter(x => x !== n)); if (selected === n) setSelected(null); load();
-  }
-  const members = selected ? (groups[selected] || []) : [];
-
+/* ── Email Groups ──
+   Groups are made and kept in one place now: Directory, under Groups (user,
+   2026-10-26: "How can we minimize the different routes of creating groups").
+   The email lists that were here are there, with the texting and Directory
+   parts of the same groups. */
+function GroupsMoved({ onClose }) {
+  const navigate = useNavigate();
   return (
     <div>
-      <SectionHead title="Email Groups" sub="Reusable recipient lists you can drop into any message." />
-      {missing ? (
-        <div className="set-warn">Run <strong>supabase/email-recap-schema.sql</strong> to enable email groups.</div>
-      ) : (
-        <div className="set-groups">
-          <aside className="set-grouplist">
-            {names.map(n => (
-              <button key={n} className={`set-group ${selected === n ? 'on' : ''}`} onClick={() => setSelected(n)}>
-                <span>{n}</span><em>{(groups[n] || []).length}</em>
-              </button>
-            ))}
-            {names.length === 0 && <div className="set-empty">No groups yet.</div>}
-            <div className="set-newgroup">
-              <input placeholder="New group…" value={groupName} onChange={e => setGroupName(e.target.value)} onKeyDown={e => e.key === 'Enter' && createGroup()} />
-              <button className="btn-primary sm" onClick={createGroup} disabled={!groupName.trim()}><Icon d={P.plus} size={14} /></button>
-            </div>
-          </aside>
-          <div className="set-members">
-            {selected ? (<>
-              <div className="set-members-head">
-                <span className="set-members-name">{selected}</span>
-                <button className="set-del-group" onClick={() => removeGroup(selected)}><Icon d={P.trash} size={14} />Delete group</button>
-              </div>
-              <div className="set-add-row">
-                <input placeholder="Name (optional)" value={name} onChange={e => setName(e.target.value)} />
-                <input placeholder="email@church.org" value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && addEmail()} />
-                <button className="btn-primary sm" onClick={addEmail} disabled={!validEmail(email)}><Icon d={P.plus} size={14} />Add</button>
-              </div>
-              {err && <div className="set-warn" style={{ marginBottom: 12 }}>{err}</div>}
-              {members.map(m => (
-                <div key={m.id} className="set-member">
-                  <div><span className="set-member-name">{m.name || m.email}</span>{m.name && <span className="set-member-email">{m.email}</span>}</div>
-                  <button className="set-member-del" onClick={() => removeEmail(m.id)}><Icon d={P.trash} size={14} /></button>
-                </div>
-              ))}
-              {members.length === 0 && <div className="set-empty">No emails in this group yet.</div>}
-            </>) : <div className="set-empty tall">Select or create a group.</div>}
-          </div>
-        </div>
-      )}
+      <SectionHead title="Email Groups" sub="Every group now lives in one place." />
+      <div className="set-moved">
+        <p>
+          Email groups have moved to <strong>Directory, under Groups</strong>, beside the texting and Directory
+          parts of the same groups. It’s the one place to make a group, and to add or take off its emails.
+        </p>
+        <button className="btn-primary sm" onClick={() => { onClose(); navigate('/members', { state: { groups: true } }); }}>
+          <Icon d={P.users} size={14} />Open Groups
+        </button>
+      </div>
     </div>
   );
 }

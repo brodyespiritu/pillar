@@ -93,34 +93,12 @@
 
 /* Groups */
 .set-warn { font-size: 13.5px; color: var(--text-2); background: var(--yellow-soft); padding: 14px 16px; border-radius: 10px; line-height: 1.5; }
-.set-groups { display: grid; grid-template-columns: 176px 1fr; gap: 22px; min-width: 0; }
-.set-grouplist { display: flex; flex-direction: column; gap: 3px; border-right: 1px solid var(--border); padding-right: 20px; min-width: 0; }
-.set-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 9px; background: none; text-align: left; transition: background 0.1s; min-width: 0; }
-.set-group:hover { background: var(--surface-2); }
-.set-group.on { background: var(--accent-soft); }
-.set-group span { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-group.on span, .set-group.on em { color: var(--accent); }
-.set-group em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--text-3); flex-shrink: 0; }
-.set-newgroup { display: flex; gap: 6px; margin-top: 10px; }
-.set-newgroup input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-family: inherit; color: var(--text); }
-.set-newgroup input:focus { outline: none; border-color: var(--accent); }
-.set-members { min-width: 0; }
-.set-members-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.set-members-name { font-size: 15px; font-weight: 700; color: var(--text); }
-.set-del-group { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-3); background: none; padding: 5px 8px; border-radius: 7px; }
-.set-del-group:hover { color: var(--red); background: var(--red-soft); }
-.set-add-row { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; margin-bottom: 14px; min-width: 0; }
-.set-add-row input { min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; font-family: inherit; color: var(--text); }
-.set-add-row input:focus { outline: none; border-color: var(--accent); }
-.set-member { display: flex; align-items: center; justify-content: space-between; padding: 10px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); margin-bottom: 6px; }
-.set-member > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.set-member-name { font-size: 14px; font-weight: 600; color: var(--text); }
-.set-member-email { font-size: 12.5px; color: var(--text-3); }
-.set-member-del { width: 30px; height: 30px; border-radius: 8px; background: none; color: var(--text-3); display: flex; align-items: center; justify-content: center; }
-.set-member-del:hover { background: var(--red-soft); color: var(--red); }
+/* Email Groups moved to Directory, under Groups: a note and the way there. */
+.set-moved { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 18px 20px; border-radius: 16px; background: #F5F6F8; }
+.set-moved p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-2); max-width: 60ch; }
+.set-moved p strong { color: var(--text); }
+.set-moved .btn-primary { display: inline-flex; align-items: center; gap: 6px; }
 
-.set-empty { font-size: 13px; color: var(--text-3); padding: 14px 4px; }
-.set-empty.tall { display: flex; align-items: center; justify-content: center; height: 100%; }
 
 /* Integrations */
 .set-integrations { display: flex; flex-direction: column; gap: 10px; }
@@ -136,7 +114,4 @@
   .setm-body { grid-template-columns: 1fr; gap: 20px; }
   .set-nav { position: static; flex-direction: row; flex-wrap: wrap; }
   .set-fieldrow { grid-template-columns: 1fr; gap: 8px; }
-  .set-groups { grid-template-columns: 1fr; }
-  .set-grouplist { border-right: none; border-bottom: 1px solid var(--border); }
-  .set-add-row { grid-template-columns: 1fr; }
 }

@@ -1,6 +1,5 @@
 import { useState, useMemo, useRef } from 'react';
 import { P, Icon } from '../../lib/icons';
-import { promptDialog } from '../../lib/dialog';
 import {
   allGroups, inGroup, addToGroup, removeFromGroup,
   setDeaconForFamily, assignedToDeacon, deaconOf, groupByFamily, DEACON_GROUP,
@@ -16,10 +15,15 @@ import './Members.css';
    simple"): the groups as pills across the top, then one list — the group's
    people. A deacon opens in place of the list with the households they
    shepherd, and a back button returns to the group, rather than a third
-   column beside it. */
-export default function ManageGroupsModal({ rows, onClose, onChanged, onImport }) {
+   column beside it.
+
+   Opened from Groups (GroupsSheet), the one place groups are made (user,
+   2026-10-26: "How can we minimize the different routes of creating
+   groups"): it opens on the group picked there — a new one too, which is
+   kept once someone is in it — and closing it goes back to Groups. */
+export default function ManageGroupsModal({ rows, initial, onClose, onChanged, onImport }) {
   const groups = useMemo(() => allGroups(rows), [rows]);
-  const [selected, setSelected] = useState(groups.find(g => g.toLowerCase() === DEACON_GROUP.toLowerCase()) || groups[0] || DEACON_GROUP);
+  const [selected, setSelected] = useState(initial || groups.find(g => g.toLowerCase() === DEACON_GROUP.toLowerCase()) || groups[0] || DEACON_GROUP);
   const [busy, setBusy] = useState(false);
   /* The deacon whose households are open, in place of the group's list. */
   const [deaconId, setDeaconId] = useState('');
@@ -37,18 +41,13 @@ export default function ManageGroupsModal({ rows, onClose, onChanged, onImport }
 
   async function run(fn) { setBusy(true); await fn(); setBusy(false); onChanged(); }
 
-  async function newGroup() {
-    const name = await promptDialog({ title: 'New group', message: 'Name this group (e.g. Deacons, Choir, Ushers).', placeholder: 'Group name', confirmLabel: 'Create' });
-    if (name && name.trim()) { setSelected(name.trim()); setDeaconId(''); }
-  }
-
   const pick = g => { setSelected(g); setDeaconId(''); };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal sf mg-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="Manage groups">
+      <div className="modal sf mg-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="Directory groups">
         <div className="modal-head">
-          <h2>Manage <em>groups</em></h2>
+          <h2>Directory <em>groups</em></h2>
           <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
@@ -59,7 +58,6 @@ export default function ManageGroupsModal({ rows, onClose, onChanged, onImport }
               {g}<span className="mg-pill-n">{rows.filter(m => inGroup(m, g)).length}</span>
             </button>
           ))}
-          <button type="button" className="mg-pill add" onClick={newGroup}><Icon d={P.plus} size={14} />New group</button>
         </div>
 
         <div className="modal-body mg-body" key={deacon ? deacon.id : selected}>
@@ -103,7 +101,7 @@ export default function ManageGroupsModal({ rows, onClose, onChanged, onImport }
 
         <div className="modal-foot">
           {onImport && <button className="btn-ghost mg-import" onClick={onImport}>Import CSV</button>}
-          <button className="btn-primary" onClick={onClose}>Done</button>
+          <button className="btn-primary" onClick={onClose}>Back to Groups</button>
         </div>
       </div>
     </div>

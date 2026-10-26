@@ -1,12 +1,12 @@
 import { confirmDialog } from "../../lib/dialog";
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import {
   fetchContacts, addContact, addContacts, updateContact, deleteContact,
-  fetchGroups, addGroup, deleteGroup,
+  fetchGroups, deleteGroup,
   fetchMemberships, setContactGroups, importFromPillar,
   sendBroadcast, smsSegments, fetchLandlines, fetchDeaconDirectory, planRecipients,
   targetSpec, reachedPhones, sendSummary, isDeaconsGroup, fetchPollAnswers,
@@ -87,7 +87,9 @@ export default function SmsPage() {
   const { user, profile } = useAuth();
   const owner = user?.id || null;
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState('broadcast');
+  /* Groups' "Texting" opens straight on this page's Groups (members/GroupsSheet). */
+  const { state: arrived } = useLocation();
+  const [tab, setTab] = useState(arrived?.tab === 'groups' ? 'groups' : 'broadcast');
   /* Care alerts are only readable by staff with Cares access — the same rule
      the database enforces (supabase/sms-deacon-visibility.sql). */
   const seeDeacons = canSeeDeaconMessages(profile);
@@ -277,7 +279,7 @@ export default function SmsPage() {
                 <div className={`sms-container ${pane ? 'pane' : ''}`}>
                   {tab === 'library'   && <Library library={library} scheduled={scheduled} onUse={useMessage} reload={load} />}
                   {tab === 'contacts'  && <Contacts owner={user?.id} contacts={contacts.rows} groups={groups.rows} members={members} reload={load} />}
-                  {tab === 'groups'    && <Groups owner={user?.id} groups={groups.rows} members={members}
+                  {tab === 'groups'    && <Groups groups={groups.rows} members={members}
                                        contacts={contacts.rows} deacons={deacons} reload={load} />}
                   {tab === 'responses' && <Responses threads={threads} contacts={contacts.rows}
                     library={library.rows} pollAnswers={pollAnswers} reload={load} />}
@@ -2578,8 +2580,13 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
 
 
 /* ═══════════ Groups ═══════════ */
-function Groups({ owner, groups, members, contacts = [], deacons = null, reload }) {
-  const [name, setName] = useState('');
+/*
+ * Texting's groups: who is in each, the approval for New, and the deacon check.
+ * Groups are made in one place, Directory under Groups (user, 2026-10-26: "How
+ * can we minimize the different routes of creating groups"), so there is no
+ * New group here; a group made there for texting shows up here.
+ */
+function Groups({ groups, members, contacts = [], deacons = null, reload }) {
 
   /*
    * Approval for everyone still in New. Nothing is sent from the row itself —
@@ -2658,10 +2665,6 @@ function Groups({ owner, groups, members, contacts = [], deacons = null, reload 
     reload();
   }
 
-  async function create() {
-    if (!name.trim()) return;
-    await addGroup({ owner, name: name.trim() }); setName(''); reload();
-  }
   async function remove(g) {
     if (!(await confirmDialog({ message: `Delete group "${g.name}"? Contacts are kept.` }))) return;
     await deleteGroup(g.id); reload();
@@ -2669,10 +2672,10 @@ function Groups({ owner, groups, members, contacts = [], deacons = null, reload 
   return (
     <div className="adm-panel">
       <div className="adm-panel-head"><h2>Groups</h2></div>
-      <div className="sms-group-new">
-        <input placeholder="New group name…" value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && create()} />
-        <button className="btn-primary sm" onClick={create} disabled={!name.trim()}><Icon d={P.plus} size={14} />Create Group</button>
-      </div>
+      <p className="sms-group-where">
+        New groups are made in <Link to="/members" state={{ groups: true }}>Directory, under Groups</Link>. Choose Texting there,
+        and the group shows up here.
+      </p>
       <div className="sms-group-list">
         {groups.map(g => (
           <div key={g.id} className="sms-group-row">
@@ -2711,7 +2714,7 @@ function Groups({ owner, groups, members, contacts = [], deacons = null, reload 
             <button className="adm-menu-btn" onClick={() => remove(g)} style={{ fontSize: 15 }}>×</button>
           </div>
         ))}
-        {groups.length === 0 && <div className="adm-empty">No groups yet. Create one, then assign contacts to it.</div>}
+        {groups.length === 0 && <div className="adm-empty">No groups yet. Make one in Directory, under Groups, then put contacts in it.</div>}
       </div>
       <p className="sms-group-note">Assign contacts to groups from the <strong>Contacts</strong> tab (edit a contact).</p>
 

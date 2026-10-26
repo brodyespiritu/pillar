@@ -537,6 +537,67 @@ button.mg-row-main { cursor: pointer; }
   .modal.sf .modal-body.mg-body { padding: 18px 20px 8px; }
 }
 
+/* ══════════════ Groups, in one place (GroupsSheet.jsx) ══════════════
+   Every group by name, with its email, texting and Directory parts as small
+   pills — a count where it has the part, "+ Email" where it doesn't. New
+   group opens a short form in place of its button. */
+.gr-lede { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2); max-width: 60ch; }
+.gr-new-btn { align-self: flex-start; }
+.gr-new { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 22px; background: #F5F6F8; }
+.gr-new input {
+  height: 50px; box-sizing: border-box; padding: 0 16px; border: 1px solid transparent; border-radius: 16px; background: #fff;
+  font-size: 15px; color: var(--text);
+}
+.gr-new input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.gr-why { margin: -4px 0 0; font-size: 13.5px; color: #7A4304; }
+.gr-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gr-kinds > span { margin-right: 4px; font-size: 13.5px; font-weight: 600; color: var(--text-2); }
+.gr-kinds .mg-pill { padding: 0 16px; }
+.gr-kinds .mg-pill:not(.on) { background: #fff; }
+.gr-new-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+.gr-list { display: flex; flex-direction: column; margin: 0 -10px; padding: 0; list-style: none; }
+.gr-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+  min-height: 56px; box-sizing: border-box; padding: 8px 10px 8px 14px; border-radius: 16px; transition: background 0.12s;
+}
+.gr-row:hover { background: #F5F6F8; }
+.gr-name { min-width: 0; font-size: 15.5px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.gr-parts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.gr-part {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 12px; border: none; border-radius: 999px;
+  background: #E8ECF1; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.12s;
+}
+.gr-part b {
+  min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 6px; border-radius: 999px; background: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.gr-part:hover:not(:disabled) { background: #DFE5EC; }
+.gr-part:disabled { cursor: default; }
+.gr-part.add { gap: 4px; padding: 0 12px 0 9px; background: none; color: var(--text-2); font-weight: 500; }
+.gr-part.add:hover:not(:disabled) { background: #F1F4F7; color: var(--text); }
+.gr-part:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* One email list, opened from its row */
+.gr-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.gr-add input {
+  flex: 1 1 160px; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent;
+  border-radius: 14px; background: #F1F5FB; font-size: 15px; color: var(--text);
+}
+.gr-add input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.gr-add .btn-primary { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.gr-delete {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 4px; padding: 0 14px 0 10px;
+  border: none; border-radius: 999px; background: none; color: #A3262B; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.gr-delete:hover:not(:disabled) { background: #FEE9EA; }
+
+@media (max-width: 640px) {
+  .gr-row { padding-right: 6px; }
+  .gr-parts { justify-content: flex-start; }
+}
+
 /* ── Narrower windows ── */
 @media (max-width: 900px) {
   .mbr-container { padding: 28px 24px 56px; }
