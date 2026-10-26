@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { fetchMembers } from '../../lib/care';
@@ -107,8 +107,9 @@ export default function PrayerListSheet({ members: given, onClose }) {
       setSaved(pn.notes);
       setExtras(px.extras.map(({ id, name }) => ({ id, name })));
       setSavedExtras(px.extras);
-      setNotes(all);
-      setOpen(Object.fromEntries(Object.keys(all).map(id => [id, true])));
+      /* Every note starts folded away, its row marked. Anything typed while the list was
+         still loading stays as typed. */
+      setNotes(n => ({ ...all, ...Object.fromEntries(Object.entries(n).filter(([, v]) => String(v).trim())) }));
       setNotesMissing(pn.missing || px.missing);
       setHidden(new Set(ph.ids));
       setSavedHidden(new Set(ph.ids));
@@ -125,9 +126,41 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const inCare = useMemo(() => prayerPeople(members), [members]);
   const people = useMemo(() => inCare.filter(p => !hidden.has(p.id)), [inCare, hidden]);
   const leftOff = useMemo(() => inCare.filter(p => hidden.has(p.id)), [inCare, hidden]);
-  /* Everyone on the list: the people in care, then the ones added by hand. */
-  const everyone = useMemo(() => [...people, ...extras.map(x => ({ ...x, extra: true }))], [people, extras]);
+  /* Everyone on the list, alphabetical — the people added by hand among the people in care, each
+     in their place the moment they're added (user, 2026-10-26: "make sure it immediately falls into
+     the right spot alphabetically"). The email goes in the same order. */
+  const everyone = useMemo(() => [...people, ...extras.map(x => ({ ...x, extra: true }))]
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [people, extras]);
+  /* When the list changes — someone added, taken off or put back — the names already on it
+     slide to their new places rather than jump (FLIP), measured against the list itself so
+     scrolling the sheet doesn't count as moving. */
+  const listRef = useRef(null);
+  const rowEls = useRef(new Map());
+  const rowAt = useRef({ order: '', at: new Map() });
+  const order = everyone.map(p => p.id).join(',');
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const box = list.getBoundingClientRect();
+    const was = rowAt.current;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const at = new Map();
+    for (const [id, el] of rowEls.current) {
+      if (!el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      const now = { x: r.left - box.left, y: r.top - box.top };
+      at.set(id, now);
+      const before = was.at.get(id);
+      if (was.order && was.order !== order && before && !still && el.animate
+        && (before.x !== now.x || before.y !== now.y)) {
+        el.animate([{ transform: `translate(${before.x - now.x}px, ${before.y - now.y}px)` }, { transform: 'none' }],
+          { duration: 340, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+      }
+    }
+    rowAt.current = { order, at };
+  });
   const lines = useMemo(() => everyone.map(p => prayerLine(p, notes[p.id])), [everyone, notes]);
+  const hasNote = p => !!(notes[p.id] || '').trim();
   /* What has changed here and not been saved: notes, and who was added or taken off. */
   const unsaved = inCare.filter(p => (notes[p.id] || '').trim() !== (saved[p.id] || '').trim());
   const extraChanges = prayerExtrasDiff(savedExtras, extras.map(x => ({ ...x, note: notes[x.id] || '' })));
@@ -156,19 +189,25 @@ export default function PrayerListSheet({ members: given, onClose }) {
     /* The field is already there, folded away; into it as it slides open. */
     setTimeout(() => document.getElementById(`pl-note-${p.id}`)?.focus({ preventScroll: true }));
   }
+  /* Clicking away from a note folds it back into its row (user, 2026-10-26: "when user
+     types a care note, and clicks out of the box, minimize it back to original horizontal
+     box but have a icon present"); the row, or its note mark, opens it again. */
+  function foldNote(p) {
+    setOpen(o => ({ ...o, [p.id]: false }));
+  }
   function removeNote(p) {
     tapSelect();
     setOpen(o => ({ ...o, [p.id]: false }));
     setNotes(n => ({ ...n, [p.id]: '' }));
   }
 
-  /* Someone who isn't on the Care List, onto the end of the list. */
+  /* Someone who isn't on the Care List, into their place on the list. */
   function addExtra() {
     if (!addName || alreadyOn) return;
     tapSelect();
     setExtras(x => [...x, { id: crypto.randomUUID(), name: addName }]);
     setAdding('');
-    /* They take the bar's place, and the bar moves to the other column. */
+    /* The bar stays at the end, ready for the next name. */
     setTimeout(() => addRef.current?.focus({ preventScroll: true }));
   }
   /* Off the prayer list: someone added by hand is gone from it; someone in care
@@ -347,25 +386,34 @@ export default function PrayerListSheet({ members: given, onClose }) {
             <p className="sf-note">Everyone on the Care List, by name. Add a note to say more, or add someone who isn’t on it.</p>
             {notesMissing && <p className="pl-why">The list can’t be saved until supabase/care-prayer-notes.sql has been run.</p>}
             {inCare.length === 0 && <p className="pl-empty">Nobody is on the Care List right now.</p>}
-            <div className="pl-list">
+            <div className="pl-list" ref={listRef}>
               {/* Two columns, filled across (1 2 / 3 4 …), each stacking on its own.
                   On a phone they fold into one, and `order` keeps it 1 2 3 4. */}
               {[0, 1].map(c => (
                 <div key={c} className="pl-col">
                   {cells.filter((_, i) => i % 2 === c).map(({ p, i }) => p ? (
-                    <div key={p.id} style={{ order: i }} className={`pl-row${p.extra ? ' extra' : ''}${open[p.id] ? ' on' : ''}`}>
+                    <div key={p.id} style={{ order: i }}
+                      className={`pl-row${p.extra ? ' extra' : ''}${open[p.id] ? ' on' : ''}${!open[p.id] && hasNote(p) ? ' noted' : ''}`}
+                      ref={el => { if (el) rowEls.current.set(p.id, el); else rowEls.current.delete(p.id); }}
+                      onClick={e => { if (!open[p.id] && hasNote(p) && !e.target.closest('button, input')) addNote(p); }}>
                       <div className="pl-row-top">
                         <span className="pl-name">{p.name}</span>
                         <span className="pl-row-tools">
                           {open[p.id] ? (
-                            <button type="button" className="pl-note-btn ghost" onClick={() => removeNote(p)}>Remove note</button>
+                            /* Pressing these keeps the note's focus, so it doesn't fold away under the press. */
+                            <button type="button" className="pl-note-btn ghost" onMouseDown={e => e.preventDefault()} onClick={() => removeNote(p)}>Remove note</button>
+                          ) : hasNote(p) ? (
+                            <button type="button" className="pl-note-mark" onClick={() => addNote(p)}
+                              aria-label={`Note for ${p.name}: ${notes[p.id].trim()}`} title={notes[p.id].trim()}>
+                              <Icon d={P.doc} size={15} />
+                            </button>
                           ) : (
                             <button type="button" className="pl-note-btn" onClick={() => addNote(p)}>
                               <Icon d={P.plus} size={14} />Add note
                             </button>
                           )}
                           {(p.extra || !hiddenMissing) && (
-                            <button type="button" className="pl-person-x" onClick={() => takeOff(p)}
+                            <button type="button" className="pl-person-x" onMouseDown={e => e.preventDefault()} onClick={() => takeOff(p)}
                               aria-label={`Take ${p.name} off the prayer list`} title="Take off the prayer list">
                               <Icon d={P.close} size={14} />
                             </button>
@@ -378,6 +426,10 @@ export default function PrayerListSheet({ members: given, onClose }) {
                           <input id={`pl-note-${p.id}`} className="pl-line-input" value={notes[p.id] || ''} maxLength={300}
                             placeholder="e.g. having surgery Thursday"
                             onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
+                            onBlur={() => foldNote(p)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); }
+                            }}
                             aria-label={`Note for ${p.name}`} />
                         </div>
                       </div>

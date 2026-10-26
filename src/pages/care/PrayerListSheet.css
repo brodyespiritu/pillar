@@ -24,6 +24,18 @@
 .pl-row.extra.on { background: #E2EAF8; }
 .pl-row-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
 .pl-row-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+/* A note folded away: the row opens it, and a mark says it's there. */
+.pl-row.noted { cursor: pointer; }
+.pl-row.noted:hover { background: #EEF2F7; }
+.pl-row.extra.noted:hover { background: #E2E8EF; }
+.pl-note-mark {
+  flex: none; width: 32px; height: 32px; border: none; border-radius: 50%; background: #E6EDFA; color: #1F4FB8;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  animation: plMark 0.26s cubic-bezier(0.2, 0.7, 0.2, 1); transition: background 0.12s;
+}
+.pl-note-mark:hover { background: #D8E4FA; }
+.pl-note-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes plMark { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 
 /* The last place on the list: an outlined bar to add someone who isn't in care. */
 .pl-add {
@@ -197,6 +209,6 @@
   .pl-col { display: contents; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pl-person, .pl-row.extra, .pl-off, .pl-off-pill { animation: none; }
+  .pl-person, .pl-row.extra, .pl-off, .pl-off-pill, .pl-note-mark { animation: none; }
   .pl-note, .pl-note .pl-line-input { transition: none; }
 }
