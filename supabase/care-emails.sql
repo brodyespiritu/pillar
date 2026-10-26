@@ -1,0 +1,83 @@
+-- ════════════════════════════════════════════════════════════
+-- Care emails, twice a day (user, 2026-10-25: "Anytime there is a care update,
+-- can we send a group email?" … "care emails are different from prayer list
+-- email"): at 8:00 AM and 4:00 PM, the care updates since the last one — people
+-- added to care, visits and calls logged, records changed — in full, to one
+-- email group, all on the same email, from cares@bethesdaupdates.app.
+--
+--   care_email_settings  one row: on or off, and which email group. Switched
+--                        from Care emails on the Care List. Off until someone
+--                        turns it on.
+--   care_email_sends     one row per 8:00 / 4:00 actually sent, so a retry
+--                        never emails the group twice.
+--
+-- The sending is supabase/functions/care-emails; its schedule is
+-- care-emails-schedule.sql. Safe to run twice.
+-- ════════════════════════════════════════════════════════════
+
+-- Staff-only rules below use public.is_active_staff() (full definition: sms-recipient-guards.sql and
+-- member-app-auth.sql). Create a basic one if this project doesn't have it yet; never replace it.
+do $guard$ begin
+  if to_regprocedure('public.is_active_staff()') is null then
+    execute $f$create function public.is_active_staff() returns boolean language plpgsql stable security definer
+      set search_path = public as 'begin return exists (select 1 from public.staff where id = auth.uid() and active is not false); end'$f$;
+    execute 'grant execute on function public.is_active_staff() to anon, authenticated, service_role';
+  end if;
+end $guard$;
+
+-- Switching it on or off, or changing the group: an admin, or staff an admin gave "Email care
+-- updates" (permissions.careUpdates). These are private pastoral details, so it is the same short
+-- list who can email them by hand. A member-app login is never staff, even if a staff row existed.
+create or replace function public.can_send_care_updates() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select s.active is not false
+       and (s.role ilike '%admin%' or coalesce(s.permissions ->> 'careUpdates', 'false') = 'true')
+    from public.staff s
+    where s.id = auth.uid()
+  ), false)
+  and not exists (
+    select 1 from auth.users u
+    where u.id = auth.uid() and u.raw_app_meta_data ? 'bbc_member_id'
+  );
+$$;
+grant execute on function public.can_send_care_updates() to authenticated, service_role;
+
+create table if not exists care_email_settings (
+  id          smallint primary key default 1 check (id = 1),
+  enabled     boolean not null default false,
+  group_name  text check (group_name is null or length(group_name) between 1 and 60),
+  updated_by  uuid references auth.users(id) on delete set null,
+  updated_at  timestamptz not null default now()
+);
+insert into care_email_settings (id) values (1) on conflict (id) do nothing;
+
+alter table care_email_settings enable row level security;
+
+drop policy if exists "staff read care emails"     on care_email_settings;
+drop policy if exists "senders change care emails" on care_email_settings;
+create policy "staff read care emails" on care_email_settings for select
+  using ((select public.is_active_staff()));
+-- Only ever the one row: changed, never added or removed.
+create policy "senders change care emails" on care_email_settings for update
+  using ((select public.can_send_care_updates())) with check ((select public.can_send_care_updates()));
+
+create table if not exists care_email_sends (
+  sent_on     date    not null,
+  slot        integer not null,          -- local minutes past midnight: 480 (8:00) / 960 (4:00)
+  sent_at     timestamptz default now(),
+  group_name  text,
+  recipients  integer,
+  people      integer,
+  note        text,
+  primary key (sent_on, slot)
+);
+
+alter table care_email_sends enable row level security;
+drop policy if exists "staff read care email sends" on care_email_sends;
+create policy "staff read care email sends" on care_email_sends for select
+  using ((select public.is_active_staff()));
+-- Writes happen from the edge function with the service role, which bypasses RLS.
+
+-- What has gone out:
+--   select * from care_email_sends order by sent_on desc, slot desc limit 20;

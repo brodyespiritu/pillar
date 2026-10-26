@@ -19,6 +19,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import CaresMobile from './CaresMobile';
 import LogContactSheet from './LogContactSheet';
 import PrayerListSheet from './PrayerListSheet';
+import CareEmailsSheet from './CareEmailsSheet';
 import { useAuth } from '../../context/AuthContext';
 import { canSendCareUpdates } from '../../lib/careUpdates';
 import { canSeeCareTexts } from '../../lib/careTexts';
@@ -30,7 +31,8 @@ import './CaresPage.css';
  * of appointments, the people — drawn like the Home page. The tiles keep a
  * colour each (bright blue, soft blue, navy); the one showing carries a tick
  * and a ring. The summary sentence and the separate Update tile are gone;
- * Email Prayer List (PrayerListSheet) sits beside Care texts.
+ * Email Prayer List (PrayerListSheet) sits beside Care texts, and Care emails
+ * (CareEmailsSheet: the care updates by email at 8 AM and 4 PM) beside that.
  */
 const FILTERS = {
   active:     { label: 'Currently Active', tone: 'blue' },
@@ -64,6 +66,7 @@ export default function CaresPage() {
   const canTexts = canSeeCareTexts(profile);
   const navigate = useNavigate();
   const [prayerOpen, setPrayerOpen] = useState(false);
+  const [careEmailsOpen, setCareEmailsOpen] = useState(false);
 
   const [holdProgress, setHoldProgress] = useState(0);
   const holdTimer = useRef(null);
@@ -220,6 +223,9 @@ export default function CaresPage() {
     {prayerOpen && canUpdate && (
       <PrayerListSheet members={members} onClose={() => setPrayerOpen(false)} />
     )}
+    {careEmailsOpen && canUpdate && (
+      <CareEmailsSheet onClose={() => setCareEmailsOpen(false)} />
+    )}
     </>
   );
 
@@ -284,6 +290,9 @@ export default function CaresPage() {
                 )}
                 {canUpdate && (
                   <button type="button" className="cp-chip" onClick={() => setPrayerOpen(true)}>Email Prayer List</button>
+                )}
+                {canUpdate && (
+                  <button type="button" className="cp-chip" onClick={() => setCareEmailsOpen(true)}>Care emails</button>
                 )}
               </div>
             </div>

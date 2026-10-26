@@ -389,5 +389,13 @@ export function tableSeed() {
       { page: 'groups', image_url: pic('header-groups', 1600, 900), updated_at: stamp(-12) },
     ],
     app_refresh: [{ part: 'home', changed_at: stamp(0) }],
+    // the Care List's emails (Cares → Email Prayer List, Care emails): a few people in care, a group to
+    // send to, and the care emails at 8 AM and 4 PM switched off (supabase/care-emails.sql)
+    care_members: [1, 2, 3].map((n) => ({ id: uid(9, n), full_name: `Sample Member ${n}`, category: 'Other', priority: 'Medium',
+      status: 'Active', created_at: stamp(-n), updated_at: stamp(-n) })),
+    email_groups: [{ id: uid(9, 10), name: 'Care Team (sample)', created_at: stamp(-30) }],
+    email_config: [1, 2].map((n) => ({ id: uid(9, 10 + n), group_name: 'Care Team (sample)', email: `sample.care${n}@example.org`,
+      name: `Sample Care ${n}`, created_at: stamp(-30) })),
+    care_email_settings: [{ id: 1, enabled: false, group_name: null, updated_by: null, updated_at: stamp(-30) }],
   };
 }

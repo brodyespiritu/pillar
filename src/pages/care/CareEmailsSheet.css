@@ -1,0 +1,24 @@
+/* ═══ Care emails (CareEmailsSheet.jsx) ═══
+   An `sf` form sheet: the email groups as the prayer list card's pills, then a
+   soft row with the switch that sends the care updates at 8 AM and 4 PM. */
+
+/* Care emails on their own at 8 AM and 4 PM: a soft row like the prayer list's, with a switch. */
+.ce-auto {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; box-sizing: border-box;
+  padding: 14px 16px; border-radius: 20px; background: #F5F6F8; transition: background 0.2s;
+}
+.ce-auto.on { background: #EEF3FF; }
+.ce-auto-label { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.ce-auto-label span { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.ce-switch {
+  flex: none; position: relative; width: 42px; height: 24px; padding: 0; border: none; border-radius: 999px;
+  background: #D5DDE6; transition: background 0.15s;
+}
+.ce-switch i {
+  position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: var(--shadow); transition: transform 0.15s;
+}
+.ce-switch.on { background: var(--accent); }
+.ce-switch.on i { transform: translateX(18px); }
+.ce-switch:disabled { opacity: 0.6; cursor: default; }
+.ce-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
