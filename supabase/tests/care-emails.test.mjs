@@ -224,8 +224,9 @@ await t('the reminder texts still say “in 30 minutes”', async () => {
   assert.ok(digest.reminderText(surgery).startsWith('Mary Smith has surgery (Hip replacement) in 30 minutes (7:30 AM).'));
 });
 
-await t('an email waits for ten quiet minutes, so a burst goes as one', async () => {
-  assert.strictEqual(mail.SETTLE_MS, 10 * 60 * 1000);
+await t('an email goes 3 minutes after the first change in it, so a burst goes as one', async () => {
+  assert.strictEqual(mail.GATHER_MS, 3 * 60 * 1000);
+  assert.strictEqual(mail.SETTLE_MS, undefined);
 });
 
 await t('the HTML can’t be bent by what someone typed', async () => {

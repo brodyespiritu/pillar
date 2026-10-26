@@ -26,9 +26,12 @@ import { renderAdded, renderUpdate, renderEdit, renderEvent, renderOngoing, remi
    setting to it too (care-emails.sql). */
 export const CARE_TEAM = 'Care Team';
 
-/* An email waits until the Care List has gone this long without a new change, so a burst — someone
-   added and visits logged a minute apart, a record saved twice — goes as one email. */
-export const SETTLE_MS = 10 * 60 * 1000;   // user, 2026-10-26: "Change this to quiet for at least 10 minutes"
+/* An email goes this long after the first change it carries, with everything up to then — whether or
+   not changes are still coming; anything later starts the next one. So a burst (someone added and
+   visits logged a minute apart, a record saved twice) still goes as one email, and none waits on the
+   Care List going quiet (user, 2026-10-26: "Change care emails to send after 3 minutes of consistent
+   activity" — 3 minutes after the first change). */
+export const GATHER_MS = 3 * 60 * 1000;
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 

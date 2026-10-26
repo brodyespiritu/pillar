@@ -8,11 +8,11 @@
  * changed in the Care List since the last email — people added to care, visits
  * and calls logged, records edited — worded as the staff's care texts word them
  * (_shared/careEmail.ts → careDigest), to the Care Team email group and no other
- * (never the Prayer List). An email goes once the Care List has been quiet for
- * SETTLE_MS, with everything since the last one, so a burst — someone added and
- * visits logged a minute apart, a record saved twice — goes as one email;
- * changes that keep coming go at most MAX_WAIT_MS after the first. Nothing
- * changed, nothing sent.
+ * (never the Prayer List). An email goes GATHER_MS — 3 minutes — after the
+ * first change in it, with everything up to then, whether or not changes are
+ * still coming, so a burst — someone added and visits logged a minute apart, a
+ * record saved twice — goes as one email; later changes start the next one.
+ * Nothing changed, nothing sent.
  *
  * And, like the care texts (user, 2026-10-26: "Make sure that Care emails go out
  * with surgery and appointment reminders" — as it happens, plus 8 AM, and
@@ -48,7 +48,7 @@ import { systemCaller } from '../_shared/callers.ts';
 import { wallClock, isoDay } from '../_shared/churchClock.ts';
 import { wherePlace } from '../_shared/careDigest.ts';
 import { upcomingCareEvents } from '../_shared/careEvents.ts';
-import { CARE_TEAM, SETTLE_MS, careEmail, careMorningEmail, careReminderEmail } from '../_shared/careEmail.ts';
+import { CARE_TEAM, GATHER_MS, careEmail, careMorningEmail, careReminderEmail } from '../_shared/careEmail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -63,7 +63,6 @@ const FROM         = Deno.env.get('CARE_EMAILS_FROM')
   || (CARE_KEY ? 'Bethesda Cares <cares@bethesdaupdates.org>' : 'Bethesda Cares <cares@bethesdaupdates.app>');
 
 const COMMIT_MS = 30 * 1000;           // a change this new may not be readable yet
-const MAX_WAIT_MS = 30 * 60 * 1000;    // changes that keep coming still go this soon after the first
 const MORNING_MIN = 8 * 60;           // the 8 AM email, as the 8 AM text
 const MORNING_UNTIL = 11 * 60;        // and not after this: a morning schedule at noon is stale
 const REMIND_MIN = 30;                // a reminder this long before (less, if it was written down later)
@@ -236,7 +235,7 @@ Deno.serve(async (req) => {
     const group = CARE_TEAM;
     const recipients = await careTeamAddresses(supabase);
 
-    /* The 8 AM email and the reminders first: they don't wait on the Care List going quiet. */
+    /* The 8 AM email and the reminders first: they don't wait on the updates' 3 minutes. */
     const notices = await sendNotices(supabase, recipients, dryRun);
     const reply = (body: Record<string, unknown>, status = 200) => json({ ...body, notices }, status);
 
@@ -304,9 +303,9 @@ Deno.serve(async (req) => {
       return reply({ skipped: 'nothing new' });
     }
 
-    /* Wait for the Care List to go quiet: while changes are still coming — the last under SETTLE_MS
-       ago — the email waits, so a run of them goes as one (three visits logged a minute apart went
-       as three emails before this); but never more than MAX_WAIT_MS after the first. */
+    /* Wait until GATHER_MS after the first change, so a run of them goes as one email (three visits
+       logged a minute apart went as three emails once); then it goes with everything up to now,
+       even if more are coming — those start the next one. */
     if (!dryRun) {
       const times = [
         ...added.map(a => a.created_at),
@@ -314,8 +313,8 @@ Deno.serve(async (req) => {
         ...editedRows.map(m => m.updated_at),
       ].map(x => new Date(x).getTime()).filter(Number.isFinite);
       const now = Date.now();
-      if (times.length && now - Math.max(...times) < SETTLE_MS && now - Math.min(...times) < MAX_WAIT_MS) {
-        return reply({ skipped: 'waiting for the Care List to go quiet' });
+      if (times.length && now - Math.min(...times) < GATHER_MS) {
+        return reply({ skipped: 'gathering changes for 3 minutes' });
       }
     }
 
