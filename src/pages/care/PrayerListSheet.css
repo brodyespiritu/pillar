@@ -130,30 +130,46 @@
 
 .pl-foot-note { margin-right: auto; font-size: 13px; color: var(--text-2); }
 
-/* Send it later: the clock beside Send — grey, navy while a time is being chosen — the date and
-   time it goes, and the prayer lists already waiting, each with Cancel. */
-.pl-clock {
-  flex: none; width: 48px; height: 48px; padding: 0; border: none; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: #E8ECF1; color: var(--text); cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
+/* Send it later: the clock beside Send grows into a pill — the clock navy at its start — and the
+   date and time are chosen inside it; the clock again folds it away. Then the prayer lists already
+   waiting, each with Cancel. */
+.pl-when { flex: none; display: flex; align-items: center; height: 48px; border-radius: 999px; background: #E8ECF1; }
+.pl-when-clock {
+  flex: none; width: 48px; height: 48px; padding: 0; border: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: none; color: var(--text); cursor: pointer; transition: background 0.2s, color 0.2s, transform 0.12s;
 }
-.pl-clock:hover:not(:disabled) { background: #DFE5EC; }
-.pl-clock.on { background: var(--text); color: #fff; }
-.pl-clock:active:not(:disabled) { transform: scale(0.94); }
-.pl-clock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pl-clock:disabled { opacity: 0.5; cursor: default; }
-
-.pl-later { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: #EEF3FF; animation: plLater 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-.pl-later-title { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 600; color: var(--text); }
-.pl-later-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.pl-later-row input {
-  flex: 1 1 150px; min-width: 0; height: 46px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent;
-  border-radius: 14px; background: #fff; font: inherit; font-size: 15px; color: var(--text);
+.pl-when:not(.open) .pl-when-clock:hover:not(:disabled) { background: #DFE5EC; }
+.pl-when.open .pl-when-clock { background: var(--text); color: #fff; }
+.pl-when-clock:active:not(:disabled) { transform: scale(0.94); }
+.pl-when-clock:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-when-clock:disabled { opacity: 0.5; cursor: default; }
+/* Grows from nothing to the date and time beside the clock. */
+.pl-when-fields { max-width: 0; overflow: hidden; transition: max-width 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
+.pl-when.open .pl-when-fields { max-width: 360px; }
+.pl-when-clip { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 6px; white-space: nowrap; opacity: 0; transition: opacity 0.15s; }
+.pl-when.open .pl-when-clip { opacity: 1; transition: opacity 0.22s 0.14s; }
+/* Pillar's own date and time fields (DateField, TimeField), made small and white inside the pill —
+   the sheets' tall form styles don't apply here. */
+.modal.sheet.sf .pl-when-clip .field-group {
+  flex: none; padding: 0; gap: 0; border-radius: 0; background: none; box-shadow: none; cursor: default;
 }
-.pl-later-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
-.pl-later-note { margin: 0; font-size: 13px; color: var(--text-2); }
-.pl-later-note.bad { color: #8A5A00; }
-@keyframes plLater { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.modal.sheet.sf .pl-when-clip .cdp-trigger {
+  width: auto; height: 36px; gap: 6px; padding: 0 14px 0 12px; border: 1px solid transparent; border-radius: 999px;
+  background: #fff; box-shadow: none; font-size: 14.5px; font-weight: 500; color: var(--text); white-space: nowrap;
+}
+.modal.sheet.sf .pl-when-clip .cdp-trigger .cdp-caret { display: none; }
+.modal.sheet.sf .pl-when-clip .cdp-trigger.open { border-color: var(--accent); }
+.modal.sheet.sf .pl-when-clip input {
+  width: 104px; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid transparent; border-radius: 999px;
+  background: #fff; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.modal.sheet.sf .pl-when-clip input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.modal.sheet.sf .pl-when.bad .pl-when-clip input { color: #8A5A00; }
+@media (max-width: 640px) {
+  .modal.sheet.sf.pl-sheet .modal-foot { flex-wrap: wrap; }
+  .pl-when.open { order: -1; }
+}
+@media (prefers-reduced-motion: reduce) { .pl-when-fields, .pl-when-clip { transition: none; } }
 
 .pl-scheduled { display: flex; flex-direction: column; gap: 4px; }
 .pl-scheduled-title { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--text-2); }
@@ -163,7 +179,6 @@
 }
 .pl-scheduled-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pl-scheduled-row > svg { flex: none; color: var(--text-2); }
-@media (prefers-reduced-motion: reduce) { .pl-later { animation: none; } }
 /* One column on a phone: the two columns fold away, and each place's `order`
    puts the list back in its order. */
 @media (max-width: 640px) {

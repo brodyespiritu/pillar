@@ -9,6 +9,8 @@ import { flashSaved } from '../../lib/flash';
 import { tapOpen, tapClose, tapSelect, tapConfirm, tapSaved, tapFailed } from '../../lib/haptics';
 import { sendCareUpdates } from '../../lib/careUpdates';
 import { fetchScheduledPrayer, schedulePrayerEmail, cancelScheduledEmail, whenLabel } from '../../lib/scheduledEmails';
+import DateField from '../../components/DateField';
+import TimeField from '../../components/TimeField';
 import {
   prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras,
   prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
@@ -76,7 +78,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
   /* Sending it later (user, 2026-10-26: "Add a circle with a clock next to the send button. User
      should be able to schedule a date and time for the email to go out"): the clock opens a date and
      a time; Send becomes Schedule. The email is kept as shown, and goes out from the server then. */
-  const [later, setLater] = useState(null);            // { date, time } while choosing when
+  const [later, setLater] = useState(false);           // choosing when, in the clock's pill
+  const [when, setWhen] = useState(tomorrowMorning);   // { date, time }
   const [scheduled, setScheduled] = useState({ rows: [], missing: false });
   const [booked, setBooked] = useState(null);          // { at, group, count } once scheduled
   const addRef = useRef(null);
@@ -124,7 +127,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const subject = useMemo(() => prayerSubject(), []);
   const text = useMemo(() => prayerText(lines, { sender }), [lines, sender]);
   const names = Object.keys(groups || {});
-  const sendAt = later ? new Date(`${later.date}T${later.time || '00:00'}`) : null;
+  const sendAt = later ? new Date(`${when.date}T${when.time || '00:00'}`) : null;
   const laterOk = !!sendAt && !Number.isNaN(sendAt.getTime()) && sendAt.getTime() - Date.now() >= SOONEST_MS;
   /* Dated for the day it goes, when it goes later. */
   const shownSubject = laterOk ? prayerSubject(sendAt) : subject;
@@ -384,21 +387,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
               <span>From the church’s address, noreply@bethesdaupdates.org.{replyTo && <> Replies come to {replyTo}.</>}</span>
             </p>
 
-            {later && (
-              <div className="pl-later">
-                <p className="pl-later-title"><Icon d={P.clock} size={16} />Send it later</p>
-                <div className="pl-later-row">
-                  <input type="date" value={later.date} min={dayOf(new Date())} aria-label="Date it goes out"
-                    onChange={e => setLater(l => ({ ...l, date: e.target.value }))} />
-                  <input type="time" value={later.time} step={300} aria-label="Time it goes out"
-                    onChange={e => setLater(l => ({ ...l, time: e.target.value }))} />
-                </div>
-                <p className={`pl-later-note${later.date && later.time && !laterOk ? ' bad' : ''}`}>
-                  {laterOk ? `Goes out ${whenLabel(sendAt)}.` : 'Pick a time at least five minutes from now.'}
-                </p>
-              </div>
-            )}
-
             {scheduled.rows.length > 0 && (
               <div className="pl-scheduled">
                 <p className="pl-scheduled-title">Scheduled</p>
@@ -438,17 +426,30 @@ export default function PrayerListSheet({ members: given, onClose }) {
             <button className="btn-primary" onClick={() => setStep(1)} disabled={!everyone.length}>Next</button>
           </>) : (<>
             <button className="btn-ghost" onClick={() => setStep(0)} disabled={sending}>Back</button>
+            {/* The clock grows into a pill, and the date and time are chosen inside it (user,
+                2026-10-26: "make the button animate extend and user can choose date and time from
+                within that button"), with Pillar's own calendar and time list, never the browser's (user:
+                "Make sure we use our own calendar when selecting time and date"). The clock again closes it. */}
             {!scheduled.missing && (
-              <button type="button" className={`pl-clock${later ? ' on' : ''}`} disabled={sending}
-                onClick={() => { tapSelect(); setError(''); setLater(l => (l ? null : tomorrowMorning())); }}
-                aria-pressed={!!later} aria-label={later ? 'Send now instead' : 'Send it later'} title={later ? 'Send now instead' : 'Send it later'}>
-                <Icon d={P.clock} size={20} />
-              </button>
+              <div className={`pl-when${later ? ' open' : ''}${later && !laterOk ? ' bad' : ''}`}>
+                <button type="button" className="pl-when-clock" disabled={sending}
+                  onClick={() => { tapSelect(); setError(''); if (!later) setWhen(tomorrowMorning()); setLater(l => !l); }}
+                  aria-expanded={later} aria-label={later ? 'Send now instead' : 'Send it later'} title={later ? 'Send now instead' : 'Send it later'}>
+                  <Icon d={P.clock} size={20} />
+                </button>
+                <div className="pl-when-fields" inert={!later}>
+                  <div className="pl-when-clip">
+                    <DateField value={when.date} min={dayOf(new Date())} required float
+                      onChange={v => setWhen(w => ({ ...w, date: v || w.date }))} />
+                    <TimeField value={when.time} placeholder="Time" onChange={v => setWhen(w => ({ ...w, time: v }))} />
+                  </div>
+                </div>
+              </div>
             )}
             {later ? (
-              <button className="btn-primary" onClick={schedule} disabled={sending || !laterOk || !recipients.length || !everyone.length}>
-                <Icon d={P.clock} size={16} />
-                {sending ? 'Scheduling…' : laterOk ? `Schedule for ${whenLabel(sendAt)}` : 'Schedule'}
+              <button className="btn-primary" onClick={schedule} disabled={sending || !laterOk || !recipients.length || !everyone.length}
+                title={laterOk ? undefined : 'At least five minutes from now'}>
+                {sending ? 'Scheduling…' : 'Schedule'}
               </button>
             ) : (
               <button className="btn-primary" onClick={() => send()} disabled={sending || !recipients.length || !everyone.length}>

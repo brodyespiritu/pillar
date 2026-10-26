@@ -15,6 +15,8 @@ import FloatingList from './FloatingList';
  *   value / onChange   an ISO date, "" for none
  *   openOn             the month to show when there is no value yet
  *   min                days before it are shown but can't be picked
+ *   float              always float the month, even on a phone — for a field with no room
+ *                      under it, like the clock's pill beside Send on the prayer list
  */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const monthOf = v => {
@@ -28,10 +30,11 @@ const pretty = v => {
     { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 };
 
-export default function DateField({ label, value, onChange, placeholder = 'Pick a date…', openOn = '', min = '', required = false }) {
+export default function DateField({ label, value, onChange, placeholder = 'Pick a date…', openOn = '', min = '', required = false, float = false }) {
   const [open, setOpen] = useState(false);
   const trigRef = useRef(null);
-  const floating = !useIsMobile();
+  const isMobile = useIsMobile();
+  const floating = float || !isMobile;
   const [view, setView] = useState(() => {
     const now = new Date();
     return monthOf(value) || monthOf(openOn) || new Date(now.getFullYear(), now.getMonth(), 1);
