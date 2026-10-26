@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useIsMobile } from '../lib/useIsMobile';
 import FloatingList from './FloatingList';
 
@@ -47,6 +47,17 @@ export default function TimeField({ label, value, onChange, after = '', placehol
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(false);
   const [active, setActive] = useState(0);
+  /* How the list follows the highlighted time when it next changes: opening
+     centres it, the arrow keys and typing just keep it in view, and pointing
+     doesn't move the list at all. Moving it under a pointer that's sitting
+     still put a different time under the pointer, which moved it again, and
+     the list ran away (user, 2026-10-26: "It scrolls WAY to fast with the
+     cursor"). */
+  const [follow, setFollow] = useState(null);         // { how: 'center' | 'nearest' }, new each time
+  /* Where the pointer last was. The list scrolling under a pointer that's
+     sitting still isn't the pointer pointing at anything, so only a real move
+     takes the highlight from the arrow keys. */
+  const pointer = useRef(null);
 
   useEffect(() => { if (!open) setText(show(value)); }, [value, open]);
 
@@ -80,14 +91,27 @@ export default function TimeField({ label, value, onChange, after = '', placehol
     const target = value ? toMin(value) : base != null ? base + 60 : 9 * 60;
     let i = options.findIndex(o => o.m >= target);
     if (i < 0) i = options.length - 1;
+    setFollow({ how: 'center' });
     setActive(Math.max(0, i));
   }, [open, typed, value, base, options]);
-  useEffect(() => { if (typed) setActive(0); }, [q, typed]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const id = requestAnimationFrame(() => activeRef.current?.scrollIntoView({ block: typed ? 'nearest' : 'center' }));
+  useEffect(() => { if (typed) { setFollow({ how: 'nearest' }); setActive(0); } }, [q, typed]);
+  /* Scrolls the list itself, never the sheet or the page around it, as the
+     highlight moves rather than a frame later. */
+  useLayoutEffect(() => {
+    if (!open || !follow) return undefined;
+    const go = () => {
+      const el = activeRef.current, list = el?.parentElement;
+      if (!el || !list) return false;
+      const top = el.offsetTop, bottom = top + el.offsetHeight;
+      if (follow.how === 'center') list.scrollTop = top - (list.clientHeight - el.offsetHeight) / 2;
+      else if (top < list.scrollTop) list.scrollTop = top - 6;
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 6;
+      return true;
+    };
+    if (go()) return undefined;
+    const id = requestAnimationFrame(go);        // the list itself isn't up yet
     return () => cancelAnimationFrame(id);
-  }, [open, active, typed]);
+  }, [open, follow]);
 
   function choose(o) {
     onChange(o.v);
@@ -104,8 +128,8 @@ export default function TimeField({ label, value, onChange, after = '', placehol
     setOpen(false);
   }
   function onKeyDown(e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(i => Math.min(i + 1, shown.length - 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setFollow({ how: 'nearest' }); setOpen(true); setActive(i => Math.min(i + 1, shown.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setFollow({ how: 'nearest' }); setActive(i => Math.max(i - 1, 0)); }
     else if (e.key === 'Enter') {
       e.preventDefault();
       if (open && typed && shown[active] && parse(text) == null) choose(shown[active]);
@@ -143,13 +167,19 @@ export default function TimeField({ label, value, onChange, after = '', placehol
         onKeyDown={onKeyDown}
       />
       {open && (
-        <FloatingList anchor={inputRef} open className="tf-list" role="listbox" maxHeight={280}>
+        <FloatingList anchor={inputRef} open className="tf-list" role="listbox" maxHeight={280} minWidth={156}>
           {shown.length === 0 && <p className="tf-none">Not a time — try “6:30 pm”.</p>}
           {shown.map((o, i) => (
             <button type="button" key={o.v} role="option" aria-selected={o.v === value}
               ref={i === active ? activeRef : null}
               className={`tf-opt${i === active ? ' on' : ''}${o.v === value ? ' sel' : ''}`}
-              onMouseEnter={() => setActive(i)} onClick={() => choose(o)}>
+              onMouseMove={e => {
+                const was = pointer.current;
+                if (was && was.x === e.clientX && was.y === e.clientY) return;
+                pointer.current = { x: e.clientX, y: e.clientY };
+                if (i !== active) setActive(i);
+              }}
+              onClick={() => choose(o)}>
               <span>{o.label}</span>
               {o.sub && <em>{o.sub}</em>}
             </button>

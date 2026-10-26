@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
@@ -33,11 +33,19 @@ import './ChurchGroups.css';
  * edited in the Directory's editor (admins), opened from here. The App's groups
  * (classes and ministries shown in the church app) are a different thing and
  * stay under App.
+ *
+ * Everything else a group can do is in the round ⋯ beside its name (user,
+ * 2026-10-26: "Can we streamline this and put everything in the three dot
+ * icon?"), and everything moves (user: "make sure everything is animated"):
+ * the navy slides to the group picked, the group's people rise in, someone
+ * taken off folds away, and on a phone the group slides in over the list.
  */
 
 const lower = s => String(s || '').trim().toLowerCase();
 const last10 = p => String(p || '').replace(/\D/g, '').slice(-10);
 const validEmail = e => /\S+@\S+\.\S+/.test(String(e || '').trim());
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const FOLD_MS = 360;   // a row folding away, as .cg-person.leaving
 const PARTS = [
   { key: 'email', label: 'Email', tag: 'Email' },
   { key: 'texting', label: 'Texting', tag: 'Text' },
@@ -51,7 +59,10 @@ function peopleIn(g, data) {
     const e = lower(email), p = last10(phone), n = lower(name);
     let x = people.find(y => (e && y.emails.has(e)) || (p.length === 10 && y.phones.has(p)) || (n && lower(y.name) === n));
     if (!x) {
-      x = { key: `${on}-${people.length}`, name: String(name || '').trim(), emails: new Set(), phones: new Set(), email: '', phone: '', on: new Set() };
+      /* Keyed by who they are, not where they fall, so adding someone doesn't
+         make everyone after them look new. */
+      const key = e ? `e:${e}` : p.length === 10 ? `p:${p}` : n ? `n:${n}` : `${on}-${people.length}`;
+      x = { key, name: String(name || '').trim(), emails: new Set(), phones: new Set(), email: '', phone: '', on: new Set() };
       people.push(x);
     }
     if (e) { x.emails.add(e); x.email ||= String(email).trim(); }
@@ -83,6 +94,9 @@ export default function ChurchGroupsPage() {
   const [directoryGroup, setDirectoryGroup] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [cameBack, setCameBack] = useState(false);     // on a phone, back to the list: it slides in from the left
+  const glideRef = useRef(null);
+  const [glide, setGlide] = useState(null);            // the navy behind the group picked: { y, h, move }
 
   async function load() {
     const [email, texting, memberships, contacts, directory] = await Promise.all([
@@ -117,10 +131,27 @@ export default function ChurchGroupsPage() {
 
   const taken = making && groups.some(g => lower(g.name) === lower(making.name));
 
-  /* Gives a group a list it doesn't have yet. */
+  /* The navy sits behind the group picked and slides to the next one. The
+     first time it just appears there. */
+  useLayoutEffect(() => {
+    const wrap = glideRef.current;
+    if (!wrap) return undefined;
+    const place = () => {
+      const el = wrap.querySelector('.cg-group.on');
+      setGlide(g => (el ? { y: el.offsetTop, h: el.offsetHeight, move: !!g } : null));
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(place);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [picked, groups]);
+
+  const pick = name => { setCameBack(false); setPicked(name); };
+
+  /* Gives a group an email or texting list it doesn't have yet. */
   async function addPart(name, kind) {
     setError('');
-    if (kind === 'directory') { setDirectoryGroup(name); return true; }
     setBusy(true);
     const { error: err } = kind === 'email' ? await createEmailGroup(name, user?.id) : await addTextGroup({ owner: user?.id, name });
     setBusy(false);
@@ -138,7 +169,7 @@ export default function ChurchGroupsPage() {
       if (making.kinds.has(k) && !(await addPart(name, k))) return;
     }
     setMaking(null);
-    setPicked(name);
+    pick(name);
     if (making.kinds.has('directory')) setDirectoryGroup(name);
     else flashSaved(`${name} made`);
   }
@@ -147,7 +178,7 @@ export default function ChurchGroupsPage() {
     <div className="cg-wrap">
       <TopNav />
       <main className="cg-scroll">
-        <div className={`cg-container${group ? ' picked' : ''}`}>
+        <div className={`cg-container${group ? ' picked' : ''}${cameBack ? ' came-back' : ''}`}>
           <header className="cg-hero">
             <span className="cg-pill">My Church</span>
             <h1 className="cg-title">Church <em>Groups</em></h1>
@@ -194,17 +225,23 @@ export default function ChurchGroupsPage() {
               ) : !groups.length ? (
                 <p className="cg-muted">No groups yet.</p>
               ) : (
-                <ul className="cg-groups">
-                  {groups.map(g => (
-                    <li key={g.name}>
-                      <button type="button" className={`cg-group${g.name === picked ? ' on' : ''}`} onClick={() => setPicked(g.name)}
-                        aria-current={g.name === picked ? 'true' : undefined}>
-                        <span className="cg-group-name">{g.name}</span>
-                        <span className="cg-group-n">{g.people.length}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <div className="cg-groups-wrap" ref={glideRef}>
+                  {glide && (
+                    <span className={`cg-glide${glide.move ? ' move' : ''}`} aria-hidden
+                      style={{ transform: `translateY(${glide.y}px)`, height: glide.h }} />
+                  )}
+                  <ul className="cg-groups">
+                    {groups.map((g, i) => (
+                      <li key={g.name} style={{ '--i': Math.min(i, 12) }}>
+                        <button type="button" className={`cg-group${g.name === picked ? ' on' : ''}`} onClick={() => pick(g.name)}
+                          aria-current={g.name === picked ? 'true' : undefined}>
+                          <span className="cg-group-name">{g.name}</span>
+                          <span className="cg-group-n">{g.people.length}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </aside>
 
@@ -212,7 +249,7 @@ export default function ChurchGroupsPage() {
             {group && (
               <section className="cg-detail" aria-label={group.name}>
                 <GroupDetail key={group.name} group={group} isAdmin={isAdmin} busy={busy} reload={load}
-                  onBack={() => setPicked('')} onAddPart={kind => addPart(group.name, kind)}
+                  onBack={() => { setCameBack(true); setPicked(''); }} onAddPart={kind => addPart(group.name, kind)}
                   onEditDirectory={() => setDirectoryGroup(group.directory?.name || group.name)} />
               </section>
             )}
@@ -235,10 +272,14 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
   const [address, setAddress] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  const [leaving, setLeaving] = useState('');          // the person folding away as they're taken off
   const whoRef = useRef(null);
+  /* The first rows rise in one after another when the group opens; anyone
+     who turns up after that (added, or found by the search) just rises in. */
+  const intro = useRef(true);
+  useEffect(() => { const id = setTimeout(() => { intro.current = false; }, 700); return () => clearTimeout(id); }, []);
 
   const has = PARTS.filter(p => group[p.key]);
-  const missing = PARTS.filter(p => !group[p.key] && (p.key !== 'directory' || isAdmin));
   const several = has.length > 1;
   const needle = lower(q);
   const shown = needle
@@ -265,7 +306,13 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
       title: `Take ${p.name} off the ${group.name} email list?`,
       confirmLabel: 'Take off',
     }))) return;
-    setWorking(true); await removeGroupEmail(p.emailRow.id); await reload(); setWorking(false);
+    setWorking(true); setError('');
+    /* Someone only on the email list folds away; someone on another list too
+       stays, and just loses their Email tag. */
+    if (p.on.size === 1) setLeaving(p.key);
+    const [{ error: err }] = await Promise.all([removeGroupEmail(p.emailRow.id), wait(p.on.size === 1 ? FOLD_MS : 0)]);
+    if (err) { setLeaving(''); setWorking(false); setError(`Couldn't take ${p.name} off: ${err.message}`); return; }
+    await reload(); setLeaving(''); setWorking(false);
   }
   async function deleteList() {
     if (!(await confirmDialog({
@@ -275,31 +322,28 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
     setWorking(true); await deleteEmailGroup(group.email.name); await reload(); setWorking(false);
   }
 
-  return (<>
-    <div className="cg-detail-head">
-      <button type="button" className="cg-back" onClick={onBack}><Icon d={P.chevL} size={16} />All groups</button>
-      <h2>{group.name}</h2>
-      <p className="cg-sub">
-        {group.people.length} {group.people.length === 1 ? 'person' : 'people'}
-        {has.length > 0 && <> · {has.map(p => `${p.label}${several ? ` ${count(p.key)}` : ''}`).join(' · ')}</>}
-      </p>
-    </div>
+  /* Everything the group can do, in the ⋯ */
+  const menu = [
+    group.texting
+      ? { key: 'text', icon: P.chat, label: 'Add people to texting', onSelect: () => navigate('/sms', { state: { tab: 'contacts' } }) }
+      : { key: 'text', icon: P.chat, label: 'Add a texting list', onSelect: () => onAddPart('texting') },
+    isAdmin && { key: 'dir', icon: P.person, label: group.directory ? 'Edit Directory members' : 'Add Directory members', onSelect: onEditDirectory },
+    !group.email && { key: 'email', icon: P.mail, label: 'Add an email list', onSelect: () => onAddPart('email') },
+    group.email && { key: 'sep', sep: true },
+    group.email && { key: 'del', icon: P.trash, label: 'Delete email list', danger: true, onSelect: deleteList },
+  ];
 
-    {/* What can be done with this group, plainly */}
-    <div className="cg-actions">
-      {group.texting && (
-        <button type="button" className="cg-btn ghost" onClick={() => navigate('/sms', { state: { tab: 'contacts' } })}>
-          <Icon d={P.chat} size={15} />Add people to texting
-        </button>
-      )}
-      {group.directory && isAdmin && (
-        <button type="button" className="cg-btn ghost" onClick={onEditDirectory}><Icon d={P.person} size={15} />Edit Directory members</button>
-      )}
-      {missing.map(p => (
-        <button key={p.key} type="button" className="cg-btn add" disabled={busy || working} onClick={() => onAddPart(p.key)}>
-          <Icon d={P.plus} size={14} />Use for {p.label === 'Directory' ? 'the Directory' : p.label.toLowerCase()}
-        </button>
-      ))}
+  return (<div className="cg-detail-in">
+    <div className="cg-detail-head">
+      <div className="cg-detail-title">
+        <button type="button" className="cg-back" onClick={onBack}><Icon d={P.chevL} size={16} />All groups</button>
+        <h2>{group.name}</h2>
+        <p className="cg-sub">
+          {group.people.length} {group.people.length === 1 ? 'person' : 'people'}
+          {has.length > 0 && <> · {has.map(p => `${p.label}${several ? ` ${count(p.key)}` : ''}`).join(' · ')}</>}
+        </p>
+      </div>
+      <GroupMenu label={`More for ${group.name}`} items={menu} disabled={busy || working} />
     </div>
 
     {group.email && (
@@ -324,8 +368,9 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
       <p className="cg-muted">No matches</p>
     ) : (
       <ul className="cg-people">
-        {shown.map(p => (
-          <li key={p.key} className="cg-person">
+        {shown.map((p, i) => (
+          <li key={p.key} className={`cg-person${p.key === leaving ? ' leaving' : ''}`}
+            style={intro.current && i < 14 ? { animationDelay: `${120 + i * 22}ms` } : undefined}>
             <span className="cg-avatar" aria-hidden>{initials(p.name)}</span>
             <span className="cg-person-text">
               <b>{p.name}</b>
@@ -350,11 +395,52 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
         ))}
       </ul>
     )}
+  </div>);
+}
 
-    {group.email && (
-      <button type="button" className="cg-delete" onClick={deleteList} disabled={working}>
-        <Icon d={P.trash} size={14} />Delete the {group.name} email list
+/* The round ⋯ and its short list. It opens from the button's corner and
+   folds back into it. items: [{ key, label, icon, onSelect, danger } | { key, sep }];
+   a falsy entry is skipped. */
+function GroupMenu({ label, items, disabled }) {
+  const [state, setState] = useState('shut');          // shut | open | closing
+  const btn = useRef(null);
+  const list = useRef(null);
+  const shown = items.filter(Boolean);
+  const close = () => setState(s => (s === 'open' ? 'closing' : s));
+
+  useEffect(() => {
+    if (state === 'closing') { const id = setTimeout(() => setState('shut'), 140); return () => clearTimeout(id); }
+    if (state !== 'open') return undefined;
+    list.current?.querySelector('[role="menuitem"]')?.focus();
+    const key = e => {
+      const els = [...(list.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') || [])];
+      const i = els.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); close(); btn.current?.focus(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); els[(i + 1) % els.length]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus(); }
+      else if (e.key === 'Tab') close();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [state]);
+
+  return (
+    <div className="cg-menu-wrap">
+      <button ref={btn} type="button" className={`cg-more${state === 'open' ? ' open' : ''}`} aria-label={label}
+        aria-haspopup="menu" aria-expanded={state === 'open'} onClick={() => (state === 'open' ? close() : setState('open'))}>
+        <Icon d={P.more} size={20} />
       </button>
-    )}
-  </>);
+      {state !== 'shut' && (<>
+        <div className="cg-menu-backdrop" onClick={close} />
+        <div ref={list} className={`cg-menu${state === 'closing' ? ' closing' : ''}`} role="menu" aria-label={label}>
+          {shown.map(it => (it.sep ? <div key={it.key} className="cg-menu-sep" role="separator" /> : (
+            <button key={it.key} type="button" role="menuitem" className={it.danger ? 'danger' : ''} disabled={disabled}
+              onClick={() => { close(); it.onSelect(); }}>
+              <Icon d={it.icon} size={16} />{it.label}
+            </button>
+          )))}
+        </div>
+      </>)}
+    </div>
+  );
 }

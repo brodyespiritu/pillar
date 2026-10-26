@@ -49,6 +49,7 @@
   padding: 9px 12px; border: none; border-radius: 12px; background: none; text-align: left;
   font-size: 14.5px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer;
 }
+.tf-opt span { white-space: nowrap; }
 .tf-opt em { font-style: normal; font-size: 12.5px; color: var(--text-2); }
 .tf-opt.on { background: #F1F5FB; }
 .tf-opt.sel { font-weight: 700; }

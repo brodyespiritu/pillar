@@ -2,7 +2,11 @@
    The Directory's look: a large title, then two white cards — the groups down
    the left, each with how many are in it, and the one picked on the right with
    its people. Navy only for the group picked. On a phone, the list, then the
-   group in its place with a way back. */
+   group in its place with a way back.
+
+   Everything moves, on one curve (the Directory's): the page rises in, the navy
+   slides to the group picked, a group's people rise in one after another,
+   someone taken off folds away, menus open from their button and fold back. */
 .cg-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
 .cg-scroll { flex: 1; overflow-y: auto; }
 .cg-container {
@@ -11,7 +15,7 @@
 }
 
 /* ── Title ── */
-.cg-hero { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.cg-hero { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; animation: cgRise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 .cg-pill { padding: 7px 14px; border-radius: 999px; background: #E8ECF1; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .cg-title {
   margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 96px; font-weight: 500;
@@ -21,63 +25,89 @@
 
 .cg-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
 .cg-list, .cg-detail { border-radius: 28px; background: var(--surface, #fff); }
-.cg-list { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-.cg-detail { display: flex; flex-direction: column; gap: 18px; padding: 28px 32px 32px; min-height: 320px; }
-.cg-muted { margin: 0; padding: 8px 4px; font-size: 14.5px; color: var(--text-2); }
-.cg-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: #FDECEC; color: #A3262B; font-size: 14px; font-weight: 500; }
+.cg-list {
+  position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px;
+  animation: cgRise 0.6s 0.07s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.cg-detail { padding: 28px 32px 32px; min-height: 320px; animation: cgRise 0.6s 0.14s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+/* A group's own page, swapped in when another is picked */
+.cg-detail-in { display: flex; flex-direction: column; gap: 18px; animation: cgSwap 0.34s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.cg-muted { margin: 0; padding: 8px 4px; font-size: 14.5px; color: var(--text-2); animation: cgSwap 0.24s ease; }
+.cg-error {
+  margin: 0; padding: 12px 16px; border-radius: 14px; background: #FDECEC; color: #A3262B; font-size: 14px; font-weight: 500;
+  animation: cgSwap 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
 
 /* ── The groups ── */
 .cg-new-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 46px; border: none; border-radius: 999px;
-  background: var(--text); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.12s;
+  background: var(--text); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.12s, transform 0.14s;
+  transform-origin: top center; animation: cgPop 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .cg-new-btn:hover { background: #082A47; }
-.cg-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cg-new-btn:active { transform: scale(0.98); }
+/* The navy behind the group picked is one shape that slides between them. */
+.cg-groups-wrap { position: relative; }
+/* It fades in with the list; only opacity, since its place is its transform. */
+.cg-glide {
+  position: absolute; top: 0; left: 0; right: 0; border-radius: 14px; background: var(--text); pointer-events: none;
+  animation: cgFade 0.45s 0.2s ease backwards;
+}
+.cg-glide.move { transition: transform 0.38s cubic-bezier(0.2, 0.7, 0.2, 1), height 0.38s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.cg-groups { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cg-groups > li { animation: cgRise 0.45s calc(0.16s + var(--i, 0) * 30ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 .cg-group {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 10px 0 14px;
-  border: none; border-radius: 14px; background: none; color: var(--text); text-align: left; cursor: pointer; transition: background 0.12s, color 0.12s;
+  border: none; border-radius: 14px; background: none; color: var(--text); text-align: left; cursor: pointer;
+  transition: background 0.12s, color 0.3s ease, transform 0.14s;
 }
 .cg-group:hover:not(.on) { background: #F5F6F8; }
-.cg-group.on { background: var(--text); color: #fff; }
+.cg-group:active { transform: scale(0.985); }
+.cg-group.on { color: #fff; }
 .cg-group-name { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .cg-group-n {
   flex: none; min-width: 28px; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 999px; background: #EEF1F5;
   display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: var(--text-2);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; transition: background 0.3s ease, color 0.3s ease;
 }
 .cg-group.on .cg-group-n { background: rgba(255, 255, 255, 0.16); color: #fff; }
 
 /* Making one: a name, and what it's for */
-.cg-new { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 20px; background: #F5F6F8; }
+.cg-new {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 20px; background: #F5F6F8;
+  transform-origin: top center; animation: cgPop 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
 .cg-new input {
   height: 46px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent; border-radius: 14px; background: #fff;
-  font-size: 15px; color: var(--text);
+  font-size: 15px; color: var(--text); transition: border-color 0.14s, box-shadow 0.14s;
 }
 .cg-new input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
-.cg-why { margin: -2px 0 0; font-size: 13px; color: #7A4304; }
+.cg-why { margin: -2px 0 0; font-size: 13px; color: #7A4304; animation: cgSwap 0.2s ease; }
 .cg-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
 .cg-kind {
   height: 34px; padding: 0 14px; border: none; border-radius: 999px; background: #fff; color: var(--text);
-  font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.12s, color 0.12s;
+  font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.18s, color 0.18s, transform 0.14s;
 }
+.cg-kind:active { transform: scale(0.96); }
 .cg-kind.on { background: var(--text); color: #fff; }
 .cg-new-foot { display: flex; justify-content: flex-end; gap: 6px; }
 
 /* ── Buttons ── */
 .cg-btn {
   display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: none; border-radius: 999px;
-  background: var(--text); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 0.12s;
+  background: var(--text); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background 0.12s, opacity 0.2s, transform 0.14s;
 }
 .cg-btn:hover:not(:disabled) { background: #082A47; }
+.cg-btn:active:not(:disabled) { transform: scale(0.97); }
 .cg-btn.ghost { background: #E8ECF1; color: var(--text); }
 .cg-btn.ghost:hover:not(:disabled) { background: #DFE5EC; }
-.cg-btn.add { background: none; color: var(--text-2); font-weight: 500; padding: 0 12px; }
-.cg-btn.add:hover:not(:disabled) { background: #F1F4F7; color: var(--text); }
 .cg-btn:disabled { opacity: 0.5; cursor: default; }
-.cg-btn:focus-visible, .cg-group:focus-visible, .cg-kind:focus-visible, .cg-new-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cg-btn:focus-visible, .cg-group:focus-visible, .cg-kind:focus-visible, .cg-new-btn:focus-visible, .cg-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── One group ── */
-.cg-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cg-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.cg-detail-title { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .cg-back {
   display: none; align-items: center; gap: 4px; height: 32px; margin: 0 0 4px -6px; padding: 0 12px 0 6px; border: none; border-radius: 999px;
   background: none; color: var(--text-2); font-size: 13.5px; font-weight: 600; cursor: pointer;
@@ -87,13 +117,41 @@
   letter-spacing: -0.035em; color: var(--text); overflow-wrap: anywhere;
 }
 .cg-sub { margin: 0; font-size: 14.5px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.cg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.cg-actions:empty { display: none; }
+
+/* The round ⋯ beside the group's name, and everything else it can do */
+.cg-menu-wrap { position: relative; flex: none; }
+.cg-more {
+  width: 44px; height: 44px; border: none; border-radius: 50%; background: #E8ECF1; color: var(--text); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; transition: background 0.14s, transform 0.14s;
+}
+.cg-more svg { transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.cg-more:hover, .cg-more.open { background: #DFE5EC; }
+.cg-more:active { transform: scale(0.94); }
+.cg-more.open svg { transform: rotate(90deg); }
+.cg-menu-backdrop { position: fixed; inset: 0; z-index: 40; }
+.cg-menu {
+  position: absolute; top: 100%; right: 0; z-index: 50; margin-top: 8px; min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface, #fff); border: 1px solid #E2E7EC; border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(11, 53, 88, 0.18); transform-origin: top right;
+  animation: cgPop 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.cg-menu.closing { animation: cgShut 0.14s ease-in forwards; pointer-events: none; }
+.cg-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; border: none; border-radius: 12px;
+  background: none; font-size: 14px; font-weight: 500; color: var(--text); text-align: left; white-space: nowrap; cursor: pointer;
+  transition: background 0.12s;
+}
+.cg-menu button:hover:not(:disabled), .cg-menu button:focus-visible { background: #F5F6F8; outline: none; }
+.cg-menu button:disabled { opacity: 0.5; cursor: default; }
+.cg-menu button svg { flex: none; color: var(--text-2); }
+.cg-menu button.danger, .cg-menu button.danger svg { color: #A3262B; }
+.cg-menu button.danger:hover:not(:disabled), .cg-menu button.danger:focus-visible { background: #FEE9EA; }
+.cg-menu-sep { height: 1px; margin: 6px 8px; background: #EEF1F4; }
 
 .cg-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 20px; background: #F5F6F8; }
 .cg-add input {
   flex: 1 1 160px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent;
-  border-radius: 14px; background: #fff; font-size: 15px; color: var(--text);
+  border-radius: 14px; background: #fff; font-size: 15px; color: var(--text); transition: border-color 0.14s, box-shadow 0.14s;
 }
 .cg-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
 .cg-add .cg-btn { height: 44px; }
@@ -102,14 +160,19 @@
 .cg-search svg { position: absolute; left: 16px; color: var(--text-2); pointer-events: none; }
 .cg-search input {
   width: 100%; height: 44px; box-sizing: border-box; padding: 0 16px 0 42px; border: 1px solid transparent; border-radius: 14px;
-  background: #F1F5FB; font-size: 15px; color: var(--text);
+  background: #F1F5FB; font-size: 15px; color: var(--text); transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
 }
 .cg-search input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
 
 /* Everyone in it: once each, how to reach them, and which lists they're on */
 .cg-people { list-style: none; margin: 0 -10px; padding: 0; display: flex; flex-direction: column; }
-.cg-person { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 10px; border-radius: 16px; transition: background 0.12s; }
+.cg-person {
+  display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 10px; border-radius: 16px; transition: background 0.12s;
+  animation: cgSwap 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
 .cg-person:hover { background: #F5F6F8; }
+/* Taken off: it slides aside, then the rows below close the gap. */
+.cg-person.leaving { overflow: hidden; pointer-events: none; animation: cgFold 0.36s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
 .cg-avatar {
   flex: none; width: 38px; height: 38px; border-radius: 50%; background: #E8ECF1; color: var(--text);
   display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
@@ -120,7 +183,7 @@
 .cg-tags { flex: none; display: flex; gap: 4px; }
 .cg-tag {
   height: 24px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center;
-  font-size: 12px; font-weight: 600; color: #A3AFBC; background: none;
+  font-size: 12px; font-weight: 600; color: #A3AFBC; background: none; transition: background 0.24s, color 0.24s;
 }
 .cg-tag.on { background: #E8F0FF; color: #1F4FB8; }
 .cg-remove {
@@ -131,11 +194,18 @@
 .cg-remove:hover:not(:disabled) { background: #FEE9EA; color: #A3262B; }
 @media (hover: none) { .cg-remove { opacity: 1; } }
 
-.cg-delete {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px;
-  border: none; border-radius: 999px; background: none; color: #A3262B; font-size: 13.5px; font-weight: 600; cursor: pointer;
+@keyframes cgRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes cgSwap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes cgPop  { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes cgFade { from { opacity: 0; } }
+@keyframes cgShut { to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+@keyframes cgFold {
+  0%   { opacity: 1; transform: none; max-height: 90px; }
+  50%  { opacity: 0; transform: translateX(18px); max-height: 90px; min-height: 60px; padding-top: 8px; padding-bottom: 8px; }
+  100% { opacity: 0; transform: translateX(18px); max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; }
 }
-.cg-delete:hover:not(:disabled) { background: #FEE9EA; }
+@keyframes cgFromRight { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes cgFromLeft  { from { opacity: 0; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
 
 /* ── Narrower windows: one column — the list, or the group with a way back ── */
 @media (max-width: 900px) {
@@ -145,10 +215,15 @@
   .cg-list { position: static; }
   .cg-container.picked .cg-list, .cg-container.picked .cg-hero { display: none; }
   .cg-container:not(.picked) .cg-detail { display: none; }
+  /* The group slides in over the list, and back out to it */
+  .cg-container.picked .cg-detail { animation: cgFromRight 0.38s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .cg-container.came-back .cg-hero, .cg-container.came-back .cg-list { animation: cgFromLeft 0.38s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
   .cg-back { display: inline-flex; }
   .cg-detail { padding: 22px 20px 24px; }
   .cg-detail-head h2 { font-size: 32px; }
   .cg-person { flex-wrap: wrap; }
   .cg-tags { order: 3; width: 100%; padding-left: 50px; }
 }
-@media (prefers-reduced-motion: reduce) { .cg-group, .cg-btn, .cg-person, .cg-remove { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .cg-wrap *, .cg-wrap *::before, .cg-wrap *::after { animation: none !important; transition: none !important; }
+}
