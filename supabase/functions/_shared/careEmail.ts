@@ -3,17 +3,15 @@
  * can we send a group email?" … "care emails are different from prayer list
  * email").
  *
- * Sent as care updates happen, not at 8 and 4 (user, 2026-10-26: "make sure the
- * care emails are sent out as updates actively happen in the care system
- * instead of 8AM and 4PM. Only care TEXTS should be 8AM and 4PM"): each email is
- * what just changed — people added to care, visits and calls logged, records
- * edited — in the same words the staff's care texts use for them (careDigest's
- * renderAdded, renderUpdate and renderEdit; user: "The care texts and care
- * emails should match"). And, like the texts (user, 2026-10-26: "Make sure that
- * Care emails go out with surgery and appointment reminders"): at 8 AM, today's
- * appointments and surgeries and who is still in hospital (careMorningEmail),
- * and 30 minutes before each one, a reminder (careReminderEmail). Marked
- * confidential, as the care updates emailed by hand were.
+ * At 8 AM and 4 PM, as the care texts go (user, 2026-10-26: "Change it to
+ * where care emails go out at 8am and 4pm"; earlier the same day they went as
+ * changes happened). Each is the texts' digest (careDigest.digestContent), in
+ * the same words and order (user: "The care texts and care emails should
+ * match"): people added to care, visits and calls logged, records edited, who
+ * is still in hospital, and at 8 AM today's appointments and surgeries. And 30
+ * minutes before each appointment or surgery, a reminder (careReminderEmail;
+ * user: "Make sure that Care emails go out with surgery and appointment
+ * reminders"). Marked confidential, as the care updates emailed by hand were.
  *
  * Pure functions, no network, so the wording can be checked in tests and in the
  * function's dry run without sending anything.
@@ -26,12 +24,9 @@ import { renderAdded, renderUpdate, renderEdit, renderEvent, renderOngoing, remi
    setting to it too (care-emails.sql). */
 export const CARE_TEAM = 'Care Team';
 
-/* An email goes this long after the first change it carries, with everything up to then — whether or
-   not changes are still coming; anything later starts the next one. So a burst (someone added and
-   visits logged a minute apart, a record saved twice) still goes as one email, and none waits on the
-   Care List going quiet (user, 2026-10-26: "Change care emails to send after 3 minutes of consistent
-   activity" — 3 minutes after the first change). */
-export const GATHER_MS = 3 * 60 * 1000;
+/* When they go: 8:00 AM and 4:00 PM, local minutes past midnight — the care texts' times. */
+export const CARE_EMAIL_SLOTS = [8 * 60, 16 * 60];
+export const MORNING = CARE_EMAIL_SLOTS[0];
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -84,42 +79,27 @@ function layout({ subject, title, when, lead = [], sections, group }: {
 }
 
 /*
- * The email for one stretch of changes. `at` is the church's wall clock when it goes
- * (churchClock.wallClock), `group` the email group it goes to. Null when nothing changed.
+ * The 8 AM or 4 PM email: what changed since the last one, who is still in hospital (and not named
+ * above), and — given only at 8 AM — today's appointments and surgeries. The texts' sections in the
+ * texts' order. `at` is the church's wall clock it goes at (churchClock.wallClock), `group` the
+ * email group. Null when there is nothing to say: no empty email.
  */
-export function careEmail({ added = [], updates = [], edited = [], at, group = '' }: {
-  added?: any[]; updates?: any[]; edited?: any[]; at: Date; group?: string;
+export function careEmail({ added = [], updates = [], edited = [], ongoing = [], events = [], at, group = '' }: {
+  added?: any[]; updates?: any[]; edited?: any[]; ongoing?: any[]; events?: any[]; at: Date; group?: string;
 }) {
-  if (!added.length && !updates.length && !edited.length) return null;
+  if (!added.length && !updates.length && !edited.length && !ongoing.length && !events.length) return null;
+  const today = new Date(at.getFullYear(), at.getMonth(), at.getDate());
 
   const sections = [
     { title: 'Added', items: added.map(m => bare(renderAdded(m))) },
     { title: 'Updates', items: updates.map(u => bare(renderUpdate(u))) },
     { title: 'Edited', items: edited.map(e => bare(renderEdit(e))) },
+    { title: 'Ongoing', items: ongoing.map(m => bare(renderOngoing(m, today))) },
+    { title: 'Today', items: events.map(e => bare(renderEvent(e))) },
   ].filter(s => s.items.length);
-  const people = digestPeople({ added, updates, edited });
+  const people = digestPeople({ added, updates, edited, ongoing, events });
   const subject = `Care update — ${whoLine(people) || 'the Care List'}`;
   return { ...layout({ subject, title: 'Care update', when: whenLine(at), sections, group }), people: people.length };
-}
-
-/*
- * The 8 AM email (user, 2026-10-26: "Make sure that Care emails go out with surgery and appointment
- * reminders" — as care updates happen, plus 8 AM): today's appointments and surgeries, and who is
- * still in hospital, in the 8 AM text's words (renderEvent, renderOngoing) and under its headings.
- * Null when there is neither — no empty email every morning.
- */
-export function careMorningEmail({ events = [], ongoing = [], at, group = '' }: {
-  events?: any[]; ongoing?: any[]; at: Date; group?: string;
-}) {
-  if (!events.length && !ongoing.length) return null;
-  const today = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  const sections = [
-    { title: 'Today', items: events.map(e => bare(renderEvent(e))) },
-    { title: 'Ongoing', items: ongoing.map(m => bare(renderOngoing(m, today))) },
-  ].filter(s => s.items.length);
-  const people = digestPeople({ events, ongoing });
-  const subject = `Care today — ${whoLine(people) || 'the Care List'}`;
-  return { ...layout({ subject, title: 'Care today', when: whenLine(at), sections, group }), people: people.length };
 }
 
 /*

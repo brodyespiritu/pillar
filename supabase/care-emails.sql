@@ -1,17 +1,19 @@
 -- ════════════════════════════════════════════════════════════
--- Care emails, as care updates happen (user, 2026-10-25: "Anytime there is a
--- care update, can we send a group email?"; 2026-10-26: "make sure the care
--- emails are sent out as updates actively happen in the care system instead of
--- 8AM and 4PM. Only care TEXTS should be 8AM and 4PM"): people added to care,
--- visits and calls logged, records changed, to the Care Team email group and no
--- other, all on the same email, from cares@bethesdaupdates.org.
+-- Care emails at 8 AM and 4 PM, as the care texts go (user, 2026-10-25:
+-- "Anytime there is a care update, can we send a group email?"; 2026-10-26:
+-- "Change it to where care emails go out at 8am and 4pm" — for part of that day
+-- they went as changes happened): people added to care, visits and calls
+-- logged, records changed, who is in hospital, and at 8 AM today's appointments
+-- and surgeries, to the Care Team email group and no other, from
+-- cares@bethesdaupdates.org.
 --
 --   care_email_settings  one row: on or off, the group — only ever Care Team —
 --                        and sent_through, where the last email stopped.
 --                        Switched from Care emails on the Care List. Off until
 --                        someone turns it on.
---   care_email_sends     one row per email sent: what it covered up to, and
---                        how many got it.
+--   care_email_sends     one row per email sent: the day and the slot (480 for
+--                        8 AM, 960 for 4 PM; a minute of the day for the ones
+--                        sent as changes happened), and how many got it.
 --   care_email_notices   the 8 AM email (today's appointments and surgeries,
 --                        who is still in hospital) and the reminder 30 minutes
 --                        before each one (user, 2026-10-26: "Make sure that Care
@@ -95,9 +97,10 @@ create policy "staff read care email sends" on care_email_sends for select
   using ((select public.is_active_staff()));
 -- Writes happen from the edge function with the service role, which bypasses RLS.
 
--- Where the last email stopped. The function emails what changed after it, then moves it on —
--- only if it is still where the function found it, so two runs never send the same change. It
--- starts where the last 8:00 / 4:00 email stopped, so nothing between is missed; with none, now.
+-- Where the last email stopped. While the emails went as changes happened, each run emailed what
+-- changed after it and moved it on; now that they go at 8 and 4, each slot moves it to its end, and
+-- the first slot after the switch starts from it rather than repeat what already went. It starts
+-- where the last 8:00 / 4:00 email stopped, so nothing between is missed; with none, now.
 alter table care_email_settings add column if not exists sent_through timestamptz;
 update care_email_settings set sent_through = coalesce(
   sent_through,

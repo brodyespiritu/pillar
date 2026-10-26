@@ -1,4 +1,4 @@
-// Care emails, as care updates happen: supabase/care-emails.sql (who may switch them on and pick the group),
+// Care emails at 8 AM and 4 PM: supabase/care-emails.sql (who may switch them on and pick the group),
 // care-emails-schedule.sql (the cron job, borrowing the Cares job's secret),
 // functions/_shared/careEmail.ts (what the email says) and churchClock.ts (when it covers).
 // Made-up people throughout; nothing is sent.
@@ -175,36 +175,40 @@ await t('the subject names who it is about', async () => {
   assert.strictEqual(mail.careEmail({ added: sample.added, updates: sample.updates, at }).subject, 'Care update — Mary Smith and Carl Ott');
 });
 
-await t('an update email is only what changed: Today and Ongoing go in the 8 AM email', async () => {
-  const hospital = [{ full_name: 'Bob Hale', category: 'Hospitalized' }];
-  assert.strictEqual(mail.careEmail({ ongoing: hospital, events: [{ member: { full_name: 'Bob Hale' } }], at }), null);
-  const m = mail.careEmail({ edited: sample.edited, ongoing: hospital, at });
-  assert.ok(!/ONGOING|TODAY|Bob Hale/.test(m.text));
-});
-
 const hospital = [{ full_name: 'Bob Hale', category: 'Hospitalized', hospital_name: 'Piedmont Columbus', room_number: '210',
   admission_date: '2026-10-24' }];
 const surgery = { kind: 'Surgery', label: 'Hip replacement', time: { label: '7:30 AM', minutes: 450 },
   member: { full_name: 'Mary Smith', category: 'Hospitalized', hospital_name: 'Piedmont Columbus', room_number: '412', surgeon_name: 'Dr. Lee' } };
 const morningAt = new Date(2026, 9, 26, 8, 0);
 
-await t('8 AM: nothing on today and nobody in hospital, no email', async () => {
-  assert.strictEqual(mail.careMorningEmail({ at: morningAt }), null);
+await t('8 AM and 4 PM, as the care texts go', async () => {
+  assert.deepStrictEqual(mail.CARE_EMAIL_SLOTS, [480, 960]);
+  assert.strictEqual(mail.MORNING, 480);
+  assert.strictEqual(mail.GATHER_MS, undefined);
+  assert.strictEqual(mail.careMorningEmail, undefined);
 });
 
-await t('8 AM: today’s surgeries and appointments and who is still in hospital, as the 8 AM text says them', async () => {
-  const m = mail.careMorningEmail({ events: [surgery], ongoing: hospital, at: morningAt, group: 'Care Team' });
+await t('the 8 AM email: what changed, who is still in hospital, then today, in the texts’ order and words', async () => {
+  const m = mail.careEmail({ ...sample, ongoing: hospital, events: [surgery], at: morningAt, group: 'Care Team' });
   const today = new Date(2026, 9, 26);
   assert.strictEqual(m.text, [
-    'Care today — Monday, October 26, 8:00 AM',
-    `TODAY\n• ${said(digest.renderEvent(surgery))}`,
+    'Care update — Monday, October 26, 8:00 AM',
+    `ADDED\n• ${said(digest.renderAdded(sample.added[0]))}`,
+    `UPDATES\n• ${said(digest.renderUpdate(sample.updates[0]))}`,
+    `EDITED\n• ${said(digest.renderEdit(sample.edited[0]))}`,
     `ONGOING\n• ${said(digest.renderOngoing(hospital[0], today))}`,
+    `TODAY\n• ${said(digest.renderEvent(surgery))}`,
     "Confidential pastoral care information for Care Team. Please don't forward it.\n\nBethesda Baptist Church",
   ].join('\n\n'));
   assert.ok(m.text.includes('7:30 AM Mary Smith - Hip replacement'));
-  assert.strictEqual(m.subject, 'Care today — Bob Hale and Mary Smith');
-  assert.ok(mail.careMorningEmail({ events: [surgery], at: morningAt }).text.includes('TODAY'));
-  assert.ok(!mail.careMorningEmail({ ongoing: hospital, at: morningAt }).text.includes('TODAY'));
+  assert.strictEqual(m.people, 4);
+});
+
+await t('nothing changed but someone in hospital, or something on today, still goes; nothing at all doesn’t', async () => {
+  assert.ok(mail.careEmail({ ongoing: hospital, at: morningAt }).text.includes('ONGOING'));
+  assert.ok(mail.careEmail({ events: [surgery], at: morningAt }).text.includes('TODAY'));
+  assert.strictEqual(mail.careEmail({ ongoing: [], events: [], at: morningAt }), null);
+  assert.strictEqual(mail.careEmail({ events: [surgery], at: morningAt }).subject, 'Care update — Mary Smith');
 });
 
 await t('a reminder says what the reminder text says, and how long it really is', async () => {
@@ -222,11 +226,6 @@ await t('a reminder says what the reminder text says, and how long it really is'
 
 await t('the reminder texts still say “in 30 minutes”', async () => {
   assert.ok(digest.reminderText(surgery).startsWith('Mary Smith has surgery (Hip replacement) in 30 minutes (7:30 AM).'));
-});
-
-await t('an email goes 3 minutes after the first change in it, so a burst goes as one', async () => {
-  assert.strictEqual(mail.GATHER_MS, 3 * 60 * 1000);
-  assert.strictEqual(mail.SETTLE_MS, undefined);
 });
 
 await t('the HTML can’t be bent by what someone typed', async () => {
