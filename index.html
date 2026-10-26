@@ -25,6 +25,40 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      If Pillar can't start at all — its code fails to load or run before
+      anything is drawn — say so instead of leaving a white page (user,
+      2026-10-26: "barbara only sees a white screen on pillar"), with the error
+      and the browser underneath so a picture of it says why. Plain old
+      JavaScript on purpose: it has to run where the app's own code can't.
+      Once Pillar's code is running (main.jsx sets __pillarStarted), this
+      steps aside and CrashScreen handles what breaks.
+    -->
+    <script>
+      (function () {
+        function show(why) {
+          var root = document.getElementById('root');
+          if (window.__pillarStarted || !root || root.childElementCount || document.getElementById('pillar-no-start')) return;
+          var box = document.createElement('div');
+          box.id = 'pillar-no-start';
+          box.setAttribute('role', 'alert');
+          box.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#F4F6F9;font-family:Inter,system-ui,sans-serif';
+          box.innerHTML = '<div style="width:100%;max-width:440px;padding:36px 32px 32px;box-sizing:border-box;border-radius:28px;background:#fff;box-shadow:0 24px 60px rgba(11,53,88,.12)">'
+            + '<h1 style="margin:0 0 12px;font-size:30px;font-weight:500;letter-spacing:-.03em;line-height:1.1;color:#0B3558">Pillar couldn\u2019t start</h1>'
+            + '<p style="margin:0 0 18px;font-size:15px;line-height:1.5;color:#4A6178">Reloading usually clears it.</p>'
+            + '<button type="button" style="height:46px;padding:0 22px;border:none;border-radius:999px;background:#0B3558;color:#fff;font-size:15px;font-weight:600;cursor:pointer">Reload Pillar</button>'
+            + '<code style="display:block;margin-top:20px;padding:10px 12px;border-radius:12px;background:#F5F6F8;color:#5F7690;font-size:12px;line-height:1.45;word-wrap:break-word;white-space:pre-wrap"></code>'
+            + '</div>';
+          box.querySelector('code').textContent = String(why || 'Nothing loaded') + '\n' + navigator.userAgent;
+          box.querySelector('button').onclick = function () { location.reload(); };
+          root.appendChild(box);
+        }
+        window.addEventListener('error', function (e) { show(e && (e.message || (e.error && e.error.message))); });
+        window.addEventListener('unhandledrejection', function (e) { show(e && e.reason && (e.reason.message || String(e.reason))); });
+        /* Nothing drawn well after the page has loaded: the code never ran. */
+        window.addEventListener('load', function () { setTimeout(function () { show(''); }, 10000); });
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

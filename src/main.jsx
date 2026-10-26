@@ -12,6 +12,9 @@ import './styles/global.css';
 import './styles/mobileForms.css';
 import { watchKeyboard } from './lib/keyboard';
 
+/* Pillar's code loaded and is running: index.html's can't-start message steps aside. */
+window.__pillarStarted = true;
+
 startAutoUpdate();
 
 ReactDOM.createRoot(document.getElementById('root')).render(

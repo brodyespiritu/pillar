@@ -12,6 +12,11 @@
 --                        someone turns it on.
 --   care_email_sends     one row per email sent: what it covered up to, and
 --                        how many got it.
+--   care_email_notices   the 8 AM email (today's appointments and surgeries,
+--                        who is still in hospital) and the reminder 30 minutes
+--                        before each one (user, 2026-10-26: "Make sure that Care
+--                        emails go out with surgery and appointment reminders"):
+--                        one row each, claimed before it goes, so none goes twice.
 --
 -- The sending is supabase/functions/care-emails; its schedule is
 -- care-emails-schedule.sql. Safe to run twice.
@@ -100,5 +105,24 @@ update care_email_settings set sent_through = coalesce(
   now()
 ) where id = 1;
 
+-- The 8 AM email and the reminders: kind 'morning' with the day as ref, kind 'reminder' with
+-- member:day:minutes. The function claims the row before it sends, so a run that fires twice
+-- can't send twice; nothing goes until this table exists.
+create table if not exists care_email_notices (
+  kind        text not null check (kind in ('morning', 'reminder')),
+  ref         text not null,
+  sent_at     timestamptz not null default now(),
+  recipients  integer,
+  note        text,
+  primary key (kind, ref)
+);
+
+alter table care_email_notices enable row level security;
+drop policy if exists "staff read care email notices" on care_email_notices;
+create policy "staff read care email notices" on care_email_notices for select
+  using ((select public.is_active_staff()));
+-- Writes happen from the edge function with the service role, which bypasses RLS.
+
 -- What has gone out:
 --   select * from care_email_sends order by sent_on desc, slot desc limit 20;
+--   select * from care_email_notices order by sent_at desc limit 20;

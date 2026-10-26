@@ -68,7 +68,8 @@ export default function CareEmailsSheet({ onClose }) {
     if (!on && !(await confirmDialog({
       title: `Email care updates to ${CARE_TEAM}?`,
       message: `${count} ${count === 1 ? 'person' : 'people'} on ${CARE_TEAM} will get every care update in full, as it happens: `
-        + 'who was added to care, visit and call notes, and changes.',
+        + 'who was added to care, visit and call notes, and changes. And at 8 AM, today’s surgeries and appointments '
+        + 'and who is in hospital, with a reminder 30 minutes before each surgery and appointment.',
       confirmLabel: 'Send them care emails',
     }))) return;
     save({ on: !on });
@@ -112,9 +113,9 @@ export default function CareEmailsSheet({ onClose }) {
             <div className={`ce-auto${on ? ' on' : ''}`}>
               <span className="ce-auto-label">
                 Care emails to {CARE_TEAM}
-                <span>As care updates happen</span>
+                <span>As care updates happen, 8 AM, and reminders</span>
               </span>
-              <button type="button" role="switch" aria-checked={on} aria-label="Care emails as care updates happen"
+              <button type="button" role="switch" aria-checked={on} aria-label="Care emails as care updates happen, at 8 AM, and reminders"
                 className={`ce-switch${on ? ' on' : ''}`} onClick={flip} disabled={saving || (!on && !count)}><i /></button>
             </div>
 

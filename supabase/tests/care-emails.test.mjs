@@ -95,6 +95,17 @@ await t('sent_through starts where the last 8:00 / 4:00 email stopped, and runni
   assert.strictEqual(await read(), '2026-10-26T13:05:00.000Z');
 });
 
+await t('the 8 AM email and each reminder are claimed once, by the function alone, and read by staff', async () => {
+  const claim = (kind, ref) => as('service_role', {}, `insert into care_email_notices (kind, ref) values ($1, $2)`, [kind, ref]);
+  assert.ok(!(await claim('morning', '2026-10-26')).error);
+  assert.match((await claim('morning', '2026-10-26')).error || '', /duplicate|unique/);
+  assert.ok(!(await claim('reminder', 'm-1:2026-10-26:450')).error);
+  assert.match((await claim('reminder', 'm-1:2026-10-26:450')).error || '', /duplicate|unique/);
+  assert.match((await claim('digest', 'x')).error || '', /check/);
+  assert.ok((await as('authenticated', people.admin, `insert into care_email_notices (kind, ref) values ('morning', 'y')`)).error);
+  assert.strictEqual((await as('authenticated', people.plain, `select * from care_email_notices`)).rows.length, 2);
+});
+
 console.log('\n── care-emails-schedule.sql ──');
 
 /* pg_cron isn't in PGlite: a stand-in with its job table and the two calls the file makes. */
@@ -164,11 +175,53 @@ await t('the subject names who it is about', async () => {
   assert.strictEqual(mail.careEmail({ added: sample.added, updates: sample.updates, at }).subject, 'Care update — Mary Smith and Carl Ott');
 });
 
-await t('the daily summary stays with the 8 AM and 4 PM texts: no Ongoing, no Today', async () => {
+await t('an update email is only what changed: Today and Ongoing go in the 8 AM email', async () => {
   const hospital = [{ full_name: 'Bob Hale', category: 'Hospitalized' }];
   assert.strictEqual(mail.careEmail({ ongoing: hospital, events: [{ member: { full_name: 'Bob Hale' } }], at }), null);
   const m = mail.careEmail({ edited: sample.edited, ongoing: hospital, at });
   assert.ok(!/ONGOING|TODAY|Bob Hale/.test(m.text));
+});
+
+const hospital = [{ full_name: 'Bob Hale', category: 'Hospitalized', hospital_name: 'Piedmont Columbus', room_number: '210',
+  admission_date: '2026-10-24' }];
+const surgery = { kind: 'Surgery', label: 'Hip replacement', time: { label: '7:30 AM', minutes: 450 },
+  member: { full_name: 'Mary Smith', category: 'Hospitalized', hospital_name: 'Piedmont Columbus', room_number: '412', surgeon_name: 'Dr. Lee' } };
+const morningAt = new Date(2026, 9, 26, 8, 0);
+
+await t('8 AM: nothing on today and nobody in hospital, no email', async () => {
+  assert.strictEqual(mail.careMorningEmail({ at: morningAt }), null);
+});
+
+await t('8 AM: today’s surgeries and appointments and who is still in hospital, as the 8 AM text says them', async () => {
+  const m = mail.careMorningEmail({ events: [surgery], ongoing: hospital, at: morningAt, group: 'Care Team' });
+  const today = new Date(2026, 9, 26);
+  assert.strictEqual(m.text, [
+    'Care today — Monday, October 26, 8:00 AM',
+    `TODAY\n• ${said(digest.renderEvent(surgery))}`,
+    `ONGOING\n• ${said(digest.renderOngoing(hospital[0], today))}`,
+    "Confidential pastoral care information for Care Team. Please don't forward it.\n\nBethesda Baptist Church",
+  ].join('\n\n'));
+  assert.ok(m.text.includes('7:30 AM Mary Smith - Hip replacement'));
+  assert.strictEqual(m.subject, 'Care today — Bob Hale and Mary Smith');
+  assert.ok(mail.careMorningEmail({ events: [surgery], at: morningAt }).text.includes('TODAY'));
+  assert.ok(!mail.careMorningEmail({ ongoing: hospital, at: morningAt }).text.includes('TODAY'));
+});
+
+await t('a reminder says what the reminder text says, and how long it really is', async () => {
+  const m = mail.careReminderEmail(surgery, { minutes: 30, at: new Date(2026, 9, 26, 7, 0), group: 'Care Team' });
+  assert.strictEqual(m.subject, 'Reminder — Mary Smith, surgery at 7:30 AM');
+  for (const line of digest.reminderText(surgery).split('\n')) assert.ok(m.text.includes(line), line);
+  assert.ok(m.text.startsWith('Reminder — Monday, October 26, 7:00 AM\n\nMary Smith has surgery (Hip replacement) in 30 minutes (7:30 AM).'));
+  assert.ok(m.text.includes('With Dr. Lee'));
+  const late = mail.careReminderEmail(surgery, { minutes: 12, at: new Date(2026, 9, 26, 7, 18) });
+  assert.ok(late.text.includes('in 12 minutes (7:30 AM)'));
+  assert.ok(!late.text.includes('in 30 minutes'));
+  assert.strictEqual(mail.careReminderEmail({ ...surgery, kind: 'Appointment', label: 'Cardiology' }, { minutes: 30, at: morningAt }).subject,
+    'Reminder — Mary Smith, appointment at 7:30 AM');
+});
+
+await t('the reminder texts still say “in 30 minutes”', async () => {
+  assert.ok(digest.reminderText(surgery).startsWith('Mary Smith has surgery (Hip replacement) in 30 minutes (7:30 AM).'));
 });
 
 await t('an email waits for ten quiet minutes, so a burst goes as one', async () => {

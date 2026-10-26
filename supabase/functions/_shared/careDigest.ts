@@ -311,17 +311,18 @@ export function reminderPlace(e: any) {
  *  Note: Hip replacement Tuesday at 7:30 AM, family in the waiting room."
  *
  * The clock time is included because the lead is 15-45 minutes, not exactly
- * 30 — without it "in 30 minutes" could be off by a quarter of an hour. The note
+ * 30 — without it "in 30 minutes" could be off by a quarter of an hour. `lead`
+ * is for the care emails, which can say how long it really is. The note
  * goes out whole: it used to appear only when nothing else was known, so a
  * reminder named the place and dropped what the appointment was for.
  */
-export function reminderText(e: any) {
+export function reminderText(e: any, lead = 'in 30 minutes') {
   const m = e.member || {};
   const label = clean(e.label);
   const what = e.kind === 'Surgery'
     ? `surgery${label && label !== 'Surgery' ? ` (${label})` : ''}`
     : `an appointment${label && label !== 'Appointment' ? ` (${label})` : ''}`;
-  const lines = [`${clean(m.full_name)} has ${what} in 30 minutes${e.time?.label ? ` (${e.time.label})` : ''}.`];
+  const lines = [`${clean(m.full_name)} has ${what} ${lead}${e.time?.label ? ` (${e.time.label})` : ''}.`];
   const where = reminderPlace(e);
   if (where) lines.push(`At ${where}`);
   if (e.kind === 'Surgery' && clean(m.surgeon_name)) lines.push(`With ${clean(m.surgeon_name)}`);

@@ -12,8 +12,13 @@
  * SETTLE_MS, with everything since the last one, so a burst — someone added and
  * visits logged a minute apart, a record saved twice — goes as one email;
  * changes that keep coming go at most MAX_WAIT_MS after the first. Nothing
- * changed, nothing sent. The daily summary — still in hospital,
- * today's appointments and surgeries — stays with the 8 AM and 4 PM texts.
+ * changed, nothing sent.
+ *
+ * And, like the care texts (user, 2026-10-26: "Make sure that Care emails go out
+ * with surgery and appointment reminders" — as it happens, plus 8 AM, and
+ * reminders too): at 8 AM, today's appointments and surgeries and who is still
+ * in hospital; and 30 minutes before each appointment or surgery, a reminder
+ * (sendNotices, care_email_notices).
  *
  * Where the last email stopped is care_email_settings.sent_through. A run
  * claims the next stretch by moving it on, only if it is still where the run
@@ -42,7 +47,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { systemCaller } from '../_shared/callers.ts';
 import { wallClock, isoDay } from '../_shared/churchClock.ts';
 import { wherePlace } from '../_shared/careDigest.ts';
-import { CARE_TEAM, SETTLE_MS, careEmail } from '../_shared/careEmail.ts';
+import { upcomingCareEvents } from '../_shared/careEvents.ts';
+import { CARE_TEAM, SETTLE_MS, careEmail, careMorningEmail, careReminderEmail } from '../_shared/careEmail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -58,6 +64,10 @@ const FROM         = Deno.env.get('CARE_EMAILS_FROM')
 
 const COMMIT_MS = 30 * 1000;           // a change this new may not be readable yet
 const MAX_WAIT_MS = 30 * 60 * 1000;    // changes that keep coming still go this soon after the first
+const MORNING_MIN = 8 * 60;           // the 8 AM email, as the 8 AM text
+const MORNING_UNTIL = 11 * 60;        // and not after this: a morning schedule at noon is stale
+const REMIND_MIN = 30;                // a reminder this long before (less, if it was written down later)
+const NOTE_FRESH_DAYS = 2;            // as cares-recap: how old a note may be and still say "today"
 const PER_BATCH = 100;        // Resend's most emails in one batch call
 const GAP_MS = 600;           // and two calls a second
 
@@ -93,6 +103,97 @@ async function sendBatch(to: string[], mail: { subject: string; text: string; ht
   return { ok: false, error: 'resend unknown' };
 }
 
+/* Care Team's addresses, each once. */
+async function careTeamAddresses(supabase: any) {
+  const { data: list, error } = await supabase.from('email_config').select('email').eq('group_name', CARE_TEAM);
+  if (error) throw new Error(`email_config: ${error.message}`);
+  const seen = new Set<string>();
+  return (list || []).map((r: any) => String(r.email || '').trim())
+    .filter((a: string) => validEmail(a) && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+}
+
+/*
+ * The 8 AM email and the reminders, on every run beside the updates. Today's appointments and
+ * surgeries are read as the care texts read them (cares-recap): upcomingCareEvents, today's only,
+ * a note's "today" or "tomorrow" trusted for NOTE_FRESH_DAYS. Each is claimed in care_email_notices
+ * before it goes, so it goes once — and without that table nothing goes at all. One nobody received
+ * is let go, to be tried again on the next run.
+ */
+async function sendNotices(supabase: any, recipients: string[], dryRun: boolean) {
+  const now = wallClock();
+  const day = isoDay(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  const { data: members, error } = await supabase.from('care_members')
+    .select('id, full_name, status, category, priority, care_notes, surgery_date, surgery_type, surgeon_name, admission_date, hospital_name, room_number, floor, updated_at, created_at, contact_logs(notes, created_at)')
+    .neq('status', 'Inactive');
+  if (error) return { error: `care_members: ${error.message}` };
+  const freshCutoff = Date.now() - NOTE_FRESH_DAYS * 864e5;
+  const today = upcomingCareEvents(members || [], now, { pastDays: 0, aheadDays: 0 })
+    .filter((x: any) => x.date === day)
+    .filter((x: any) => !x.relative || new Date(x.anchor || x.member.updated_at || 0).getTime() >= freshCutoff);
+  const ongoing = (members || []).filter((m: any) => m.category === 'Hospitalized' && m.status !== 'Resolved');
+  const morning = careMorningEmail({ events: today, ongoing, at: now, group: CARE_TEAM });
+  const due = today.filter((x: any) => x.time && x.time.minutes - nowMin > 0 && x.time.minutes - nowMin <= REMIND_MIN);
+
+  if (dryRun) {
+    return { morning: morning ? { subject: morning.subject, text: morning.text } : null, today: today.length,
+      remindersDue: due.map((x: any) => careReminderEmail(x, { minutes: x.time.minutes - nowMin, at: now }).subject) };
+  }
+  if (!recipients.length) return { skipped: `nobody on ${CARE_TEAM} has an email address` };
+  if (!RESEND_KEY) return { error: 'RESEND_API_KEY is not set.' };
+
+  const out: Record<string, unknown> = {};
+  /* A notice is claimed before it goes; false when it has gone already, or can't be claimed. */
+  const claim = async (kind: string, ref: string) => {
+    const { error: cErr } = await supabase.from('care_email_notices').insert({ kind, ref });
+    if (!cErr) return true;
+    if (cErr.code !== '23505') out.error = `care_email_notices: ${cErr.message}`;
+    return false;
+  };
+  const deliver = async (kind: string, ref: string, mail: { subject: string; text: string; html: string }) => {
+    const delivered: string[] = [];
+    const errors: string[] = [];
+    const stamp = Date.now();
+    for (let i = 0; i < recipients.length; i += PER_BATCH) {
+      if (i) await new Promise(r => setTimeout(r, GAP_MS));
+      const part = recipients.slice(i, i + PER_BATCH);
+      const r = await sendBatch(part, mail, `care-${kind}-${ref}-${stamp}-${i / PER_BATCH}`);
+      if (r.ok) delivered.push(...part); else errors.push(r.error);
+    }
+    if (!delivered.length) {
+      await supabase.from('care_email_notices').delete().eq('kind', kind).eq('ref', ref);
+      return { sent: 0, error: errors.join('; ') };
+    }
+    await supabase.from('care_email_notices').update({ recipients: delivered.length, note: errors.join('; ') || null })
+      .eq('kind', kind).eq('ref', ref);
+    await supabase.from('recap_sends').insert({
+      subject: mail.subject, recipients: delivered, recipient_count: delivered.length, sender_name: 'Pillar (automatic)', created_by: null,
+    });
+    return { sent: delivered.length };
+  };
+
+  /* At 8 AM, once — or on the first run after, until 11. A morning with nothing on it is marked
+     done without an email. */
+  if (nowMin >= MORNING_MIN && nowMin < MORNING_UNTIL && await claim('morning', day)) {
+    if (morning) out.morning = await deliver('morning', day, morning);
+    else {
+      await supabase.from('care_email_notices').update({ recipients: 0, note: 'nothing today' }).eq('kind', 'morning').eq('ref', day);
+      out.morning = { skipped: 'nothing today' };
+    }
+  }
+
+  /* Thirty minutes before each appointment or surgery today — or as soon as it's known, if later. */
+  const reminders = [];
+  for (const x of due) {
+    const ref = `${x.member.id}:${x.date}:${x.time.minutes}`;
+    if (!(await claim('reminder', ref))) continue;
+    reminders.push(await deliver('reminder', ref, careReminderEmail(x, { minutes: x.time.minutes - nowMin, at: now, group: CARE_TEAM })));
+  }
+  if (reminders.length) out.reminders = reminders;
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
@@ -123,18 +224,29 @@ Deno.serve(async (req) => {
       return !!data?.length;
     };
 
-    if (!dryRun && (!s || !settings?.enabled)) {
-      /* Never started, or switched off: start from now, so switching on doesn't send a backlog. */
+    if (!dryRun && !settings?.enabled) {
+      /* Switched off: keep starting from now, so switching on doesn't send a backlog. */
       await advance(s, e);
-      return json({ skipped: settings?.enabled ? 'starting from now' : 'switched off' });
+      return json({ skipped: 'switched off' });
     }
     /* Care Team and nothing else, ever — never the Prayer List (user, 2026-10-26: "It absolutely
        CANNOT. It goes to a separate care team"). The database refuses any other group too; this is
        the second lock, and the addresses below are read for Care Team alone. */
     if (settings?.group_name !== CARE_TEAM) return json({ skipped: `care emails go only to ${CARE_TEAM}` });
     const group = CARE_TEAM;
+    const recipients = await careTeamAddresses(supabase);
+
+    /* The 8 AM email and the reminders first: they don't wait on the Care List going quiet. */
+    const notices = await sendNotices(supabase, recipients, dryRun);
+    const reply = (body: Record<string, unknown>, status = 200) => json({ ...body, notices }, status);
+
+    if (!dryRun && !s) {
+      /* Never started: start from now. */
+      await advance(s, e);
+      return reply({ skipped: 'starting from now' });
+    }
     const start = s || new Date(Date.now() - 864e5).toISOString();   // a dry run before the first send: the last day
-    if (new Date(e) <= new Date(start)) return json({ skipped: 'nothing yet' });
+    if (new Date(e) <= new Date(start)) return reply({ skipped: 'nothing yet' });
 
     /* ── What changed in that stretch, found as the staff's care texts find it (cares-recap) ── */
 
@@ -189,7 +301,7 @@ Deno.serve(async (req) => {
     const mail = careEmail({ added, updates, edited, at, group });
     if (!mail) {
       if (!dryRun) await advance(start, e);
-      return json({ skipped: 'nothing new' });
+      return reply({ skipped: 'nothing new' });
     }
 
     /* Wait for the Care List to go quiet: while changes are still coming — the last under SETTLE_MS
@@ -203,29 +315,22 @@ Deno.serve(async (req) => {
       ].map(x => new Date(x).getTime()).filter(Number.isFinite);
       const now = Date.now();
       if (times.length && now - Math.max(...times) < SETTLE_MS && now - Math.min(...times) < MAX_WAIT_MS) {
-        return json({ skipped: 'waiting for the Care List to go quiet' });
+        return reply({ skipped: 'waiting for the Care List to go quiet' });
       }
     }
 
-    /* ── Who gets it ── */
-    const { data: list, error: gErr } = await supabase.from('email_config').select('email').eq('group_name', group);
-    if (gErr) throw new Error(`email_config: ${gErr.message}`);
-    const seen = new Set<string>();
-    const recipients = (list || []).map(r => String(r.email || '').trim())
-      .filter(a => validEmail(a) && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
-
     if (dryRun) {
-      return json({ dryRun: true, window: { start, end: e }, group, recipients: recipients.length,
+      return reply({ dryRun: true, window: { start, end: e }, group, recipients: recipients.length,
         subject: mail.subject, text: mail.text, people: mail.people });
     }
     if (!recipients.length) {
       await advance(start, e);
-      return json({ skipped: `nobody on ${group} has an email address` });
+      return reply({ skipped: `nobody on ${group} has an email address` });
     }
     if (!RESEND_KEY) throw new Error('RESEND_API_KEY is not set.');
 
     /* Claim the stretch first: a run that finds it moved on stops. */
-    if (!(await advance(start, e))) return json({ skipped: 'another run sent it' });
+    if (!(await advance(start, e))) return reply({ skipped: 'another run sent it' });
 
     const delivered: string[] = [];
     const errors: string[] = [];
@@ -239,7 +344,7 @@ Deno.serve(async (req) => {
     if (!delivered.length) {
       /* Nobody got it: hand the stretch back so the next run tries again. */
       await advance(e, start);
-      return json({ error: `Nothing was sent: ${errors.join('; ')}` }, 502);
+      return reply({ error: `Nothing was sent: ${errors.join('; ')}` }, 502);
     }
 
     /* What went out, by the minute it covered up to (local), and the same log the emails sent by
@@ -253,7 +358,7 @@ Deno.serve(async (req) => {
       subject: mail.subject, recipients: delivered, recipient_count: delivered.length, sender_name: 'Pillar (automatic)', created_by: null,
     });
 
-    return json({ sent: delivered.length, failed: recipients.length - delivered.length, people: mail.people, group, through: e });
+    return reply({ sent: delivered.length, failed: recipients.length - delivered.length, people: mail.people, group, through: e });
   } catch (err) {
     return json({ error: String((err as Error)?.message || err) }, 500);
   }
