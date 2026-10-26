@@ -2,15 +2,17 @@ import { supabase } from './supabase';
 
 /*
  * Care emails (user, 2026-10-25: "Anytime there is a care update, can we send a group email?" …
- * "care emails are different from prayer list email"): at 8 AM and 4 PM, the care updates since
+ * "care emails are different from prayer list email"): as care updates happen (user, 2026-10-26:
+ * "make sure the care emails are sent out as updates actively happen"), what changed since
  * the last one — people added to care, visits and calls, records changed — in full, as one email
- * to the whole Care Team email group, from cares@bethesdaupdates.app. Sent by
+ * to the whole Care Team email group, from cares@bethesdaupdates.org. Sent by
  * supabase/functions/care-emails; one setting for the whole church, in care_email_settings.
  * Switched from Care emails on the Care List by the same staff who may email care updates
  * (canSendCareUpdates). `missing` until supabase/care-emails.sql has run.
  */
 
-export const CARE_EMAILS_FROM = 'cares@bethesdaupdates.app';
+/* From bethesdaupdates.org, which Gmail already trusts (user, 2026-10-26: "switch care emails to .org"). */
+export const CARE_EMAILS_FROM = 'cares@bethesdaupdates.org';
 
 /* The only email group they go to — never the Prayer List or any other (user, 2026-10-26: "It
    absolutely CANNOT. It goes to a separate care team"). The database and the function hold to it too. */

@@ -1,6 +1,6 @@
 /* ═══ Care emails (CareEmailsSheet.jsx) ═══
    An `sf` form sheet: Care Team and who is on it, then a soft row with the
-   switch that sends the care updates at 8 AM and 4 PM. */
+   switch that sends the care updates as they happen. */
 
 /* Care Team, the only group they go to, and its people. */
 .ce-team {
@@ -10,7 +10,7 @@
 .ce-team b { font-weight: 700; }
 .ce-team span { font-size: 13.5px; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
 
-/* Care emails on their own at 8 AM and 4 PM: a soft row like the prayer list's, with a switch. */
+/* Care emails on their own as updates happen: a soft row like the prayer list's, with a switch. */
 .ce-auto {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; box-sizing: border-box;
   padding: 14px 16px; border-radius: 20px; background: #F5F6F8; transition: background 0.2s;

@@ -32,7 +32,7 @@ import './CaresPage.css';
  * colour each (bright blue, soft blue, navy); the one showing carries a tick
  * and a ring. The summary sentence and the separate Update tile are gone;
  * Email Prayer List (PrayerListSheet) sits beside Care texts, and Care emails
- * (CareEmailsSheet: the care updates by email at 8 AM and 4 PM) beside that.
+ * (CareEmailsSheet: the care updates by email as they happen) beside that.
  */
 const FILTERS = {
   active:     { label: 'Currently Active', tone: 'blue' },

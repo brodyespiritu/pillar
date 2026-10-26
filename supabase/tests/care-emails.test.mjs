@@ -1,4 +1,4 @@
-// Care emails, twice a day: supabase/care-emails.sql (who may switch them on and pick the group),
+// Care emails, as care updates happen: supabase/care-emails.sql (who may switch them on and pick the group),
 // care-emails-schedule.sql (the cron job, borrowing the Cares job's secret),
 // functions/_shared/careEmail.ts (what the email says) and churchClock.ts (when it covers).
 // Made-up people throughout; nothing is sent.
@@ -14,6 +14,7 @@ const SQL = fs.readFileSync(path.join(SUPA, 'care-emails.sql'), 'utf8');
 const SCHEDULE = fs.readFileSync(path.join(SUPA, 'care-emails-schedule.sql'), 'utf8');
 const mail = await import(pathToFileURL(path.join(SUPA, 'functions/_shared/careEmail.ts')).href);
 const clock = await import(pathToFileURL(path.join(SUPA, 'functions/_shared/churchClock.ts')).href);
+const digest = await import(pathToFileURL(path.join(SUPA, 'functions/_shared/careDigest.ts')).href);
 
 console.log('\n── care-emails.sql ──');
 
@@ -84,6 +85,16 @@ await t('the send log is written by the function alone, once per slot, and read 
   assert.strictEqual((await as('authenticated', people.plain, `select * from care_email_sends`)).rows.length, 1);
 });
 
+await t('sent_through starts where the last 8:00 / 4:00 email stopped, and running it again leaves it', async () => {
+  await db.query(`update care_email_settings set sent_through = null`);
+  await db.exec(SQL);
+  const read = async () => new Date((await db.query(`select sent_through from care_email_settings`)).rows[0].sent_through).toISOString();
+  assert.strictEqual(await read(), '2026-10-25T12:00:00.000Z');   // the 8:00 AM send logged above, Columbus time
+  await db.query(`update care_email_settings set sent_through = '2026-10-26T13:05:00Z'`);
+  await db.exec(SQL);
+  assert.strictEqual(await read(), '2026-10-26T13:05:00.000Z');
+});
+
 console.log('\n── care-emails-schedule.sql ──');
 
 /* pg_cron isn't in PGlite: a stand-in with its job table and the two calls the file makes. */
@@ -101,7 +112,7 @@ await t('refuses until the Cares schedule exists', async () => {
   await assert.rejects(db.exec(SCHEDULE), /cares-recap-schedule\.sql first/);
 });
 
-await t('borrows the Cares job’s call, secret and all, pointed at care-emails; safe to run twice', async () => {
+await t('every minute, borrowing the Cares job’s call, secret and all, pointed at care-emails; safe to run twice', async () => {
   const cares = `select net.http_post(url := 'https://x.supabase.co/functions/v1/cares-recap',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer s3cret'), body := '{}'::jsonb);`;
   await db.query(`select cron.schedule('cares-alerts', '0,30 * * * *', $1)`, [cares]);
@@ -110,7 +121,7 @@ await t('borrows the Cares job’s call, secret and all, pointed at care-emails;
   const { rows } = await db.query(`select jobname, schedule, command from cron.job order by jobname`);
   assert.strictEqual(rows.length, 2);
   const job = rows.find(r => r.jobname === 'care-emails');
-  assert.strictEqual(job.schedule, '0,30 * * * *');
+  assert.strictEqual(job.schedule, '* * * * *');
   assert.match(job.command, /\/functions\/v1\/care-emails'/);
   assert.match(job.command, /Bearer s3cret/);
   assert.match(rows.find(r => r.jobname === 'cares-alerts').command, /\/functions\/v1\/cares-recap'/);
@@ -119,67 +130,77 @@ await t('borrows the Cares job’s call, secret and all, pointed at care-emails;
 console.log('\n── careEmail.ts ──');
 
 const day = new Date(2026, 9, 25, 8, 0);   // Sunday, October 25, 2026, 8:00 AM (wall clock)
+const at = new Date(2026, 9, 26, 9, 14);   // Monday, October 26, 2026, 9:14 AM (wall clock), when one goes
+
+/* A care text's line for someone, as the email lists it: without the "- " it starts with. */
+const said = line => line.trim().replace(/^-\s*/, '');
+const sample = {
+  added: [{ full_name: 'Mary Smith', category: 'Hospitalized', priority: 'High', hospital_name: 'Piedmont Columbus',
+    room_number: '412', admission_date: '2026-10-24', care_notes: 'Fell at home' }],
+  updates: [{ name: 'Carl Ott', where: '', notes: 'Doing better, asked for prayer.' }],
+  edited: [{ name: 'Ann Reed', details: 'Room: 210' }],
+};
 
 await t('nothing changed, nothing to send', async () => {
-  assert.strictEqual(mail.careEmail({ day, slot: 480 }), null);
+  assert.strictEqual(mail.careEmail({ at }), null);
 });
 
-await t('the care updates in full: added, visits and calls, changes; confidential to the group', async () => {
-  const m = mail.careEmail({
-    added: [{ full_name: 'Mary Smith', category: 'Hospitalized', priority: 'High', hospital_name: 'Piedmont Columbus',
-      room_number: '412', admission_date: '2026-10-24', care_notes: 'Fell at home' }],
-    updates: [{ name: 'Carl Ott', category: 'Homebound', where: '', type: 'Visit', by: 'Pastor Lee', notes: 'Doing better, asked for prayer.' }],
-    edited: [{ name: 'Ann Reed', details: 'Room: 210' }],
-    day, slot: 480, group: 'Care Team',
-  });
-  assert.strictEqual(m.subject, 'Care updates — Sun, Oct 25, 8:00 AM');
-  assert.strictEqual(m.people, 3);
+await t('what just changed, in the words the care texts use: added, updates, edited; confidential to the group', async () => {
+  const m = mail.careEmail({ ...sample, at, group: 'Care Team' });
   assert.strictEqual(m.text, [
-    'Care updates — Sunday, October 25, 2026, 8:00 AM',
-    'ADDED TO CARE\n• Mary Smith - Hospitalized (High priority). Piedmont Columbus, Rm 412, admitted Oct 24. Note: Fell at home.',
-    'VISITS AND CALLS\n• Carl Ott (Homebound) — Visit by Pastor Lee: Doing better, asked for prayer.',
-    'CHANGES\n• Ann Reed: Room: 210',
+    'Care update — Monday, October 26, 9:14 AM',
+    `ADDED\n• ${said(digest.renderAdded(sample.added[0]))}`,
+    `UPDATES\n• ${said(digest.renderUpdate(sample.updates[0]))}`,
+    `EDITED\n• ${said(digest.renderEdit(sample.edited[0]))}`,
     "Confidential pastoral care information for Care Team. Please don't forward it.\n\nBethesda Baptist Church",
   ].join('\n\n'));
+  assert.ok(m.text.includes('ADDED\n• Mary Smith - Hospitalized (High priority). Piedmont Columbus, Rm 412'));
+  assert.strictEqual(m.people, 3);
+  assert.strictEqual(m.subject, 'Care update — Mary Smith, Carl Ott and 1 more');
 });
 
-await t('a visit line says where they are when they are in a hospital bed', async () => {
-  assert.strictEqual(mail.careUpdateLine({ name: 'Mary Smith', category: 'Hospitalized', where: 'Piedmont Columbus, Rm 412', type: 'Call', notes: 'Surgery went well.' }),
-    'Mary Smith (Hospitalized · Piedmont Columbus, Rm 412) — Call: Surgery went well.');
+await t('the subject names who it is about', async () => {
+  assert.strictEqual(mail.careEmail({ updates: sample.updates, at }).subject, 'Care update — Carl Ott');
+  assert.strictEqual(mail.careEmail({ added: sample.added, updates: sample.updates, at }).subject, 'Care update — Mary Smith and Carl Ott');
 });
 
-await t('the afternoon email says 4:00 PM, and a section with nobody in it is left out', async () => {
-  const m = mail.careEmail({ edited: [{ name: 'Ann Reed', details: 'Hospital: Piedmont' }], day, slot: 960 });
-  assert.strictEqual(m.subject, 'Care updates — Sun, Oct 25, 4:00 PM');
-  assert.ok(!/ADDED TO CARE|VISITS AND CALLS/.test(m.text));
-  assert.ok(!/Added to care|Visits and calls/.test(m.html));
+await t('the daily summary stays with the 8 AM and 4 PM texts: no Ongoing, no Today', async () => {
+  const hospital = [{ full_name: 'Bob Hale', category: 'Hospitalized' }];
+  assert.strictEqual(mail.careEmail({ ongoing: hospital, events: [{ member: { full_name: 'Bob Hale' } }], at }), null);
+  const m = mail.careEmail({ edited: sample.edited, ongoing: hospital, at });
+  assert.ok(!/ONGOING|TODAY|Bob Hale/.test(m.text));
+});
+
+await t('an email waits for ten quiet minutes, so a burst goes as one', async () => {
+  assert.strictEqual(mail.SETTLE_MS, 10 * 60 * 1000);
 });
 
 await t('the HTML can’t be bent by what someone typed', async () => {
-  const m = mail.careEmail({ updates: [{ name: '<b>Eve</b>', notes: '"surgery" & <script>x</script>' }], day, slot: 480 });
-  assert.ok(m.html.includes('&lt;b&gt;Eve&lt;/b&gt;: &quot;surgery&quot; &amp; &lt;script&gt;x&lt;/script&gt;'));
+  const m = mail.careEmail({ updates: [{ name: '<b>Eve</b>', notes: '"surgery" & <script>x</script>' }], at });
+  assert.ok(m.html.includes('&lt;b&gt;Eve&lt;/b&gt;'));
+  assert.ok(m.html.includes('&quot;surgery&quot; &amp; &lt;script&gt;x&lt;/script&gt;'));
   assert.ok(!/<script>|<b>Eve/.test(m.html));
 });
 
 console.log('\n── churchClock.ts ──');
 
 await t('8 AM covers since 4 PM yesterday, 4 PM since 8 AM, in Columbus time', async () => {
-  const am = clock.windowFor(day, 480, mail.CARE_EMAIL_SLOTS);
+  const am = clock.windowFor(day, 480, [480, 960]);
   assert.strictEqual(am.start.toISOString(), '2026-10-24T20:00:00.000Z');
   assert.strictEqual(am.end.toISOString(), '2026-10-25T12:00:00.000Z');
-  const pm = clock.windowFor(day, 960, mail.CARE_EMAIL_SLOTS);
+  const pm = clock.windowFor(day, 960, [480, 960]);
   assert.strictEqual(pm.start.toISOString(), '2026-10-25T12:00:00.000Z');
   assert.strictEqual(pm.end.toISOString(), '2026-10-25T20:00:00.000Z');
 });
 
 await t('the morning after the clocks go back still starts at 4 PM the day before', async () => {
-  const w = clock.windowFor(new Date(2026, 10, 2, 8, 0), 480, mail.CARE_EMAIL_SLOTS);   // clocks went back Nov 1
+  const w = clock.windowFor(new Date(2026, 10, 2, 8, 0), 480, [480, 960]);   // clocks went back Nov 1
   assert.strictEqual(w.start.toISOString(), '2026-11-01T21:00:00.000Z');   // 4 PM EST
   assert.strictEqual(w.end.toISOString(), '2026-11-02T13:00:00.000Z');     // 8 AM EST
 });
 
 await t('a send time stays open two hours, and nothing else is one', async () => {
-  const at = (h, m) => clock.currentSlot(new Date(2026, 9, 25, h, m), mail.CARE_EMAIL_SLOTS, 120);
+  const at = (h, m) => clock.currentSlot(new Date(2026, 9, 25, h, m), [480, 960], 120);
   assert.strictEqual(at(8, 0), 480);
   assert.strictEqual(at(9, 30), 480);
   assert.strictEqual(at(10, 0), null);

@@ -2,11 +2,11 @@
 -- Run once in the Supabase SQL editor, after care-emails.sql and after the
 -- care-emails function is deployed.
 --
--- Same rhythm as the Cares texts (cares-recap-schedule.sql): pg_cron calls the
--- function on the hour and the half hour, and the function checks the real
--- Columbus wall clock and does nothing unless it is 8:00 or 4:00 (or within two
--- hours after, if that send didn't go). A claim row per slot makes a repeat
--- firing harmless.
+-- Every minute, so a care update reaches the Care Team soon after it settles
+-- (user, 2026-10-26: "make sure the care emails are sent out as updates actively
+-- happen ... Only care TEXTS should be 8AM and 4PM"). Each run emails what
+-- changed since the last email, once the Care List has been quiet for ten minutes; a run with
+-- nothing new does nothing. The texts keep their own 8:00 / 4:00 schedule.
 --
 -- It authenticates with the same CARES_CRON_SECRET, taken from the Cares job's
 -- own call, so no secret is pasted here. Set up cares-recap-schedule.sql first.
@@ -20,7 +20,7 @@ begin
   end if;
   perform cron.unschedule('care-emails') where exists
     (select 1 from cron.job where jobname = 'care-emails');
-  perform cron.schedule('care-emails', '0,30 * * * *',
+  perform cron.schedule('care-emails', '* * * * *',
     replace(cmd, '/functions/v1/cares-recap', '/functions/v1/care-emails'));
 end $sched$;
 

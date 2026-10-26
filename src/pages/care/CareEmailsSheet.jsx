@@ -13,7 +13,8 @@ import './CareEmailsSheet.css';
 /*
  * Care emails (user, 2026-10-25: "Anytime there is a care update, can we send
  * a group email?" … "care emails are different from prayer list email"): the
- * care updates at 8 AM and 4 PM, to the Care Team email group, and a switch to
+ * care updates as they happen (user, 2026-10-26: "make sure the care emails are
+ * sent out as updates actively happen"), to the Care Team email group, and a switch to
  * send them. Each change is kept the moment it is made — there is nothing to
  * save.
  *
@@ -21,7 +22,7 @@ import './CareEmailsSheet.css';
  * right? It absolutely CANNOT. It goes to a separate care team"): there is no
  * group to pick, so nobody can point them at the Prayer List or any other
  * group. The sheet shows who is on Care Team; the group itself is made and
- * kept in Settings, under Email Groups. The database and the function hold to
+ * kept in Directory, under Groups. The database and the function hold to
  * Care Team as well.
  *
  * What goes out, and when: supabase/functions/care-emails.
@@ -66,7 +67,7 @@ export default function CareEmailsSheet({ onClose }) {
     tapSelect();
     if (!on && !(await confirmDialog({
       title: `Email care updates to ${CARE_TEAM}?`,
-      message: `${count} ${count === 1 ? 'person' : 'people'} on ${CARE_TEAM} will get every care update in full at 8 AM and 4 PM: `
+      message: `${count} ${count === 1 ? 'person' : 'people'} on ${CARE_TEAM} will get every care update in full, as it happens: `
         + 'who was added to care, visit and call notes, and changes.',
       confirmLabel: 'Send them care emails',
     }))) return;
@@ -98,28 +99,28 @@ export default function CareEmailsSheet({ onClose }) {
             <p className="pl-empty">Email groups aren’t set up yet. Run supabase/email-recap-schema.sql.</p>
           ) : !team ? (
             <p className="pl-empty">
-              They only ever go to an email group called <b>{CARE_TEAM}</b>, and there isn’t one yet. Make it in Settings,
-              under Email Groups, with just the people who should get them.
+              They only ever go to an email group called <b>{CARE_TEAM}</b>, and there isn’t one yet. Make it in Directory,
+              under Groups, with just the people who should get them.
             </p>
           ) : (<>
             <div className="ce-team">
               <b>{CARE_TEAM}</b>
               <span>{count} {count === 1 ? 'person' : 'people'}{count ? `: ${withEmail.map(r => r.name || r.email).join(', ')}` : ''}</span>
             </div>
-            {!count && <p className="sf-note">Nobody on {CARE_TEAM} has an email address yet. Add them in Settings, under Email Groups.</p>}
+            {!count && <p className="sf-note">Nobody on {CARE_TEAM} has an email address yet. Add them in Directory, under Groups.</p>}
 
             <div className={`ce-auto${on ? ' on' : ''}`}>
               <span className="ce-auto-label">
                 Care emails to {CARE_TEAM}
-                <span>8 AM and 4 PM</span>
+                <span>As care updates happen</span>
               </span>
-              <button type="button" role="switch" aria-checked={on} aria-label="Care emails at 8 AM and 4 PM"
+              <button type="button" role="switch" aria-checked={on} aria-label="Care emails as care updates happen"
                 className={`ce-switch${on ? ' on' : ''}`} onClick={flip} disabled={saving || (!on && !count)}><i /></button>
             </div>
 
             <p className="pl-from">
               <Icon d={P.mail} size={15} />
-              <span>From {CARE_EMAILS_FROM}, one email to everyone on {CARE_TEAM}. Never the Prayer List or any other group.</span>
+              <span>From {CARE_EMAILS_FROM}, each person on {CARE_TEAM} their own copy. Never the Prayer List or any other group.</span>
             </p>
           </>)}
 

@@ -1,27 +1,32 @@
 /*
- * What the care email says (user, 2026-10-25: "Anytime there is a care update,
+ * What a care email says (user, 2026-10-25: "Anytime there is a care update,
  * can we send a group email?" … "care emails are different from prayer list
  * email").
  *
- * The care updates since the last email, in full, the way the staff texts give
- * them (careDigest.ts): who was added to care, with why, where, admission and
- * surgery and their care note; every visit or call logged, with why they are in
- * care, where they are and what was written; and every record changed, with
- * what changed. Marked confidential, as the care updates emailed by hand were.
+ * Sent as care updates happen, not at 8 and 4 (user, 2026-10-26: "make sure the
+ * care emails are sent out as updates actively happen in the care system
+ * instead of 8AM and 4PM. Only care TEXTS should be 8AM and 4PM"): each email is
+ * what just changed — people added to care, visits and calls logged, records
+ * edited — in the same words the staff's care texts use for them (careDigest's
+ * renderAdded, renderUpdate and renderEdit; user: "The care texts and care
+ * emails should match"). The daily summary — who is still in hospital, today's
+ * appointments and surgeries — stays with the 8 AM and 4 PM texts. Marked
+ * confidential, as the care updates emailed by hand were.
  *
  * Pure functions, no network, so the wording can be checked in tests and in the
  * function's dry run without sending anything.
  */
 
-import { renderAdded, renderEdit, slotLabel, digestPeople } from './careDigest.ts';
+import { renderAdded, renderUpdate, renderEdit, digestPeople } from './careDigest.ts';
 
 /* The only email group the care emails go to — never the Prayer List or any other (user,
    2026-10-26: "It absolutely CANNOT. It goes to a separate care team"). The database holds the
    setting to it too (care-emails.sql). */
 export const CARE_TEAM = 'Care Team';
 
-/* Local minutes past midnight: 8:00 AM and 4:00 PM, the staff texts' times. */
-export const CARE_EMAIL_SLOTS = [8 * 60, 16 * 60];
+/* An email waits until the Care List has gone this long without a new change, so a burst — someone
+   added and visits logged a minute apart, a record saved twice — goes as one email. */
+export const SETTLE_MS = 10 * 60 * 1000;   // user, 2026-10-26: "Change this to quiet for at least 10 minutes"
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -30,55 +35,49 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 /* The texts' lines start "- "; an email list has its own bullets. */
 const bare = (line: string) => clean(line).replace(/^-\s*/, '');
 
-/*
- * "Mary Smith (Hospitalized · Piedmont Columbus, Rm 412) — Visit by Pastor Lee: Going home Friday."
- *
- * More than the text gives (that leaves out how it came in and who logged it, to stay short on a
- * phone): an email has the room, and the group reading it may want to know whom to ask.
- */
-export function careUpdateLine(u: { name?: string; category?: string; where?: string; type?: string; by?: string; notes?: string }) {
-  const about = [clean(u.category), clean(u.where)].filter(Boolean).join(' · ');
-  const how = [clean(u.type), clean(u.by) ? `by ${clean(u.by)}` : ''].filter(Boolean).join(' ');
-  return `${clean(u.name) || 'Unknown'}${about ? ` (${about})` : ''}${how ? ` — ${how}` : ''}: ${clean(u.notes)}`;
+/* "Mary Smith", "Mary Smith and Carl Ott", "Mary Smith, Carl Ott and 2 more". */
+function whoLine(names: string[]) {
+  if (names.length <= 2) return names.join(' and ');
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
 }
 
 /*
- * The email for one send. `day` is the church's wall clock (churchClock.wallClock), `slot` the
- * send time, `group` the email group it goes to. Null when nothing changed.
+ * The email for one stretch of changes. `at` is the church's wall clock when it goes
+ * (churchClock.wallClock), `group` the email group it goes to. Null when nothing changed.
  */
-export function careEmail({ added = [], updates = [], edited = [], day, slot, group = '' }: {
-  added?: any[]; updates?: any[]; edited?: any[]; day: Date; slot: number; group?: string;
+export function careEmail({ added = [], updates = [], edited = [], at, group = '' }: {
+  added?: any[]; updates?: any[]; edited?: any[]; at: Date; group?: string;
 }) {
   if (!added.length && !updates.length && !edited.length) return null;
 
-  const short = day.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-  const long = day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  const at = slotLabel(slot);
-  const subject = `Care updates — ${short}, ${at}`;
   const sections = [
-    { title: 'Added to care', lines: added.map(m => bare(renderAdded(m))) },
-    { title: 'Visits and calls', lines: updates.map(careUpdateLine) },
-    { title: 'Changes', lines: edited.map(e => bare(renderEdit(e))) },
-  ].filter(s => s.lines.length);
+    { title: 'Added', items: added.map(m => bare(renderAdded(m))) },
+    { title: 'Updates', items: updates.map(u => bare(renderUpdate(u))) },
+    { title: 'Edited', items: edited.map(e => bare(renderEdit(e))) },
+  ].filter(s => s.items.length);
+  const people = digestPeople({ added, updates, edited });
+  const when = `${at.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}, `
+    + at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const subject = `Care update — ${whoLine(people) || 'the Care List'}`;
   const closing = `Confidential pastoral care information${clean(group) ? ` for ${clean(group)}` : ''}. Please don't forward it.`;
 
   const text = [
-    `Care updates — ${long}, ${at}`,
-    ...sections.map(s => `${s.title.toUpperCase()}\n${s.lines.map(l => `• ${l}`).join('\n')}`),
+    `Care update — ${when}`,
+    ...sections.map(s => [s.title.toUpperCase(), ...s.items.map(l => `• ${l}`)].join('\n')),
     `${closing}\n\nBethesda Baptist Church`,
   ].join('\n\n');
 
   const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
     + `<meta name="color-scheme" content="light dark"><title>${esc(subject)}</title></head>`
     + '<body style="margin:0;padding:24px;font-family:-apple-system,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#0B1B2B">'
-    + '<p style="margin:0 0 2px;font-size:22px;font-weight:700">Care updates</p>'
-    + `<p style="margin:0 0 20px;color:#5B6B7B">${esc(`${long}, ${at}`)}</p>`
+    + '<p style="margin:0 0 2px;font-size:22px;font-weight:700">Care update</p>'
+    + `<p style="margin:0 0 20px;color:#5B6B7B">${esc(when)}</p>`
     + sections.map(s => `<p style="margin:0 0 6px;font-weight:600">${esc(s.title)}</p>`
       + '<ul style="margin:0 0 20px;padding-left:20px">'
-      + s.lines.map(l => `<li style="margin:0 0 6px">${esc(l)}</li>`).join('')
+      + s.items.map(l => `<li style="margin:0 0 6px">${esc(l)}</li>`).join('')
       + '</ul>').join('')
     + `<p style="margin:0 0 4px;font-size:14px;color:#5B6B7B">${esc(closing)}</p>`
     + '<p style="margin:0;font-size:14px;color:#5B6B7B">Bethesda Baptist Church</p></body></html>';
 
-  return { subject, text, html, people: digestPeople({ added, updates, edited }).length };
+  return { subject, text, html, people: people.length };
 }

@@ -1,16 +1,17 @@
 -- ════════════════════════════════════════════════════════════
--- Care emails, twice a day (user, 2026-10-25: "Anytime there is a care update,
--- can we send a group email?" … "care emails are different from prayer list
--- email"): at 8:00 AM and 4:00 PM, the care updates since the last one — people
--- added to care, visits and calls logged, records changed — in full, to the
--- Care Team email group and no other, all on the same email, from
--- cares@bethesdaupdates.app.
+-- Care emails, as care updates happen (user, 2026-10-25: "Anytime there is a
+-- care update, can we send a group email?"; 2026-10-26: "make sure the care
+-- emails are sent out as updates actively happen in the care system instead of
+-- 8AM and 4PM. Only care TEXTS should be 8AM and 4PM"): people added to care,
+-- visits and calls logged, records changed, to the Care Team email group and no
+-- other, all on the same email, from cares@bethesdaupdates.org.
 --
---   care_email_settings  one row: on or off, and the group — only ever Care
---                        Team. Switched from Care emails on the Care List. Off
---                        until someone turns it on.
---   care_email_sends     one row per 8:00 / 4:00 actually sent, so a retry
---                        never emails the group twice.
+--   care_email_settings  one row: on or off, the group — only ever Care Team —
+--                        and sent_through, where the last email stopped.
+--                        Switched from Care emails on the Care List. Off until
+--                        someone turns it on.
+--   care_email_sends     one row per email sent: what it covered up to, and
+--                        how many got it.
 --
 -- The sending is supabase/functions/care-emails; its schedule is
 -- care-emails-schedule.sql. Safe to run twice.
@@ -61,6 +62,7 @@ alter table care_email_settings drop constraint if exists care_email_settings_ca
 alter table care_email_settings add constraint care_email_settings_care_team_only
   check (group_name is null or group_name = 'Care Team');
 
+
 alter table care_email_settings enable row level security;
 
 drop policy if exists "staff read care emails"     on care_email_settings;
@@ -73,7 +75,7 @@ create policy "senders change care emails" on care_email_settings for update
 
 create table if not exists care_email_sends (
   sent_on     date    not null,
-  slot        integer not null,          -- local minutes past midnight: 480 (8:00) / 960 (4:00)
+  slot        integer not null,          -- local minutes past midnight it covered up to
   sent_at     timestamptz default now(),
   group_name  text,
   recipients  integer,
@@ -87,6 +89,16 @@ drop policy if exists "staff read care email sends" on care_email_sends;
 create policy "staff read care email sends" on care_email_sends for select
   using ((select public.is_active_staff()));
 -- Writes happen from the edge function with the service role, which bypasses RLS.
+
+-- Where the last email stopped. The function emails what changed after it, then moves it on —
+-- only if it is still where the function found it, so two runs never send the same change. It
+-- starts where the last 8:00 / 4:00 email stopped, so nothing between is missed; with none, now.
+alter table care_email_settings add column if not exists sent_through timestamptz;
+update care_email_settings set sent_through = coalesce(
+  sent_through,
+  (select max((sent_on + make_interval(mins => slot))::timestamp at time zone 'America/New_York') from care_email_sends),
+  now()
+) where id = 1;
 
 -- What has gone out:
 --   select * from care_email_sends order by sent_on desc, slot desc limit 20;
