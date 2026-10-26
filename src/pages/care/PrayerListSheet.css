@@ -25,7 +25,8 @@
 .pl-row-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
 .pl-row-tools { flex: none; display: flex; align-items: center; gap: 2px; }
 /* A note folded away: the row opens it, and a mark says it's there. */
-.pl-row.noted { cursor: pointer; }
+.pl-row.noted, .pl-row.on { cursor: pointer; }
+.pl-row.on .pl-line-input { cursor: text; }
 .pl-row.noted:hover { background: #EEF2F7; }
 .pl-row.extra.noted:hover { background: #E2E8EF; }
 .pl-note-mark {

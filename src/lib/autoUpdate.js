@@ -8,6 +8,7 @@
 // the entry isn't a hashed /assets/index-*.js file.
 
 const ENTRY_RE = /\/assets\/index-[^"']+\.js/;
+const TRIED = 'pillar.updateReload';   // the build this tab last reloaded for
 let running = null;   // the bundle we booted with
 
 function entryFrom(html) {
@@ -23,7 +24,15 @@ async function check() {
     const res = await fetch('/index.html?ts=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) return;
     const latest = entryFrom(await res.text());
-    if (latest && latest !== running) window.location.reload();
+    if (!latest || latest === running) return;
+    /* Once per new build. If this tab already reloaded for it and still came back on the old one
+       (a cache in between), wait for the next check or deploy instead of reloading again and
+       again — a reload loop looks like a blank white screen. */
+    let tried = '';
+    try { tried = sessionStorage.getItem(TRIED) || ''; } catch { /* private mode */ }
+    if (tried === latest) return;
+    try { sessionStorage.setItem(TRIED, latest); } catch { /* private mode */ }
+    window.location.reload();
   } catch { /* offline or blocked — try again next tick */ }
 }
 

@@ -195,6 +195,21 @@ export default function PrayerListSheet({ members: given, onClose }) {
   function foldNote(p) {
     setOpen(o => ({ ...o, [p.id]: false }));
   }
+  /* Pressing the row toggles its note: open, it folds (user, 2026-10-26: "if box is extended and
+     user clicks the same box that it collapses"); folded with a note, it opens. Whether it was open
+     is taken at the press, because the press itself takes the cursor out of the note and folds it
+     before the click arrives — without this, that click would open it straight back up. */
+  const pressed = useRef(null);
+  function pressRow(e, p) {
+    pressed.current = e.target.closest('button, input') ? null : { id: p.id, open: !!open[p.id] };
+  }
+  function clickRow(e, p) {
+    const was = pressed.current;
+    pressed.current = null;
+    if (!was || was.id !== p.id || e.target.closest('button, input')) return;
+    if (was.open) { foldNote(p); document.getElementById(`pl-note-${p.id}`)?.blur(); }
+    else if (hasNote(p)) addNote(p);
+  }
   function removeNote(p) {
     tapSelect();
     setOpen(o => ({ ...o, [p.id]: false }));
@@ -395,7 +410,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
                     <div key={p.id} style={{ order: i }}
                       className={`pl-row${p.extra ? ' extra' : ''}${open[p.id] ? ' on' : ''}${!open[p.id] && hasNote(p) ? ' noted' : ''}`}
                       ref={el => { if (el) rowEls.current.set(p.id, el); else rowEls.current.delete(p.id); }}
-                      onClick={e => { if (!open[p.id] && hasNote(p) && !e.target.closest('button, input')) addNote(p); }}>
+                      onMouseDown={e => pressRow(e, p)} onClick={e => clickRow(e, p)}>
                       <div className="pl-row-top">
                         <span className="pl-name">{p.name}</span>
                         <span className="pl-row-tools">

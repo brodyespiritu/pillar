@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';
+import CrashScreen from './components/CrashScreen';
 import Dialogs from './components/Dialogs';
 import SaveFlash from './components/SaveFlash';
 import { startAutoUpdate } from './lib/autoUpdate';
@@ -15,13 +16,15 @@ startAutoUpdate();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <App />
-        <Dialogs />
-        <SaveFlash />
-      </AuthProvider>
-    </BrowserRouter>
+    <CrashScreen>
+      <BrowserRouter>
+        <AuthProvider>
+          <App />
+          <Dialogs />
+          <SaveFlash />
+        </AuthProvider>
+      </BrowserRouter>
+    </CrashScreen>
   </React.StrictMode>,
 );
 
