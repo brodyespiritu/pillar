@@ -11,11 +11,11 @@ import {
 } from '../../lib/emailGroups';
 import {
   fetchGroups as fetchTextGroups, fetchMemberships, fetchContacts, addGroup as addTextGroup,
-  renameGroup as renameTextGroup, deleteGroup as deleteTextGroup, addToTextGroup,
+  renameGroup as renameTextGroup, deleteGroup as deleteTextGroup, addToTextGroup, removeFromTextGroup,
 } from '../../lib/broadcast';
 import { NEW_GROUP } from '../../lib/consent';
 import {
-  fetchChurchMembers, allGroups, inGroup, initials, addToGroup, renameDirectoryGroup, clearDirectoryGroup, DEACON_GROUP,
+  fetchChurchMembers, allGroups, inGroup, initials, addToGroup, removeFromGroup, renameDirectoryGroup, clearDirectoryGroup, DEACON_GROUP,
 } from '../../lib/members';
 import { CARE_TEAM } from '../../lib/careEmails';
 import { fetchScheduledPrayer, whenLabel } from '../../lib/scheduledEmails';
@@ -39,8 +39,10 @@ import './ChurchGroups.css';
  * members are still kept apart (step 1 of bringing them together), so the
  * same group can hold different people in each; this is where that shows.
  *
- * Groups are made only here, and members added to them in Edit; someone can be
- * taken off an email list here with the × beside them. The App's groups
+ * Groups are made only here, and members added to them in Edit. Pointing at
+ * anyone shows an × that takes them out of the group — off every one of its
+ * lists they're on (user, 2026-10-26: "this is for all church groups. Its not
+ * just for emails"). The App's groups
  * (classes and ministries shown in the church app) are a different thing and
  * stay under App.
  *
@@ -68,31 +70,38 @@ const KEPT = new Set([lower(CARE_TEAM), 'greeters', lower(DEACON_GROUP)]);
 const nPeople = n => `${n} ${n === 1 ? 'person' : 'people'}`;
 const and = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-/* Everyone in a group, once each: matched across its lists by email, phone, or name. */
+/* Everyone in a group, once each: matched across its lists by email, phone, or
+   name, with what puts them on each list — their email rows, their texting
+   contacts, their Directory entries — so they can be taken off again. */
 function peopleIn(g, data) {
   const people = [];
-  const put = (name, email, phone, on, extra = {}) => {
+  const put = (name, email, phone, on, from = {}) => {
     const e = lower(email), p = last10(phone), n = lower(name);
     let x = people.find(y => (e && y.emails.has(e)) || (p.length === 10 && y.phones.has(p)) || (n && lower(y.name) === n));
     if (!x) {
       /* Keyed by who they are, not where they fall, so adding someone doesn't
          make everyone after them look new. */
       const key = e ? `e:${e}` : p.length === 10 ? `p:${p}` : n ? `n:${n}` : `${on}-${people.length}`;
-      x = { key, name: String(name || '').trim(), emails: new Set(), phones: new Set(), email: '', phone: '', on: new Set() };
+      x = {
+        key, name: String(name || '').trim(), emails: new Set(), phones: new Set(), email: '', phone: '', on: new Set(),
+        emailRows: [], contactIds: [], members: [],
+      };
       people.push(x);
     }
     if (e) { x.emails.add(e); x.email ||= String(email).trim(); }
     if (p.length === 10) { x.phones.add(p); x.phone ||= phone; }
     if (!x.name && name) x.name = String(name).trim();
     x.on.add(on);
-    Object.assign(x, extra);
+    if (from.emailRow) x.emailRows.push(from.emailRow);
+    if (from.contactId) x.contactIds.push(from.contactId);
+    if (from.member) x.members.push(from.member);
   };
   if (g.directory) {
-    for (const m of data.directory.filter(m => inGroup(m, g.directory.name))) put(m.name, m.email, m.phone, 'directory');
+    for (const m of data.directory.filter(m => inGroup(m, g.directory.name))) put(m.name, m.email, m.phone, 'directory', { member: m });
   }
   if (g.texting) {
     const ids = new Set(data.memberships.filter(x => x.group_id === g.texting.id).map(x => x.contact_id));
-    for (const c of data.contacts.filter(c => ids.has(c.id))) put(c.name, '', c.phone, 'texting');
+    for (const c of data.contacts.filter(c => ids.has(c.id))) put(c.name, '', c.phone, 'texting', { contactId: c.id });
   }
   if (g.email) {
     for (const r of data.email.groups[g.email.name] || []) put(r.name, r.email, '', 'email', { emailRow: r });
@@ -142,10 +151,15 @@ export default function ChurchGroupsPage() {
 
   const group = groups.find(g => g.name === picked) || null;
   const editGroup = editing ? groups.find(g => g.name === editing) || null : null;
-  /* A wide screen opens on the first group; a phone starts on the list. */
+  /* A wide screen opens on the first group, and goes back to it when the one
+     open is gone (its last member taken out); a phone starts on the list. Not
+     while a save is still landing (a renamed group is briefly under neither
+     name), nor while a new Directory group waits in its editor for its first
+     member. */
   useEffect(() => {
-    if (!picked && groups.length && window.matchMedia?.('(min-width: 901px)').matches) setPicked(groups[0].name);
-  }, [groups, picked]);
+    if (!groups.length || busy || directoryGroup || !window.matchMedia?.('(min-width: 901px)').matches) return;
+    if (!picked || !groups.some(g => g.name === picked)) setPicked(groups[0].name);
+  }, [groups, picked, busy, directoryGroup]);
 
   const taken = making && groups.some(g => lower(g.name) === lower(making.name));
 
@@ -247,14 +261,14 @@ export default function ChurchGroupsPage() {
       if (p.adds.includes('texting')) steps.push(await addToTextGroup(g.texting.id, p.contact.id));
       if (p.adds.includes('directory')) steps.push(await addToGroup(p.member, listName('directory')));
     }
-    setBusy(false);
     await load();
     const failed = steps.find(r => r?.error)?.error;
-    if (failed) return `Not everything saved: ${failed.message}`;
+    if (failed) { setBusy(false); return `Not everything saved: ${failed.message}`; }
 
     if (renamed && g.email && lastGroup() === g.email.name) rememberGroup(name);
     setEditing('');
     pick(name);
+    setBusy(false);
     flashSaved(adding.length ? `${adding.length} added to ${name}` : 'Saved');
     return null;
   }
@@ -370,7 +384,7 @@ export default function ChurchGroupsPage() {
             {/* ── Who is in it ── */}
             {group && (
               <section className="cg-detail" aria-label={group.name}>
-                <GroupDetail key={group.name} group={group} busy={busy} reload={load}
+                <GroupDetail key={group.name} group={group} isAdmin={isAdmin} busy={busy} reload={load}
                   onBack={() => { setCameBack(true); setPicked(''); }}
                   onEdit={() => setEditing(group.name)}
                   onDelete={!KEPT.has(lower(group.name)) && (!group.directory || isAdmin) ? () => removeGroup(group) : null} />
@@ -395,7 +409,7 @@ export default function ChurchGroupsPage() {
   );
 }
 
-function GroupDetail({ group, busy, reload, onBack, onEdit, onDelete }) {
+function GroupDetail({ group, isAdmin, busy, reload, onBack, onEdit, onDelete }) {
   const [q, setQ] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -413,17 +427,26 @@ function GroupDetail({ group, busy, reload, onBack, onEdit, onDelete }) {
     : group.people;
   const count = kind => group.people.filter(p => p.on.has(kind)).length;
 
+  /* The lists someone can be taken off here: all of them, but the Directory
+     group only by an admin, as only an admin adds to it. */
+  const removable = p => [...p.on].filter(k => k !== 'directory' || isAdmin);
+
   async function takeOff(p) {
-    if (!(await confirmDialog({
-      title: `Take ${p.name} off the ${group.name} email list?`,
-      confirmLabel: 'Take off',
-    }))) return;
+    if (!(await confirmDialog({ title: `Remove ${p.name} from ${group.name}?`, confirmLabel: 'Remove' }))) return;
+    const lists = removable(p);
+    const gone = lists.length === p.on.size;            // out of the group altogether: the row folds away
     setWorking(true); setError('');
-    /* Someone only on the email list folds away; someone on another list too
-       stays, and just loses their Email tag. */
-    if (p.on.size === 1) setLeaving(p.key);
-    const [{ error: err }] = await Promise.all([removeGroupEmail(p.emailRow.id), wait(p.on.size === 1 ? FOLD_MS : 0)]);
-    if (err) { setLeaving(''); setWorking(false); setError(`Couldn't take ${p.name} off: ${err.message}`); return; }
+    if (gone) setLeaving(p.key);
+    const [results] = await Promise.all([
+      Promise.all([
+        ...(lists.includes('email') ? p.emailRows.map(r => removeGroupEmail(r.id)) : []),
+        ...(lists.includes('texting') ? p.contactIds.map(id => removeFromTextGroup(group.texting.id, id)) : []),
+        ...(lists.includes('directory') ? p.members.map(m => removeFromGroup(m, group.directory.name)) : []),
+      ]),
+      wait(gone ? FOLD_MS : 0),
+    ]);
+    const err = results.find(r => r?.error)?.error;
+    if (err) { setLeaving(''); setWorking(false); setError(`Couldn't remove ${p.name}: ${err.message}`); await reload(); return; }
     await reload(); setLeaving(''); setWorking(false);
   }
   /* Everything else the group can do, in the ⋯ */
@@ -478,9 +501,9 @@ function GroupDetail({ group, busy, reload, onBack, onEdit, onDelete }) {
                 ))}
               </span>
             )}
-            {p.emailRow && (
+            {removable(p).length > 0 && (
               <button type="button" className="cg-remove" disabled={working} onClick={() => takeOff(p)}
-                aria-label={`Take ${p.name} off the ${group.name} email list`} title="Take off the email list">
+                aria-label={`Remove ${p.name} from ${group.name}`} title={`Remove from ${group.name}`}>
                 <Icon d={P.close} size={15} />
               </button>
             )}

@@ -70,9 +70,12 @@ export async function fetchMemberships() {
   const { data } = await supabase.from('sms_group_members').select('*');
   return data || [];
 }
-/* One contact into one group, leaving their other groups as they are. */
+/* One contact into, or out of, one group, leaving their other groups as they are. */
 export async function addToTextGroup(groupId, contactId) {
   return supabase.from('sms_group_members').insert({ group_id: groupId, contact_id: contactId });
+}
+export async function removeFromTextGroup(groupId, contactId) {
+  return supabase.from('sms_group_members').delete().eq('group_id', groupId).eq('contact_id', contactId);
 }
 /*
  * New is a consent state, not a group somebody assigns, so it is left alone
