@@ -6,6 +6,12 @@
 --                       emailed prayer list beside their name. Saved from the
 --                       Email Prayer List card.
 --
+--   care_prayer_hidden  people in care left off the prayer list (user, 2026-10-26:
+--                       "add the ability to delete people from tbe prayer list but
+--                       it SHOULD NOT remove them from care system"). A row keeps
+--                       them off the emailed list; their care record is never
+--                       touched. Put back from the same card.
+--
 --   care_prayer_extras  people on the prayer list who are not on the Care List
 --                       (user, 2026-10-21: "add someone to Prayer list that
 --                       might not be on care list"), each with a note of their
@@ -50,4 +56,19 @@ drop policy if exists "staff write prayer extras" on care_prayer_extras;
 create policy "staff read prayer extras" on care_prayer_extras for select
   using ((select public.is_active_staff()));
 create policy "staff write prayer extras" on care_prayer_extras for all
+  using ((select public.is_active_staff())) with check ((select public.is_active_staff()));
+
+create table if not exists care_prayer_hidden (
+  member_id   uuid primary key references care_members(id) on delete cascade,
+  hidden_by   uuid references auth.users(id) on delete set null,
+  hidden_at   timestamptz not null default now()
+);
+
+alter table care_prayer_hidden enable row level security;
+
+drop policy if exists "staff read prayer hidden"  on care_prayer_hidden;
+drop policy if exists "staff write prayer hidden" on care_prayer_hidden;
+create policy "staff read prayer hidden" on care_prayer_hidden for select
+  using ((select public.is_active_staff()));
+create policy "staff write prayer hidden" on care_prayer_hidden for all
   using ((select public.is_active_staff())) with check ((select public.is_active_staff()));

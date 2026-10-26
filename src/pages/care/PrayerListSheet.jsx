@@ -13,6 +13,7 @@ import DateField from '../../components/DateField';
 import TimeField from '../../components/TimeField';
 import {
   prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras,
+  fetchPrayerHidden, savePrayerHidden,
   prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
 } from '../../lib/prayerList';
 import '../care/Modal.css';
@@ -62,6 +63,13 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const [saved, setSaved] = useState({});              // id → their note as saved (people in care)
   const [extras, setExtras] = useState([]);            // people added by hand: [{ id, name }]
   const [savedExtras, setSavedExtras] = useState([]);  // them as saved: [{ id, name, note }]
+  /* People in care left off the prayer list — off the email only, never out of care (user,
+     2026-10-26: "add the ability to delete people from tbe prayer list but it SHOULD NOT remove
+     them from care system"). Taken off with the × like anyone added by hand, put back from
+     under the list, and kept with Save like the rest. */
+  const [hidden, setHidden] = useState(() => new Set());         // member ids, as it stands here
+  const [savedHidden, setSavedHidden] = useState(() => new Set());
+  const [hiddenMissing, setHiddenMissing] = useState(false);
   const [adding, setAdding] = useState('');            // the name in the add bar
   const [notes, setNotes] = useState({});              // id → their note as it stands here
   const [open, setOpen] = useState({});                // id → their note field showing
@@ -89,8 +97,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
     let live = true;
     (async () => {
       /* Fresh from the database, so someone added a minute ago is on it. */
-      const [fresh, g, pn, px, sc] = await Promise.all([
-        fetchMembers(), fetchEmailGroups(), fetchPrayerNotes(), fetchPrayerExtras(), fetchScheduledPrayer(),
+      const [fresh, g, pn, px, sc, ph] = await Promise.all([
+        fetchMembers(), fetchEmailGroups(), fetchPrayerNotes(), fetchPrayerExtras(), fetchScheduledPrayer(), fetchPrayerHidden(),
       ]);
       if (!live) return;
       setScheduled(sc);
@@ -102,6 +110,9 @@ export default function PrayerListSheet({ members: given, onClose }) {
       setNotes(all);
       setOpen(Object.fromEntries(Object.keys(all).map(id => [id, true])));
       setNotesMissing(pn.missing || px.missing);
+      setHidden(new Set(ph.ids));
+      setSavedHidden(new Set(ph.ids));
+      setHiddenMissing(ph.missing);
       setGroups(g.groups || {});
       setMissing(!!g.missing);
       const names = Object.keys(g.groups || {});
@@ -111,14 +122,21 @@ export default function PrayerListSheet({ members: given, onClose }) {
     return () => { live = false; };
   }, []);
 
-  const people = useMemo(() => prayerPeople(members), [members]);
+  const inCare = useMemo(() => prayerPeople(members), [members]);
+  const people = useMemo(() => inCare.filter(p => !hidden.has(p.id)), [inCare, hidden]);
+  const leftOff = useMemo(() => inCare.filter(p => hidden.has(p.id)), [inCare, hidden]);
   /* Everyone on the list: the people in care, then the ones added by hand. */
   const everyone = useMemo(() => [...people, ...extras.map(x => ({ ...x, extra: true }))], [people, extras]);
   const lines = useMemo(() => everyone.map(p => prayerLine(p, notes[p.id])), [everyone, notes]);
   /* What has changed here and not been saved: notes, and who was added or taken off. */
-  const unsaved = people.filter(p => (notes[p.id] || '').trim() !== (saved[p.id] || '').trim());
+  const unsaved = inCare.filter(p => (notes[p.id] || '').trim() !== (saved[p.id] || '').trim());
   const extraChanges = prayerExtrasDiff(savedExtras, extras.map(x => ({ ...x, note: notes[x.id] || '' })));
-  const changes = unsaved.length + extraChanges.added.length + extraChanges.changed.length + extraChanges.removed.length;
+  const hiddenChanges = {
+    hide: [...hidden].filter(id => !savedHidden.has(id)),
+    show: [...savedHidden].filter(id => !hidden.has(id)),
+  };
+  const changes = unsaved.length + extraChanges.added.length + extraChanges.changed.length + extraChanges.removed.length
+    + hiddenChanges.hide.length + hiddenChanges.show.length;
   /* The list as it is laid out: everyone, then the add bar. */
   const cells = [...everyone.map((p, i) => ({ p, i })), { p: null, i: everyone.length }];
   const addName = cleanName(adding);
@@ -153,6 +171,17 @@ export default function PrayerListSheet({ members: given, onClose }) {
     /* They take the bar's place, and the bar moves to the other column. */
     setTimeout(() => addRef.current?.focus({ preventScroll: true }));
   }
+  /* Off the prayer list: someone added by hand is gone from it; someone in care
+     is only left off, and stays in care. */
+  function takeOff(p) {
+    if (p.extra) return removeExtra(p);
+    tapSelect();
+    setHidden(h => new Set(h).add(p.id));
+  }
+  function putBack(p) {
+    tapSelect();
+    setHidden(h => { const n = new Set(h); n.delete(p.id); return n; });
+  }
   function removeExtra(p) {
     tapSelect();
     setExtras(x => x.filter(e => e.id !== p.id));
@@ -160,19 +189,23 @@ export default function PrayerListSheet({ members: given, onClose }) {
     setNotes(n => ({ ...n, [p.id]: '' }));
   }
 
-  async function save() {
-    if (!changes || saving) return;
+  /* true once nothing is left unsaved. */
+  async function save({ quiet = false } = {}) {
+    if (!changes) return true;
+    if (saving || notesMissing) return false;
     setSaving(true); setError('');
     const a = unsaved.length
       ? await savePrayerNotes(unsaved.map(p => ({ id: p.id, note: notes[p.id] || '' })), user?.id)
       : { error: null };
-    const { error: err } = a.error ? a : await savePrayerExtras(extraChanges, user?.id);
+    const b = a.error ? a : await savePrayerExtras(extraChanges, user?.id);
+    const { error: err } = b.error || hiddenMissing ? b : await savePrayerHidden(hiddenChanges, user?.id);
     setSaving(false);
-    if (err) { tapFailed(); return setError(`Couldn't save the list: ${err.message}`); }
-    setSaved(Object.fromEntries(people.filter(p => (notes[p.id] || '').trim()).map(p => [p.id, notes[p.id].trim()])));
+    if (err) { tapFailed(); setError(`Couldn't save the list: ${err.message}`); return false; }
+    setSaved(Object.fromEntries(inCare.filter(p => (notes[p.id] || '').trim()).map(p => [p.id, notes[p.id].trim()])));
+    setSavedHidden(new Set(hidden));
     setSavedExtras(extras.map(x => ({ ...x, note: (notes[x.id] || '').trim() })));
-    tapSaved();
-    flashSaved('Prayer list saved');
+    if (!quiet) { tapSaved(); flashSaved('Prayer list saved'); }
+    return true;
   }
 
   /* Kept as it reads now, dated for the day it goes; one email to each person on the group then. */
@@ -187,6 +220,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
     });
     if (!ok) return;
     tapConfirm();
+    /* The list goes as it is here, and is kept that way: someone taken off stays off next time. */
+    if (!notesMissing && !(await save({ quiet: true }))) return;
     setSending(true); setError('');
     const { error: err } = await schedulePrayerEmail({
       sendAt: at, group, subject: prayerSubject(sendAt), text, html: prayerHtml(lines, { sender }),
@@ -239,6 +274,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
     });
     if (!ok) return;
     tapConfirm();
+    /* The list goes as it is here, and is kept that way: someone taken off stays off next time. */
+    if (!notesMissing && !(await save({ quiet: true }))) return;
     setSending(true); setError(''); setResult(null);
     setProgress({ done: 0, total: targets.length, sent: 0, failed: 0 });
     try {
@@ -309,7 +346,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
             <p className="gf-q">Who are we praying for?</p>
             <p className="sf-note">Everyone on the Care List, by name. Add a note to say more, or add someone who isn’t on it.</p>
             {notesMissing && <p className="pl-why">The list can’t be saved until supabase/care-prayer-notes.sql has been run.</p>}
-            {people.length === 0 && <p className="pl-empty">Nobody is on the Care List right now.</p>}
+            {inCare.length === 0 && <p className="pl-empty">Nobody is on the Care List right now.</p>}
             <div className="pl-list">
               {/* Two columns, filled across (1 2 / 3 4 …), each stacking on its own.
                   On a phone they fold into one, and `order` keeps it 1 2 3 4. */}
@@ -327,8 +364,9 @@ export default function PrayerListSheet({ members: given, onClose }) {
                               <Icon d={P.plus} size={14} />Add note
                             </button>
                           )}
-                          {p.extra && (
-                            <button type="button" className="pl-person-x" onClick={() => removeExtra(p)} aria-label={`Take ${p.name} off the prayer list`}>
+                          {(p.extra || !hiddenMissing) && (
+                            <button type="button" className="pl-person-x" onClick={() => takeOff(p)}
+                              aria-label={`Take ${p.name} off the prayer list`} title="Take off the prayer list">
                               <Icon d={P.close} size={14} />
                             </button>
                           )}
@@ -360,6 +398,19 @@ export default function PrayerListSheet({ members: given, onClose }) {
               ))}
             </div>
             {alreadyOn && <p className="pl-why">{alreadyOn.name} is already on the list.</p>}
+            {leftOff.length > 0 && (
+              <div className="pl-off">
+                <span className="pl-off-label">Left off the list</span>
+                <div className="pl-off-set">
+                  {leftOff.map(p => (
+                    <button key={p.id} type="button" className="pl-off-pill" onClick={() => putBack(p)}
+                      aria-label={`Put ${p.name} back on the prayer list`} title="Put back on the prayer list">
+                      {p.name}<Icon d={P.plus} size={14} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </>) : (<>
             <p className="gf-q">Who gets it?</p>
             {groups === null ? (
@@ -420,7 +471,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
           </>) : step === 0 ? (<>
             <span className="pl-foot-note">{changes ? `${changes} not saved` : ''}</span>
             <button className="btn-ghost" onClick={close} disabled={sending}>Cancel</button>
-            <button className="btn-ghost" onClick={save} disabled={!changes || saving || notesMissing}>
+            <button className="btn-ghost" onClick={() => save()} disabled={!changes || saving || notesMissing}>
               {saving ? 'Saving…' : 'Save'}
             </button>
             <button className="btn-primary" onClick={() => setStep(1)} disabled={!everyone.length}>Next</button>

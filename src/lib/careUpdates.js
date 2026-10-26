@@ -13,7 +13,12 @@ import { sendMessage } from './email';
  * staff member who sent it.
  */
 
-export const canSendCareUpdates = profile => profile?.permissions?.careUpdates === true;
+/* An admin, or staff given "Email the prayer list" — the same rule as can_send_care_updates()
+   in care-emails.sql. Admins were left out here, so an admin without the box ticked never saw
+   the button the database would have let them use (user, 2026-10-26: "barbara doesnt see the
+   email prayer list button"). */
+export const canSendCareUpdates = profile => profile?.active !== false
+  && (/admin/i.test(String(profile?.role || '')) || profile?.permissions?.careUpdates === true);
 
 const SEND_GAP_MS = 500;      // Resend takes at most two a second
 const RETRIES = 1;

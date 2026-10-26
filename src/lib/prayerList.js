@@ -44,6 +44,29 @@ export async function savePrayerNotes(changes, userId) {
   return { error: null };
 }
 
+/* The people in care left off the prayer list — off the email only; they stay in
+   care. A Set of member ids. `missing` until care-prayer-notes.sql has run again. */
+export async function fetchPrayerHidden() {
+  const { data, error } = await supabase.from('care_prayer_hidden').select('member_id');
+  if (error) return { ids: new Set(), missing: /relation|does not exist|schema cache/i.test(error.message || '') };
+  return { ids: new Set((data || []).map(r => r.member_id)), missing: false };
+}
+
+/* Who was taken off, and who was put back. */
+export async function savePrayerHidden({ hide = [], show = [] }, userId) {
+  if (hide.length) {
+    const { error } = await supabase.from('care_prayer_hidden').upsert(
+      hide.map(id => ({ member_id: id, hidden_by: userId || null, hidden_at: new Date().toISOString() })),
+      { onConflict: 'member_id' });
+    if (error) return { error };
+  }
+  if (show.length) {
+    const { error } = await supabase.from('care_prayer_hidden').delete().in('member_id', show);
+    if (error) return { error };
+  }
+  return { error: null };
+}
+
 /* Everyone added by hand, [{ id, name, note }], in the order they were added. */
 export async function fetchPrayerExtras() {
   const { data, error } = await supabase.from('care_prayer_extras').select('id, name, note').order('created_at');

@@ -70,6 +70,17 @@
 .pl-note-btn.ghost:hover { background: #FEE9EA; color: #A3262B; }
 .pl-note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pl-why { margin: 0; font-size: 12.5px; color: var(--text-2); }
+/* People in care left off the prayer list (still in care): a pill each, pressed to put them back. */
+.pl-off { display: flex; flex-direction: column; gap: 8px; animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pl-off-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.pl-off-set { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-off-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 14px; border: 1px dashed #C9D3DE;
+  border-radius: 999px; background: none; color: var(--text-2); font-size: 13.5px; font-weight: 500; cursor: pointer;
+  animation: plIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.pl-off-pill:hover { background: #F1F5FB; color: var(--text); border-color: #AFC0D2; }
+.pl-off-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The email groups, and New group after them. */
 .pl-groups, .pl-group-set { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -186,6 +197,6 @@
   .pl-col { display: contents; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pl-person, .pl-row.extra { animation: none; }
+  .pl-person, .pl-row.extra, .pl-off, .pl-off-pill { animation: none; }
   .pl-note, .pl-note .pl-line-input { transition: none; }
 }
