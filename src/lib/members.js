@@ -201,6 +201,18 @@ export async function addToGroup(member, group) {
 export async function removeFromGroup(member, group) {
   return setMemberTags(member.id, memberTags(member).filter(t => t.toLowerCase() !== group.toLowerCase()));
 }
+/* A Directory group renamed, or taken off everyone who has it. */
+export async function renameDirectoryGroup(rows, from, to) {
+  const res = await Promise.all(rows.filter(m => inGroup(m, from)).map(m => {
+    const tags = memberTags(m).map(t => (t.toLowerCase() === from.toLowerCase() ? to.trim() : t));
+    return setMemberTags(m.id, tags.filter((t, i) => tags.findIndex(x => x.toLowerCase() === t.toLowerCase()) === i));
+  }));
+  return { error: res.find(r => r.error)?.error || null };
+}
+export async function clearDirectoryGroup(rows, group) {
+  const res = await Promise.all(rows.filter(m => inGroup(m, group)).map(m => removeFromGroup(m, group)));
+  return { error: res.find(r => r.error)?.error || null };
+}
 
 /* ── Deacon assignments (member.deacon_id → the deacon who shepherds them) ── */
 export async function setDeacon(memberId, deaconId) {

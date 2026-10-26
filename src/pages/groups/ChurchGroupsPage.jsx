@@ -1,17 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import TopNav from '../../components/TopNav';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { normalizeRole } from '../../lib/admin';
-import { confirmDialog } from '../../lib/dialog';
+import { confirmDialog, alertDialog } from '../../lib/dialog';
 import { flashSaved } from '../../lib/flash';
-import { fetchEmailGroups, createGroup as createEmailGroup, addGroupEmail, removeGroupEmail, deleteGroup as deleteEmailGroup } from '../../lib/emailGroups';
-import { fetchGroups as fetchTextGroups, fetchMemberships, fetchContacts, addGroup as addTextGroup } from '../../lib/broadcast';
+import {
+  fetchEmailGroups, createGroup as createEmailGroup, addGroupEmail, removeGroupEmail,
+  renameGroup as renameEmailGroup, deleteGroup as deleteEmailGroup,
+} from '../../lib/emailGroups';
+import {
+  fetchGroups as fetchTextGroups, fetchMemberships, fetchContacts, addGroup as addTextGroup,
+  renameGroup as renameTextGroup, deleteGroup as deleteTextGroup, addToTextGroup,
+} from '../../lib/broadcast';
 import { NEW_GROUP } from '../../lib/consent';
-import { fetchChurchMembers, allGroups, inGroup, initials } from '../../lib/members';
+import {
+  fetchChurchMembers, allGroups, inGroup, initials, addToGroup, renameDirectoryGroup, clearDirectoryGroup, DEACON_GROUP,
+} from '../../lib/members';
+import { CARE_TEAM } from '../../lib/careEmails';
+import { fetchScheduledPrayer, whenLabel } from '../../lib/scheduledEmails';
+import { lastGroup, rememberGroup } from '../../lib/prayerList';
 import { formatPhone } from '../../lib/conversations';
 import ManageGroupsModal from '../members/ManageGroupsModal';
+import EditGroupSheet from './EditGroupSheet';
 import './ChurchGroups.css';
 
 /*
@@ -28,15 +39,14 @@ import './ChurchGroups.css';
  * members are still kept apart (step 1 of bringing them together), so the
  * same group can hold different people in each; this is where that shows.
  *
- * Groups are made only here. The email list is edited here; texting people are
- * put in a group from their contact in Texting; the Directory's members are
- * edited in the Directory's editor (admins), opened from here. The App's groups
+ * Groups are made only here, and members added to them in Edit; someone can be
+ * taken off an email list here with the × beside them. The App's groups
  * (classes and ministries shown in the church app) are a different thing and
  * stay under App.
  *
  * Everything else a group can do is in the round ⋯ beside its name (user,
  * 2026-10-26: "Can we streamline this and put everything in the three dot
- * icon?"), and everything moves (user: "make sure everything is animated"):
+ * icon?"): Edit (EditGroupSheet — rename it, add members) and Delete group. And everything moves (user: "make sure everything is animated"):
  * the navy slides to the group picked, the group's people rise in, someone
  * taken off folds away, and on a phone the group slides in over the list.
  */
@@ -46,11 +56,17 @@ const last10 = p => String(p || '').replace(/\D/g, '').slice(-10);
 const validEmail = e => /\S+@\S+\.\S+/.test(String(e || '').trim());
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const FOLD_MS = 360;   // a row folding away, as .cg-person.leaving
+const GLIDE_MS = 380;  // the navy sliding between groups, as .cg-group's colour
 const PARTS = [
   { key: 'email', label: 'Email', tag: 'Email' },
   { key: 'texting', label: 'Texting', tag: 'Text' },
   { key: 'directory', label: 'Directory', tag: 'Directory' },
 ];
+/* Groups Pillar itself sends to or reads by name — care emails, the greeter
+   recap, deacons' households. They keep their name and can't be deleted here. */
+const KEPT = new Set([lower(CARE_TEAM), 'greeters', lower(DEACON_GROUP)]);
+const nPeople = n => `${n} ${n === 1 ? 'person' : 'people'}`;
+const and = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /* Everyone in a group, once each: matched across its lists by email, phone, or name. */
 function peopleIn(g, data) {
@@ -92,11 +108,12 @@ export default function ChurchGroupsPage() {
   const [picked, setPicked] = useState('');
   const [making, setMaking] = useState(null);          // { name, kinds: Set } while a group is being made
   const [directoryGroup, setDirectoryGroup] = useState(null);
+  const [editing, setEditing] = useState('');          // the group whose Edit sheet is open
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [cameBack, setCameBack] = useState(false);     // on a phone, back to the list: it slides in from the left
-  const glideRef = useRef(null);
-  const [glide, setGlide] = useState(null);            // the navy behind the group picked: { y, h, move }
+  const listRef = useRef(null);
+  const glideRef = useRef(null);                       // the navy that slides from one group to the next
 
   async function load() {
     const [email, texting, memberships, contacts, directory] = await Promise.all([
@@ -124,6 +141,7 @@ export default function ChurchGroupsPage() {
   }, [data]);
 
   const group = groups.find(g => g.name === picked) || null;
+  const editGroup = editing ? groups.find(g => g.name === editing) || null : null;
   /* A wide screen opens on the first group; a phone starts on the list. */
   useEffect(() => {
     if (!picked && groups.length && window.matchMedia?.('(min-width: 901px)').matches) setPicked(groups[0].name);
@@ -131,23 +149,27 @@ export default function ChurchGroupsPage() {
 
   const taken = making && groups.some(g => lower(g.name) === lower(making.name));
 
-  /* The navy sits behind the group picked and slides to the next one. The
-     first time it just appears there. */
-  useLayoutEffect(() => {
-    const wrap = glideRef.current;
-    if (!wrap) return undefined;
-    const place = () => {
-      const el = wrap.querySelector('.cg-group.on');
-      setGlide(g => (el ? { y: el.offsetTop, h: el.offsetHeight, move: !!g } : null));
-    };
-    place();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(place);
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [picked, groups]);
-
-  const pick = name => { setCameBack(false); setPicked(name); };
+  /* The group picked wears the navy. Picking another, a navy shape slides
+     there from the one before (both measured as they are on screen at that
+     moment), and the new one takes it over when it lands. */
+  function pick(name) {
+    setCameBack(false);
+    const list = listRef.current, shape = glideRef.current;
+    const from = list?.querySelector('.cg-group.on');
+    const to = [...(list?.querySelectorAll('.cg-group') || [])].find(b => b.dataset.name === name);
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (from && to && from !== to && from.offsetHeight && to.offsetHeight && shape?.animate && !still) {
+      list.classList.add('gliding');
+      const run = shape.animate([
+        { transform: `translateY(${from.offsetTop}px)`, height: `${from.offsetHeight}px` },
+        { transform: `translateY(${to.offsetTop}px)`, height: `${to.offsetHeight}px` },
+      ], { duration: GLIDE_MS, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+      const landed = () => list.classList.remove('gliding');
+      run.onfinish = run.oncancel = landed;
+      setTimeout(landed, GLIDE_MS + 120);           // lands even if the slide never gets to finish
+    }
+    setPicked(name);
+  }
 
   /* Gives a group an email or texting list it doesn't have yet. */
   async function addPart(name, kind) {
@@ -159,6 +181,109 @@ export default function ChurchGroupsPage() {
     await load();
     if (kind === 'texting') flashSaved('Texting list added');
     return true;
+  }
+
+  /* A prayer list waiting to go to this email list would go to no one if the
+     list were renamed or removed first. */
+  async function emailWaiting(list, doing) {
+    const { rows } = await fetchScheduledPrayer();
+    const w = rows.find(r => r.group_name === list);
+    if (!w) return false;
+    await alertDialog({
+      title: `${list} has a prayer list scheduled`,
+      message: `It goes ${whenLabel(w.send_at)}. Cancel it in Email Prayer List before ${doing}, or wait until it has gone.`,
+    });
+    return true;
+  }
+
+  /* Who can be added to a group, from the Directory and Texting's contacts —
+     one person each, matched by phone — and which of its lists each would go
+     on: the email list with their email, the texting list as a contact, the
+     Directory group (admins) as a member. Only those who'd go on one. */
+  function joinable(g) {
+    if (!data) return [];
+    const onEmail = new Set((g.email ? data.email.groups[g.email.name] || [] : []).map(r => lower(r.email)));
+    const inText = new Set(g.texting ? data.memberships.filter(m => m.group_id === g.texting.id).map(m => m.contact_id) : []);
+    const byPhone = new Map(data.contacts.filter(c => last10(c.phone).length === 10).map(c => [last10(c.phone), c]));
+    const out = [], paired = new Set();
+    const put = (member, contact) => {
+      const email = String(member?.email || '').trim();
+      const adds = [
+        g.email && validEmail(email) && !onEmail.has(lower(email)) && 'email',
+        g.texting && contact && !contact.opted_out && !inText.has(contact.id) && 'texting',
+        g.directory && isAdmin && member && !inGroup(member, g.directory.name) && 'directory',
+      ].filter(Boolean);
+      if (!adds.length) return;
+      out.push({
+        key: member ? `m:${member.id}` : `c:${contact.id}`, name: String(member?.name || contact?.name || '').trim(),
+        email, phone: member?.phone || contact?.phone || '', member, contact, adds,
+      });
+    };
+    for (const m of data.directory) {
+      const c = byPhone.get(last10(m.phone)) || null;
+      if (c) paired.add(c.id);
+      put(m, c);
+    }
+    for (const c of data.contacts) if (!paired.has(c.id)) put(null, c);
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /* Edit's Save: the new name first, then everyone picked goes on each list
+     they can, under it. */
+  async function saveEdit(g, { name, adding }) {
+    const renamed = name !== g.name;
+    if (renamed && g.email && await emailWaiting(g.email.name, 'renaming it')) return '';
+    const listName = part => (renamed ? name : g[part].name);
+
+    setBusy(true);
+    const steps = [];
+    if (renamed) {
+      if (g.email && g.email.name !== name) steps.push(await renameEmailGroup(g.email.name, name));
+      if (g.texting && g.texting.name !== name) steps.push(await renameTextGroup(g.texting.id, name));
+      if (g.directory && g.directory.name !== name) steps.push(await renameDirectoryGroup(data.directory, g.directory.name, name));
+    }
+    for (const p of adding) {
+      if (p.adds.includes('email')) steps.push(await addGroupEmail({ group_name: listName('email'), email: p.email, name: p.name }));
+      if (p.adds.includes('texting')) steps.push(await addToTextGroup(g.texting.id, p.contact.id));
+      if (p.adds.includes('directory')) steps.push(await addToGroup(p.member, listName('directory')));
+    }
+    setBusy(false);
+    await load();
+    const failed = steps.find(r => r?.error)?.error;
+    if (failed) return `Not everything saved: ${failed.message}`;
+
+    if (renamed && g.email && lastGroup() === g.email.name) rememberGroup(name);
+    setEditing('');
+    pick(name);
+    flashSaved(adding.length ? `${adding.length} added to ${name}` : 'Saved');
+    return null;
+  }
+
+  async function removeGroup(g) {
+    if (g.email && await emailWaiting(g.email.name, 'deleting it')) return;
+    const count = key => g.people.filter(p => p.on.has(key)).length;
+    const lists = [
+      g.email && `its email list (${nPeople(count('email'))})`,
+      g.texting && `its texting list (${nPeople(count('texting'))})`,
+      g.directory && `its Directory group (${nPeople(count('directory'))})`,
+    ].filter(Boolean);
+    if (!(await confirmDialog({
+      title: `Delete ${g.name}?`,
+      message: `This removes ${and(lists)}. Everyone in it stays in Pillar.`,
+      confirmLabel: 'Delete group', danger: true,
+    }))) return;
+    setBusy(true); setError('');
+    const steps = [
+      g.email && await deleteEmailGroup(g.email.name),
+      g.texting && await deleteTextGroup(g.texting.id),
+      g.directory && await clearDirectoryGroup(data.directory, g.directory.name),
+    ];
+    setBusy(false);
+    await load();
+    const failed = steps.find(r => r?.error)?.error;
+    if (failed) { setError(`Couldn't delete all of ${g.name}: ${failed.message}`); return; }
+    setPicked('');
+    flashSaved(`${g.name} deleted`);
   }
 
   async function create(e) {
@@ -225,15 +350,12 @@ export default function ChurchGroupsPage() {
               ) : !groups.length ? (
                 <p className="cg-muted">No groups yet.</p>
               ) : (
-                <div className="cg-groups-wrap" ref={glideRef}>
-                  {glide && (
-                    <span className={`cg-glide${glide.move ? ' move' : ''}`} aria-hidden
-                      style={{ transform: `translateY(${glide.y}px)`, height: glide.h }} />
-                  )}
+                <div className="cg-groups-wrap" ref={listRef}>
+                  <span className="cg-glide" ref={glideRef} aria-hidden />
                   <ul className="cg-groups">
                     {groups.map((g, i) => (
                       <li key={g.name} style={{ '--i': Math.min(i, 12) }}>
-                        <button type="button" className={`cg-group${g.name === picked ? ' on' : ''}`} onClick={() => pick(g.name)}
+                        <button type="button" className={`cg-group${g.name === picked ? ' on' : ''}`} data-name={g.name} onClick={() => pick(g.name)}
                           aria-current={g.name === picked ? 'true' : undefined}>
                           <span className="cg-group-name">{g.name}</span>
                           <span className="cg-group-n">{g.people.length}</span>
@@ -248,14 +370,22 @@ export default function ChurchGroupsPage() {
             {/* ── Who is in it ── */}
             {group && (
               <section className="cg-detail" aria-label={group.name}>
-                <GroupDetail key={group.name} group={group} isAdmin={isAdmin} busy={busy} reload={load}
-                  onBack={() => { setCameBack(true); setPicked(''); }} onAddPart={kind => addPart(group.name, kind)}
-                  onEditDirectory={() => setDirectoryGroup(group.directory?.name || group.name)} />
+                <GroupDetail key={group.name} group={group} busy={busy} reload={load}
+                  onBack={() => { setCameBack(true); setPicked(''); }}
+                  onEdit={() => setEditing(group.name)}
+                  onDelete={!KEPT.has(lower(group.name)) && (!group.directory || isAdmin) ? () => removeGroup(group) : null} />
               </section>
             )}
           </div>
         </div>
       </main>
+
+      {editGroup && (
+        <EditGroupSheet group={editGroup} names={groups.map(g => g.name)} kept={KEPT.has(lower(editGroup.name))}
+          people={joinable(editGroup)} byEmail={!!editGroup.email}
+          onSave={draft => saveEdit(editGroup, draft)} onClose={() => setEditing('')}
+          onHouseholds={isAdmin && lower(editGroup.name) === lower(DEACON_GROUP) ? () => setDirectoryGroup(editGroup.directory?.name || editGroup.name) : null} />
+      )}
 
       {directoryGroup && isAdmin && data && (
         <ManageGroupsModal rows={data.directory} initial={directoryGroup}
@@ -265,15 +395,11 @@ export default function ChurchGroupsPage() {
   );
 }
 
-function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDirectory }) {
-  const navigate = useNavigate();
+function GroupDetail({ group, busy, reload, onBack, onEdit, onDelete }) {
   const [q, setQ] = useState('');
-  const [who, setWho] = useState('');
-  const [address, setAddress] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState('');          // the person folding away as they're taken off
-  const whoRef = useRef(null);
   /* The first rows rise in one after another when the group opens; anyone
      who turns up after that (added, or found by the search) just rises in. */
   const intro = useRef(true);
@@ -287,20 +413,6 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
     : group.people;
   const count = kind => group.people.filter(p => p.on.has(kind)).length;
 
-  async function addEmail(e) {
-    e.preventDefault();
-    if (!validEmail(address) || working) return;
-    if (group.people.some(p => p.on.has('email') && p.emails.has(lower(address)))) {
-      setError(`${address.trim()} is already on the ${group.name} email list.`); return;
-    }
-    setWorking(true); setError('');
-    const { error: err } = await addGroupEmail({ group_name: group.email.name, email: address, name: who });
-    setWorking(false);
-    if (err) { setError(`Couldn't add ${address.trim()}: ${err.message}`); return; }
-    setWho(''); setAddress('');
-    await reload();
-    whoRef.current?.focus();
-  }
   async function takeOff(p) {
     if (!(await confirmDialog({
       title: `Take ${p.name} off the ${group.name} email list?`,
@@ -314,23 +426,11 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
     if (err) { setLeaving(''); setWorking(false); setError(`Couldn't take ${p.name} off: ${err.message}`); return; }
     await reload(); setLeaving(''); setWorking(false);
   }
-  async function deleteList() {
-    if (!(await confirmDialog({
-      title: `Delete the ${group.name} email list?`,
-      confirmLabel: 'Delete email list', danger: true,
-    }))) return;
-    setWorking(true); await deleteEmailGroup(group.email.name); await reload(); setWorking(false);
-  }
-
-  /* Everything the group can do, in the ⋯ */
+  /* Everything else the group can do, in the ⋯ */
   const menu = [
-    group.texting
-      ? { key: 'text', icon: P.chat, label: 'Add people to texting', onSelect: () => navigate('/sms', { state: { tab: 'contacts' } }) }
-      : { key: 'text', icon: P.chat, label: 'Add a texting list', onSelect: () => onAddPart('texting') },
-    isAdmin && { key: 'dir', icon: P.person, label: group.directory ? 'Edit Directory members' : 'Add Directory members', onSelect: onEditDirectory },
-    !group.email && { key: 'email', icon: P.mail, label: 'Add an email list', onSelect: () => onAddPart('email') },
-    group.email && { key: 'sep', sep: true },
-    group.email && { key: 'del', icon: P.trash, label: 'Delete email list', danger: true, onSelect: deleteList },
+    { key: 'edit', icon: P.edit, label: 'Edit', onSelect: onEdit },
+    onDelete && { key: 'sep', sep: true },
+    onDelete && { key: 'del', icon: P.trash, label: 'Delete group', danger: true, onSelect: onDelete },
   ];
 
   return (<div className="cg-detail-in">
@@ -346,13 +446,6 @@ function GroupDetail({ group, isAdmin, busy, reload, onBack, onAddPart, onEditDi
       <GroupMenu label={`More for ${group.name}`} items={menu} disabled={busy || working} />
     </div>
 
-    {group.email && (
-      <form className="cg-add" onSubmit={addEmail}>
-        <input ref={whoRef} value={who} onChange={e => setWho(e.target.value)} placeholder="Name" aria-label="Their name" />
-        <input type="email" value={address} onChange={e => setAddress(e.target.value)} placeholder="email@example.com" aria-label="Their email" />
-        <button type="submit" className="cg-btn" disabled={working || !validEmail(address)}><Icon d={P.plus} size={14} />Add to email list</button>
-      </form>
-    )}
     {error && <p className="cg-error" role="alert">{error}</p>}
 
     {group.people.length > 8 && (

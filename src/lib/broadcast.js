@@ -58,6 +58,9 @@ export async function fetchGroups() {
 export async function addGroup(row) {
   return supabase.from('sms_groups').insert(row).select().single();
 }
+export async function renameGroup(id, name) {
+  return supabase.from('sms_groups').update({ name: name.trim() }).eq('id', id);
+}
 export async function deleteGroup(id) {
   return supabase.from('sms_groups').delete().eq('id', id);
 }
@@ -66,6 +69,10 @@ export async function deleteGroup(id) {
 export async function fetchMemberships() {
   const { data } = await supabase.from('sms_group_members').select('*');
   return data || [];
+}
+/* One contact into one group, leaving their other groups as they are. */
+export async function addToTextGroup(groupId, contactId) {
+  return supabase.from('sms_group_members').insert({ group_id: groupId, contact_id: contactId });
 }
 /*
  * New is a consent state, not a group somebody assigns, so it is left alone

@@ -46,14 +46,12 @@
 }
 .cg-new-btn:hover { background: #082A47; }
 .cg-new-btn:active { transform: scale(0.98); }
-/* The navy behind the group picked is one shape that slides between them. */
+/* The group picked wears the navy. Picking another, one navy shape slides
+   there from the one before (ChurchGroupsPage's pick) and the new one takes
+   it over when it lands. */
 .cg-groups-wrap { position: relative; }
-/* It fades in with the list; only opacity, since its place is its transform. */
-.cg-glide {
-  position: absolute; top: 0; left: 0; right: 0; border-radius: 14px; background: var(--text); pointer-events: none;
-  animation: cgFade 0.45s 0.2s ease backwards;
-}
-.cg-glide.move { transition: transform 0.38s cubic-bezier(0.2, 0.7, 0.2, 1), height 0.38s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.cg-glide { position: absolute; top: 0; left: 0; right: 0; height: 0; border-radius: 14px; background: var(--text); pointer-events: none; opacity: 0; }
+.cg-groups-wrap.gliding .cg-glide { opacity: 1; }
 .cg-groups { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .cg-groups > li { animation: cgRise 0.45s calc(0.16s + var(--i, 0) * 30ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 .cg-group {
@@ -63,7 +61,8 @@
 }
 .cg-group:hover:not(.on) { background: #F5F6F8; }
 .cg-group:active { transform: scale(0.985); }
-.cg-group.on { color: #fff; }
+.cg-group.on { background: var(--text); color: #fff; }
+.cg-groups-wrap.gliding .cg-group.on { background: none; }
 .cg-group-name { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .cg-group-n {
   flex: none; min-width: 28px; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 999px; background: #EEF1F5;
@@ -148,14 +147,6 @@
 .cg-menu button.danger:hover:not(:disabled), .cg-menu button.danger:focus-visible { background: #FEE9EA; }
 .cg-menu-sep { height: 1px; margin: 6px 8px; background: #EEF1F4; }
 
-.cg-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 20px; background: #F5F6F8; }
-.cg-add input {
-  flex: 1 1 160px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent;
-  border-radius: 14px; background: #fff; font-size: 15px; color: var(--text); transition: border-color 0.14s, box-shadow 0.14s;
-}
-.cg-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
-.cg-add .cg-btn { height: 44px; }
-
 .cg-search { position: relative; display: flex; align-items: center; }
 .cg-search svg { position: absolute; left: 16px; color: var(--text-2); pointer-events: none; }
 .cg-search input {
@@ -194,10 +185,43 @@
 .cg-remove:hover:not(:disabled) { background: #FEE9EA; color: #A3262B; }
 @media (hover: none) { .cg-remove { opacity: 1; } }
 
+/* ── Edit a group (EditGroupSheet): the name, then a search that finds who
+   to add, and those picked waiting in a list until Save. ── */
+.eg-search { position: relative; display: flex; align-items: center; }
+.eg-search svg { position: absolute; left: 18px; color: var(--text-2); pointer-events: none; }
+.modal .eg-search input, .modal.sf .eg-search input { width: 100%; padding-left: 46px; }
+.eg-matches {
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid #E2E7EC; border-radius: 18px;
+  background: var(--surface, #fff); box-shadow: 0 14px 34px rgba(11, 53, 88, 0.12);
+  transform-origin: top center; animation: cgPop 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.eg-match {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 6px 12px 6px 8px; border: none;
+  border-radius: 12px; background: none; text-align: left; cursor: pointer; transition: background 0.12s;
+}
+.eg-match:hover, .eg-match:focus-visible { background: #F1F5FB; outline: none; }
+.eg-match > svg { flex: none; color: var(--text-2); }
+.eg-none { margin: 0; padding: 10px 12px; font-size: 14px; color: var(--text-2); }
+.eg-adding { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.eg-add-row {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px; border-radius: 16px; background: #F5F6F8;
+  animation: cgSwap 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.eg-add-row .cg-avatar { background: #fff; }
+.eg-add-row .cg-remove { opacity: 1; }
+.eg-households {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 16px; border: none; border-radius: 18px;
+  background: #F5F6F8; color: var(--text); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; transition: background 0.12s;
+}
+.eg-households:hover { background: #EEF2F6; }
+.eg-households svg:first-child { color: var(--text-2); }
+.eg-households svg:last-child { margin-left: auto; color: var(--text-2); }
+.eg-households:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modal.sf .eg-sheet input:disabled, .eg-sheet input:disabled { color: var(--text-2); cursor: default; }
+
 @keyframes cgRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes cgSwap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes cgPop  { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
-@keyframes cgFade { from { opacity: 0; } }
 @keyframes cgShut { to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
 @keyframes cgFold {
   0%   { opacity: 1; transform: none; max-height: 90px; }

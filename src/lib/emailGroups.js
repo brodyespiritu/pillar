@@ -40,6 +40,13 @@ export async function removeGroupEmail(id) {
   return supabase.from('email_config').delete().eq('id', id);
 }
 
+/* A new name for a group: its row, and every address on it. */
+export async function renameGroup(from, to) {
+  const named = await supabase.from('email_groups').update({ name: to.trim() }).eq('name', from);
+  if (named.error) return named;
+  return supabase.from('email_config').update({ group_name: to.trim() }).eq('group_name', from);
+}
+
 export async function deleteGroup(group_name) {
   await supabase.from('email_config').delete().eq('group_name', group_name);
   return supabase.from('email_groups').delete().eq('name', group_name);
