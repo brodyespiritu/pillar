@@ -1,7 +1,7 @@
 import { confirmDialog, alertDialog } from "../../lib/dialog";
 import { flashSaved } from '../../lib/flash';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsMobile } from '../../lib/useIsMobile';
 import MembersMobile from './MembersMobile';
 import TopNav from '../../components/TopNav';
@@ -20,8 +20,6 @@ import {
   isHiddenProspect, isInactive,
   createNewHousehold, newHouseholdPatch,
 } from '../../lib/members';
-import ManageGroupsModal from './ManageGroupsModal';
-import GroupsSheet from './GroupsSheet';
 import DateField from '../../components/DateField';
 import Segmented from '../../components/Segmented';
 import MemberFinancial from './MemberFinancial';
@@ -67,6 +65,7 @@ function splitName(name = '') {
 
 export default function MembersPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { profile } = useAuth();
   const isAdmin = normalizeRole(profile?.role) === 'Admin';
@@ -78,16 +77,6 @@ export default function MembersPage() {
   const [page, setPage] = useState(0);
   const [list, setList] = useState('all');           // all | prospects | inactive
   const [groupFilter, setGroupFilter] = useState('');
-  /* Groups, in one place (GroupsSheet), for all staff; another page's "Manage groups" opens it here.
-     A group's Directory members open in the Directory's editor (admins), and come back to Groups. */
-  const [groupsOpen, setGroupsOpen] = useState(!!location.state?.groups);
-  const [directoryGroup, setDirectoryGroup] = useState(null);   // the group open in the Directory's editor
-  /* Asked for again while already here (Settings opens over the Directory): open it then too. */
-  const [askedKey, setAskedKey] = useState(location.key);
-  if (location.state?.groups && askedKey !== location.key) {
-    setAskedKey(location.key);
-    setGroupsOpen(true);
-  }
   const importRef = useRef(null);
   const openedRef = useRef(false);
   const PAGE_SIZE = 12;
@@ -273,10 +262,14 @@ export default function MembersPage() {
                       {groups.map(g => <option key={g} value={g}>{g}</option>)}
                     </select>
                   </div>
-                  {isAdmin && <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />}
-                  <button type="button" className="mbr-chip" onClick={() => setGroupsOpen(true)} disabled={importing}>
-                    {importing ? 'Importing…' : 'Groups'}
-                  </button>
+                  {/* Groups is a page of its own now, on the main menu (ChurchGroupsPage). */}
+                  <button type="button" className="mbr-chip" onClick={() => navigate('/groups')}>Groups</button>
+                  {isAdmin && (<>
+                    <input ref={importRef} type="file" accept=".csv,text/csv" hidden onChange={onImportFile} />
+                    <button type="button" className="mbr-chip" onClick={() => importRef.current?.click()} disabled={importing}>
+                      {importing ? 'Importing…' : 'Import CSV'}
+                    </button>
+                  </>)}
                 </div>
               </div>
             </header>
@@ -348,23 +341,6 @@ export default function MembersPage() {
       </main>
 
       {edit && <MemberModal member={edit} onClose={() => setEdit(null)} onSaved={onMemberSaved} onDeleted={() => { setEdit(null); load(); }} />}
-      {groupsOpen && !directoryGroup && (
-        <GroupsSheet
-          rows={data.rows}
-          isAdmin={isAdmin}
-          onClose={() => setGroupsOpen(false)}
-          onOpenDirectory={name => setDirectoryGroup(name)}
-        />
-      )}
-      {directoryGroup && isAdmin && (
-        <ManageGroupsModal
-          rows={data.rows}
-          initial={directoryGroup}
-          onClose={() => setDirectoryGroup(null)}
-          onChanged={load}
-          onImport={() => importRef.current?.click()}
-        />
-      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import EmailPage from './pages/email/EmailPage';
 import AdminPage from './pages/admin/AdminPage';
 import SmsPage from './pages/sms/SmsPage';
 import MembersPage from './pages/members/MembersPage';
+import ChurchGroupsPage from './pages/groups/ChurchGroupsPage';
 import ReportsPage from './pages/reports/ReportsPage';
 import TimecardPage from './pages/timecard/TimecardPage';
 import ProfilePage from './pages/profile/ProfilePage';
@@ -158,6 +159,8 @@ export default function App() {
         <Route path="/admin"    element={<AdminPage />} />
         <Route path="/sms"      element={<SmsPage />} />
         <Route path="/members"  element={<MembersPage />} />
+        {/* Groups, a page of its own and the only place to make one (user, 2026-10-26). */}
+        <Route path="/groups"   element={<ChurchGroupsPage />} />
         <Route path="/reports"  element={<ReportsPage />} />
         <Route path="/timecard" element={<TimecardPage />} />
         <Route path="/profile"  element={<ProfilePage />} />

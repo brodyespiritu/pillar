@@ -34,10 +34,9 @@ import './PrayerListSheet.css';
  * own, so a note sliding open moves down only what is under it — no gap
  * beside it (user, 2026-10-21: "Make sure these spaces don't happen").
  *
- * Groups are made in one place, Directory under Groups (user, 2026-10-26:
- * "How can we minimize the different routes of creating groups"); beside the
- * groups here, Manage groups goes there, asking first if anything here is
- * unsaved.
+ * Groups are made in one place, the Groups page (user, 2026-10-26: "How can
+ * we minimize the different routes of creating groups"); beside the groups
+ * here, Manage groups goes there, asking first if anything here is unsaved.
  */
 const STEPS = ['The list', 'Send'];
 
@@ -223,9 +222,9 @@ export default function PrayerListSheet({ members: given, onClose }) {
     return true;
   }
 
-  /* To Directory, under Groups — where groups are made — once the sheet has closed. */
+  /* To the Groups page — where groups are made — once the sheet has closed. */
   async function toGroups() {
-    if (await close()) navigate('/members', { state: { groups: true } });
+    if (await close()) navigate('/groups');
   }
 
   async function send(targets = recipients.map(r => r.email)) {

@@ -17,10 +17,10 @@ import './Members.css';
    shepherd, and a back button returns to the group, rather than a third
    column beside it.
 
-   Opened from Groups (GroupsSheet), the one place groups are made (user,
-   2026-10-26: "How can we minimize the different routes of creating
-   groups"): it opens on the group picked there — a new one too, which is
-   kept once someone is in it — and closing it goes back to Groups. */
+   Opened from the Groups page (ChurchGroupsPage), the one place groups are
+   made (user, 2026-10-26: "How can we minimize the different routes of
+   creating groups"): it opens on the group picked there — a new one too,
+   which is kept once someone is in it — and closing it goes back to Groups. */
 export default function ManageGroupsModal({ rows, initial, onClose, onChanged, onImport }) {
   const groups = useMemo(() => allGroups(rows), [rows]);
   const [selected, setSelected] = useState(initial || groups.find(g => g.toLowerCase() === DEACON_GROUP.toLowerCase()) || groups[0] || DEACON_GROUP);

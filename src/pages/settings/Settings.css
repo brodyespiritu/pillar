@@ -93,7 +93,7 @@
 
 /* Groups */
 .set-warn { font-size: 13.5px; color: var(--text-2); background: var(--yellow-soft); padding: 14px 16px; border-radius: 10px; line-height: 1.5; }
-/* Email Groups moved to Directory, under Groups: a note and the way there. */
+/* Email Groups moved to the Groups page: a note and the way there. */
 .set-moved { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 18px 20px; border-radius: 16px; background: #F5F6F8; }
 .set-moved p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-2); max-width: 60ch; }
 .set-moved p strong { color: var(--text); }

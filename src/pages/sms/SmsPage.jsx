@@ -87,9 +87,9 @@ export default function SmsPage() {
   const { user, profile } = useAuth();
   const owner = user?.id || null;
   const isMobile = useIsMobile();
-  /* Groups' "Texting" opens straight on this page's Groups (members/GroupsSheet). */
+  /* The Groups page opens straight on a tab here: Contacts, to put people in a group. */
   const { state: arrived } = useLocation();
-  const [tab, setTab] = useState(arrived?.tab === 'groups' ? 'groups' : 'broadcast');
+  const [tab, setTab] = useState(SECTIONS.some(s => s.key === arrived?.tab) ? arrived.tab : 'broadcast');
   /* Care alerts are only readable by staff with Cares access — the same rule
      the database enforces (supabase/sms-deacon-visibility.sql). */
   const seeDeacons = canSeeDeaconMessages(profile);
@@ -2582,9 +2582,9 @@ function Responses({ threads, contacts, library = [], pollAnswers = [], reload }
 /* ═══════════ Groups ═══════════ */
 /*
  * Texting's groups: who is in each, the approval for New, and the deacon check.
- * Groups are made in one place, Directory under Groups (user, 2026-10-26: "How
- * can we minimize the different routes of creating groups"), so there is no
- * New group here; a group made there for texting shows up here.
+ * Groups are made in one place, the Groups page (user, 2026-10-26: "How can we
+ * minimize the different routes of creating groups"), so there is no New group
+ * here; a group made there for texting shows up here.
  */
 function Groups({ groups, members, contacts = [], deacons = null, reload }) {
 
@@ -2673,8 +2673,7 @@ function Groups({ groups, members, contacts = [], deacons = null, reload }) {
     <div className="adm-panel">
       <div className="adm-panel-head"><h2>Groups</h2></div>
       <p className="sms-group-where">
-        New groups are made in <Link to="/members" state={{ groups: true }}>Directory, under Groups</Link>. Choose Texting there,
-        and the group shows up here.
+        New groups are made on the <Link to="/groups">Groups</Link> page. Choose Texting there, and the group shows up here.
       </p>
       <div className="sms-group-list">
         {groups.map(g => (
@@ -2714,7 +2713,7 @@ function Groups({ groups, members, contacts = [], deacons = null, reload }) {
             <button className="adm-menu-btn" onClick={() => remove(g)} style={{ fontSize: 15 }}>×</button>
           </div>
         ))}
-        {groups.length === 0 && <div className="adm-empty">No groups yet. Make one in Directory, under Groups, then put contacts in it.</div>}
+        {groups.length === 0 && <div className="adm-empty">No groups yet. Make one on the Groups page, then put contacts in it.</div>}
       </div>
       <p className="sms-group-note">Assign contacts to groups from the <strong>Contacts</strong> tab (edit a contact).</p>
 

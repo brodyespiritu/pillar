@@ -198,8 +198,8 @@ function Notifications() {
 }
 
 /* ── Email Groups ──
-   Groups are made and kept in one place now: Directory, under Groups (user,
-   2026-10-26: "How can we minimize the different routes of creating groups").
+   Groups are made and kept in one place now: the Groups page, on the main menu
+   (user, 2026-10-26: "How can we minimize the different routes of creating groups").
    The email lists that were here are there, with the texting and Directory
    parts of the same groups. */
 function GroupsMoved({ onClose }) {
@@ -209,10 +209,10 @@ function GroupsMoved({ onClose }) {
       <SectionHead title="Email Groups" sub="Every group now lives in one place." />
       <div className="set-moved">
         <p>
-          Email groups have moved to <strong>Directory, under Groups</strong>, beside the texting and Directory
+          Email groups have moved to <strong>Groups</strong>, on the main menu, beside the texting and Directory
           parts of the same groups. It’s the one place to make a group, and to add or take off its emails.
         </p>
-        <button className="btn-primary sm" onClick={() => { onClose(); navigate('/members', { state: { groups: true } }); }}>
+        <button className="btn-primary sm" onClick={() => { onClose(); navigate('/groups'); }}>
           <Icon d={P.users} size={14} />Open Groups
         </button>
       </div>

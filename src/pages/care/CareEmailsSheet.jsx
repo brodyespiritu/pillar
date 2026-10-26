@@ -22,7 +22,7 @@ import './CareEmailsSheet.css';
  * right? It absolutely CANNOT. It goes to a separate care team"): there is no
  * group to pick, so nobody can point them at the Prayer List or any other
  * group. The sheet shows who is on Care Team; the group itself is made and
- * kept in Directory, under Groups. The database and the function hold to
+ * kept on the Groups page. The database and the function hold to
  * Care Team as well.
  *
  * What goes out, and when: supabase/functions/care-emails.
@@ -99,15 +99,15 @@ export default function CareEmailsSheet({ onClose }) {
             <p className="pl-empty">Email groups aren’t set up yet. Run supabase/email-recap-schema.sql.</p>
           ) : !team ? (
             <p className="pl-empty">
-              They only ever go to an email group called <b>{CARE_TEAM}</b>, and there isn’t one yet. Make it in Directory,
-              under Groups, with just the people who should get them.
+              They only ever go to an email group called <b>{CARE_TEAM}</b>, and there isn’t one yet. Make it on the Groups
+              page, with just the people who should get them.
             </p>
           ) : (<>
             <div className="ce-team">
               <b>{CARE_TEAM}</b>
               <span>{count} {count === 1 ? 'person' : 'people'}{count ? `: ${withEmail.map(r => r.name || r.email).join(', ')}` : ''}</span>
             </div>
-            {!count && <p className="sf-note">Nobody on {CARE_TEAM} has an email address yet. Add them in Directory, under Groups.</p>}
+            {!count && <p className="sf-note">Nobody on {CARE_TEAM} has an email address yet. Add them on the Groups page.</p>}
 
             <div className={`ce-auto${on ? ' on' : ''}`}>
               <span className="ce-auto-label">

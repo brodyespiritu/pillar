@@ -412,7 +412,7 @@
 .sms-group-check.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 /* Groups tab */
-/* Where groups are made now: Directory, under Groups. */
+/* Where groups are made now: the Groups page. */
 .sms-group-where { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--border); font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
 .sms-group-where a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .sms-group-where a:hover { text-decoration: underline; }

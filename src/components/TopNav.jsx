@@ -12,6 +12,7 @@ const PAGE_LABELS = {
   '/': 'Home', '/cares': 'Care List', '/guests': 'Guest List',
   '/calendar': 'Calendar', '/email': 'Email', '/admin': 'Admin', '/rsvps': 'RSVP',
   '/members': 'Directory', '/financials': 'Financials', '/cares/texts': 'Care Texts', '/profile': 'Your profile',
+  '/groups': 'Groups',
 };
 
 /*
@@ -30,10 +31,13 @@ const MOST_USED = [
   { name: 'Guest List', to: '/guests' },
   { name: 'Calendar',   to: '/calendar' },
   { name: 'Texting',    to: '/sms' },
-  { name: 'Email',      to: '/email' },
+  /* Groups in Email's place (user, 2026-10-26: "Instead of email in the big section on the menu,
+     replace it with Groups"); Email is the first of everything else. */
+  { name: 'Groups',     to: '/groups' },
 ];
 
 const EVERYTHING_ELSE = [
+  { name: 'Email',      to: '/email' },
   { name: 'Directory',  to: '/members' },
   { name: 'Services',   to: '/services' },
   { name: 'RSVP forms', to: '/rsvps' },

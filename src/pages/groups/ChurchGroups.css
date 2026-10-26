@@ -1,0 +1,154 @@
+/* ═══ Church Groups (ChurchGroupsPage.jsx) ═══
+   The Directory's look: a large title, then two white cards — the groups down
+   the left, each with how many are in it, and the one picked on the right with
+   its people. Navy only for the group picked. On a phone, the list, then the
+   group in its place with a way back. */
+.cg-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--page); }
+.cg-scroll { flex: 1; overflow-y: auto; }
+.cg-container {
+  max-width: 1240px; margin: 0 auto; padding: 36px 48px 72px;
+  display: flex; flex-direction: column; gap: 28px;
+}
+
+/* ── Title ── */
+.cg-hero { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.cg-pill { padding: 7px 14px; border-radius: 999px; background: #E8ECF1; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.cg-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 96px; font-weight: 500;
+  line-height: 0.95; letter-spacing: -0.05em; color: var(--text);
+}
+.cg-title em { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.1em; letter-spacing: -0.015em; }
+
+.cg-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.cg-list, .cg-detail { border-radius: 28px; background: var(--surface, #fff); }
+.cg-list { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.cg-detail { display: flex; flex-direction: column; gap: 18px; padding: 28px 32px 32px; min-height: 320px; }
+.cg-muted { margin: 0; padding: 8px 4px; font-size: 14.5px; color: var(--text-2); }
+.cg-error { margin: 0; padding: 12px 16px; border-radius: 14px; background: #FDECEC; color: #A3262B; font-size: 14px; font-weight: 500; }
+
+/* ── The groups ── */
+.cg-new-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 46px; border: none; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.12s;
+}
+.cg-new-btn:hover { background: #082A47; }
+.cg-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cg-group {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 10px 0 14px;
+  border: none; border-radius: 14px; background: none; color: var(--text); text-align: left; cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.cg-group:hover:not(.on) { background: #F5F6F8; }
+.cg-group.on { background: var(--text); color: #fff; }
+.cg-group-name { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.cg-group-n {
+  flex: none; min-width: 28px; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 999px; background: #EEF1F5;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cg-group.on .cg-group-n { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+/* Making one: a name, and what it's for */
+.cg-new { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 20px; background: #F5F6F8; }
+.cg-new input {
+  height: 46px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent; border-radius: 14px; background: #fff;
+  font-size: 15px; color: var(--text);
+}
+.cg-new input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.cg-why { margin: -2px 0 0; font-size: 13px; color: #7A4304; }
+.cg-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.cg-kind {
+  height: 34px; padding: 0 14px; border: none; border-radius: 999px; background: #fff; color: var(--text);
+  font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.cg-kind.on { background: var(--text); color: #fff; }
+.cg-new-foot { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* ── Buttons ── */
+.cg-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: none; border-radius: 999px;
+  background: var(--text); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 0.12s;
+}
+.cg-btn:hover:not(:disabled) { background: #082A47; }
+.cg-btn.ghost { background: #E8ECF1; color: var(--text); }
+.cg-btn.ghost:hover:not(:disabled) { background: #DFE5EC; }
+.cg-btn.add { background: none; color: var(--text-2); font-weight: 500; padding: 0 12px; }
+.cg-btn.add:hover:not(:disabled) { background: #F1F4F7; color: var(--text); }
+.cg-btn:disabled { opacity: 0.5; cursor: default; }
+.cg-btn:focus-visible, .cg-group:focus-visible, .cg-kind:focus-visible, .cg-new-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── One group ── */
+.cg-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cg-back {
+  display: none; align-items: center; gap: 4px; height: 32px; margin: 0 0 4px -6px; padding: 0 12px 0 6px; border: none; border-radius: 999px;
+  background: none; color: var(--text-2); font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.cg-detail-head h2 {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 40px; font-weight: 500; line-height: 1.05;
+  letter-spacing: -0.035em; color: var(--text); overflow-wrap: anywhere;
+}
+.cg-sub { margin: 0; font-size: 14.5px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cg-actions:empty { display: none; }
+
+.cg-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 20px; background: #F5F6F8; }
+.cg-add input {
+  flex: 1 1 160px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent;
+  border-radius: 14px; background: #fff; font-size: 15px; color: var(--text);
+}
+.cg-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+.cg-add .cg-btn { height: 44px; }
+
+.cg-search { position: relative; display: flex; align-items: center; }
+.cg-search svg { position: absolute; left: 16px; color: var(--text-2); pointer-events: none; }
+.cg-search input {
+  width: 100%; height: 44px; box-sizing: border-box; padding: 0 16px 0 42px; border: 1px solid transparent; border-radius: 14px;
+  background: #F1F5FB; font-size: 15px; color: var(--text);
+}
+.cg-search input:focus { outline: none; background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.12); }
+
+/* Everyone in it: once each, how to reach them, and which lists they're on */
+.cg-people { list-style: none; margin: 0 -10px; padding: 0; display: flex; flex-direction: column; }
+.cg-person { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 10px; border-radius: 16px; transition: background 0.12s; }
+.cg-person:hover { background: #F5F6F8; }
+.cg-avatar {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; background: #E8ECF1; color: var(--text);
+  display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
+}
+.cg-person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cg-person-text b { font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.cg-person-text span { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.cg-tags { flex: none; display: flex; gap: 4px; }
+.cg-tag {
+  height: 24px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center;
+  font-size: 12px; font-weight: 600; color: #A3AFBC; background: none;
+}
+.cg-tag.on { background: #E8F0FF; color: #1F4FB8; }
+.cg-remove {
+  flex: none; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 50%;
+  background: none; color: var(--text-2); cursor: pointer; opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.cg-person:hover .cg-remove, .cg-remove:focus-visible { opacity: 1; }
+.cg-remove:hover:not(:disabled) { background: #FEE9EA; color: #A3262B; }
+@media (hover: none) { .cg-remove { opacity: 1; } }
+
+.cg-delete {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px;
+  border: none; border-radius: 999px; background: none; color: #A3262B; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.cg-delete:hover:not(:disabled) { background: #FEE9EA; }
+
+/* ── Narrower windows: one column — the list, or the group with a way back ── */
+@media (max-width: 900px) {
+  .cg-container { padding: 24px 20px 56px; gap: 20px; }
+  .cg-title { font-size: 64px; }
+  .cg-body { grid-template-columns: 1fr; }
+  .cg-list { position: static; }
+  .cg-container.picked .cg-list, .cg-container.picked .cg-hero { display: none; }
+  .cg-container:not(.picked) .cg-detail { display: none; }
+  .cg-back { display: inline-flex; }
+  .cg-detail { padding: 22px 20px 24px; }
+  .cg-detail-head h2 { font-size: 32px; }
+  .cg-person { flex-wrap: wrap; }
+  .cg-tags { order: 3; width: 100%; padding-left: 50px; }
+}
+@media (prefers-reduced-motion: reduce) { .cg-group, .cg-btn, .cg-person, .cg-remove { transition: none; } }
