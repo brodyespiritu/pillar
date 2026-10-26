@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { useAuth } from '../../context/AuthContext';
 import { fetchMembers } from '../../lib/care';
-import { fetchEmailGroups, createGroup, addGroupEmail } from '../../lib/emailGroups';
+import { useNavigate } from 'react-router-dom';
+import { fetchEmailGroups } from '../../lib/emailGroups';
 import { confirmDialog } from '../../lib/dialog';
 import { flashSaved } from '../../lib/flash';
 import { tapOpen, tapClose, tapSelect, tapConfirm, tapSaved, tapFailed } from '../../lib/haptics';
 import { sendCareUpdates } from '../../lib/careUpdates';
+import { fetchScheduledPrayer, schedulePrayerEmail, cancelScheduledEmail, whenLabel } from '../../lib/scheduledEmails';
 import {
   prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras,
   prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
@@ -32,17 +34,26 @@ import './PrayerListSheet.css';
  * own, so a note sliding open moves down only what is under it — no gap
  * beside it (user, 2026-10-21: "Make sure these spaces don't happen").
  *
- * The group can be made right there (user, 2026-10-21: "when selecting a
- * group, allow option to create an email group"): New group asks its name and
- * who is on it, and comes back with it chosen. Settings, under Email Groups,
- * keeps the same groups.
+ * Groups are made in one place, Directory under Groups (user, 2026-10-26:
+ * "How can we minimize the different routes of creating groups"); beside the
+ * groups here, Manage groups goes there, asking first if anything here is
+ * unsaved.
  */
 const STEPS = ['The list', 'Send'];
-const validEmail = e => /\S+@\S+\.\S+/.test(String(e || '').trim());
+
+/* Sending later starts on tomorrow at 8 AM; it has to be at least a few minutes off. */
+const pad2 = n => String(n).padStart(2, '0');
+const dayOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function tomorrowMorning() {
+  const d = new Date(); d.setDate(d.getDate() + 1);
+  return { date: dayOf(d), time: '08:00' };
+}
+const SOONEST_MS = 5 * 60 * 1000;
 const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim();
 
 export default function PrayerListSheet({ members: given, onClose }) {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
   const sender = profile?.name || '';
   /* It goes from the church's address; replies come back to whoever sent it. */
   const replyTo = profile?.email || user?.email || '';
@@ -63,9 +74,12 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);          // { sent, failed }
   const [error, setError] = useState('');
-  const [draft, setDraft] = useState(null);            // a group being made: { name, people, who, email }
-  const [creating, setCreating] = useState(false);
-  const whoRef = useRef(null);
+  /* Sending it later (user, 2026-10-26: "Add a circle with a clock next to the send button. User
+     should be able to schedule a date and time for the email to go out"): the clock opens a date and
+     a time; Send becomes Schedule. The email is kept as shown, and goes out from the server then. */
+  const [later, setLater] = useState(null);            // { date, time } while choosing when
+  const [scheduled, setScheduled] = useState({ rows: [], missing: false });
+  const [booked, setBooked] = useState(null);          // { at, group, count } once scheduled
   const addRef = useRef(null);
 
   useEffect(() => { tapOpen(); }, []);
@@ -73,10 +87,11 @@ export default function PrayerListSheet({ members: given, onClose }) {
     let live = true;
     (async () => {
       /* Fresh from the database, so someone added a minute ago is on it. */
-      const [fresh, g, pn, px] = await Promise.all([
-        fetchMembers(), fetchEmailGroups(), fetchPrayerNotes(), fetchPrayerExtras(),
+      const [fresh, g, pn, px, sc] = await Promise.all([
+        fetchMembers(), fetchEmailGroups(), fetchPrayerNotes(), fetchPrayerExtras(), fetchScheduledPrayer(),
       ]);
       if (!live) return;
+      setScheduled(sc);
       if (fresh?.length) setMembers(fresh);
       const all = { ...pn.notes, ...Object.fromEntries(px.extras.filter(x => x.note).map(x => [x.id, x.note])) };
       setSaved(pn.notes);
@@ -110,14 +125,10 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const subject = useMemo(() => prayerSubject(), []);
   const text = useMemo(() => prayerText(lines, { sender }), [lines, sender]);
   const names = Object.keys(groups || {});
-  /* Everyone on the group being made, counting an email typed but not yet added. */
-  const draftPeople = !draft ? [] : [
-    ...draft.people,
-    ...(validEmail(draft.email) && !draft.people.some(p => p.email.toLowerCase() === draft.email.trim().toLowerCase())
-      ? [{ name: draft.who.trim(), email: draft.email.trim() }] : []),
-  ];
-  const draftTaken = !!draft && names.some(n => n.toLowerCase() === draft.name.trim().toLowerCase());
-  const draftStarted = !!draft && !!(draft.name.trim() || draftPeople.length);
+  const sendAt = later ? new Date(`${later.date}T${later.time || '00:00'}`) : null;
+  const laterOk = !!sendAt && !Number.isNaN(sendAt.getTime()) && sendAt.getTime() - Date.now() >= SOONEST_MS;
+  /* Dated for the day it goes, when it goes later. */
+  const shownSubject = laterOk ? prayerSubject(sendAt) : subject;
 
   function addNote(p) {
     tapSelect();
@@ -162,61 +173,59 @@ export default function PrayerListSheet({ members: given, onClose }) {
     flashSaved('Prayer list saved');
   }
 
-  function startGroup() {
-    tapSelect(); setError('');
-    setDraft({ name: '', people: [], who: '', email: '' });
-  }
-  function addPerson() {
-    if (!validEmail(draft.email)) return;
-    tapSelect();
-    setDraft(d => ({ ...d, people: draftPeople, who: '', email: '' }));
-    whoRef.current?.focus();     // straight on to the next person
-  }
-  function removePerson(email) {
-    tapSelect();
-    setDraft(d => ({ ...d, people: d.people.filter(p => p.email !== email) }));
-  }
-
-  async function saveGroup() {
-    const name = draft.name.trim();
-    if (!name || draftTaken || !draftPeople.length || creating) return;
-    setCreating(true); setError('');
-    /* email_groups keeps the name (and an empty group); email_config, who is on it. */
-    const made = await createGroup(name, user?.id);
-    if (made.error && !/relation|does not exist|schema cache/i.test(made.error.message || '')) {
-      setCreating(false); tapFailed();
-      return setError(`Couldn't create ${name}: ${made.error.message}`);
-    }
-    let failed = null;
-    for (const p of draftPeople) {
-      const { error: err } = await addGroupEmail({ group_name: name, email: p.email, name: p.name });
-      if (err) { failed = err; break; }
-    }
-    const g = await fetchEmailGroups();
-    setGroups(g.groups || {});
-    setCreating(false);
-    setDraft(null);
-    setGroup(name);
-    if (failed) {
-      tapFailed();
-      return setError(`${name} was made, but not everyone was added: ${failed.message}. Add them in Settings, under Email Groups.`);
-    }
+  /* Kept as it reads now, dated for the day it goes; one email to each person on the group then. */
+  async function schedule() {
+    if (!laterOk || !recipients.length || !everyone.length || sending) return;
+    const at = sendAt.toISOString();
+    const ok = await confirmDialog({
+      title: 'Schedule the prayer list?',
+      message: `${lines.length} ${lines.length === 1 ? 'person' : 'people'} on the list, to ${recipients.length} `
+        + `${recipients.length === 1 ? 'person' : 'people'} on ${group}, ${whenLabel(at)}. You can cancel it here until then.`,
+      confirmLabel: 'Schedule',
+    });
+    if (!ok) return;
+    tapConfirm();
+    setSending(true); setError('');
+    const { error: err } = await schedulePrayerEmail({
+      sendAt: at, group, subject: prayerSubject(sendAt), text, html: prayerHtml(lines, { sender }),
+      replyTo, senderName: sender, createdBy: user?.id,
+    });
+    setSending(false);
+    if (err) { tapFailed(); return setError(`Couldn't schedule it: ${err.message}`); }
+    rememberGroup(group);
+    setScheduled(await fetchScheduledPrayer());
+    setBooked({ at, group, count: recipients.length });
     tapSaved();
-    flashSaved(`${name} created`);
+  }
+  async function unschedule(row) {
+    if (!(await confirmDialog({
+      title: 'Cancel this prayer list?',
+      message: `It won’t go to ${row.group_name} ${whenLabel(row.send_at)}.`,
+      confirmLabel: 'Cancel it', cancelLabel: 'Keep it', danger: true,
+    }))) return;
+    const { error: err } = await cancelScheduledEmail(row.id);
+    if (err) { tapFailed(); setError(`Couldn't cancel it: ${err.message}`); }
+    else { tapSaved(); flashSaved('Scheduled prayer list cancelled'); }
+    setScheduled(await fetchScheduledPrayer());
   }
 
   async function close() {
-    if (sending) return;
+    if (sending) return false;
     const leaving = [
       changes && `${changes} ${changes === 1 ? 'change has' : 'changes have'} not been saved.`,
-      draftStarted && 'The new group has not been created.',
     ].filter(Boolean);
-    if (leaving.length && !result && !(await confirmDialog({
+    if (leaving.length && !result && !booked && !(await confirmDialog({
       title: 'Leave without saving?', message: leaving.join(' '),
       confirmLabel: 'Leave', danger: true,
-    }))) return;
+    }))) return false;
     tapClose();
     onClose();
+    return true;
+  }
+
+  /* To Directory, under Groups — where groups are made — once the sheet has closed. */
+  async function toGroups() {
+    if (await close()) navigate('/members', { state: { groups: true } });
   }
 
   async function send(targets = recipients.map(r => r.email)) {
@@ -246,7 +255,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
   }
 
   const failedEmails = (result?.failed || []).map(f => f.email);
-  const making = step === 1 && !!draft;
 
   return (
     <div className="modal-overlay" onClick={close}>
@@ -270,8 +278,17 @@ export default function PrayerListSheet({ members: given, onClose }) {
         )}
 
         {/* Keyed by what is showing, so each card comes in fresh. */}
-        <div className="modal-body" key={result ? 'done' : sending ? 'sending' : making ? 'group' : step}>
-          {result ? (
+        <div className="modal-body" key={booked ? 'booked' : result ? 'done' : sending ? 'sending' : step}>
+          {booked ? (
+            <div className="pl-done">
+              <div className="pl-done-ic"><Icon d={P.clock} size={26} /></div>
+              <p className="pl-done-title">Scheduled for {whenLabel(booked.at)}</p>
+              <p className="pl-done-sub">
+                To {booked.count} {booked.count === 1 ? 'person' : 'people'} on {booked.group}, from noreply@bethesdaupdates.org.
+                You can cancel it here until then.
+              </p>
+            </div>
+          ) : result ? (
             <div className={`pl-done${failedEmails.length ? ' warn' : ''}`}>
               <div className="pl-done-ic"><Icon d={failedEmails.length ? P.shield : P.check} size={26} /></div>
               <p className="pl-done-title">{result.sent ? `Sent to ${result.sent} ${result.sent === 1 ? 'person' : 'people'}` : 'Nothing was sent'}</p>
@@ -341,38 +358,6 @@ export default function PrayerListSheet({ members: given, onClose }) {
               ))}
             </div>
             {alreadyOn && <p className="pl-why">{alreadyOn.name} is already on the list.</p>}
-          </>) : making ? (<>
-            <p className="gf-q">What’s the group called?</p>
-            <input value={draft.name} maxLength={60} autoFocus placeholder="e.g. Prayer Team" aria-label="Group name"
-              onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
-            {draftTaken && <p className="pl-why">There’s already a group called {draft.name.trim()}.</p>}
-
-            <p className="gf-q">Who’s on it?</p>
-            {draft.people.length > 0 && (
-              <div className="pl-people">
-                {draft.people.map(p => (
-                  <div key={p.email} className="pl-person">
-                    <span className="pl-person-text">
-                      <span className="pl-name">{p.name || p.email}</span>
-                      {p.name && <span className="pl-person-email">{p.email}</span>}
-                    </span>
-                    <button type="button" className="pl-person-x" onClick={() => removePerson(p.email)} aria-label={`Take ${p.name || p.email} off`}>
-                      <Icon d={P.close} size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="pl-add-person">
-              <input ref={whoRef} className="pl-add-who" value={draft.who} placeholder="Name" aria-label="Their name"
-                onChange={e => setDraft(d => ({ ...d, who: e.target.value }))} />
-              <input className="pl-add-email" type="email" value={draft.email} placeholder="email@example.com" aria-label="Their email"
-                onChange={e => setDraft(d => ({ ...d, email: e.target.value }))}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addPerson(); } }} />
-              <button type="button" className="pl-note-btn" onClick={addPerson} disabled={!validEmail(draft.email)}>
-                <Icon d={P.plus} size={14} />Add
-              </button>
-            </div>
           </>) : (<>
             <p className="gf-q">Who gets it?</p>
             {groups === null ? (
@@ -389,8 +374,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
                     </button>
                   ))}
                 </div>
-                <button type="button" className="pl-group new" onClick={startGroup}>
-                  <Icon d={P.plus} size={14} />New group
+                <button type="button" className="pl-group new" onClick={toGroups}>
+                  <Icon d={P.users} size={14} />Manage groups
                 </button>
               </div>
             )}
@@ -400,9 +385,37 @@ export default function PrayerListSheet({ members: given, onClose }) {
               <span>From the church’s address, noreply@bethesdaupdates.org.{replyTo && <> Replies come to {replyTo}.</>}</span>
             </p>
 
+            {later && (
+              <div className="pl-later">
+                <p className="pl-later-title"><Icon d={P.clock} size={16} />Send it later</p>
+                <div className="pl-later-row">
+                  <input type="date" value={later.date} min={dayOf(new Date())} aria-label="Date it goes out"
+                    onChange={e => setLater(l => ({ ...l, date: e.target.value }))} />
+                  <input type="time" value={later.time} step={300} aria-label="Time it goes out"
+                    onChange={e => setLater(l => ({ ...l, time: e.target.value }))} />
+                </div>
+                <p className={`pl-later-note${later.date && later.time && !laterOk ? ' bad' : ''}`}>
+                  {laterOk ? `Goes out ${whenLabel(sendAt)}.` : 'Pick a time at least five minutes from now.'}
+                </p>
+              </div>
+            )}
+
+            {scheduled.rows.length > 0 && (
+              <div className="pl-scheduled">
+                <p className="pl-scheduled-title">Scheduled</p>
+                {scheduled.rows.map(r => (
+                  <div key={r.id} className="pl-scheduled-row">
+                    <Icon d={P.clock} size={15} />
+                    <span>{whenLabel(r.send_at)} to <b>{r.group_name}</b>{r.sender_name ? `, by ${r.sender_name}` : ''}</span>
+                    <button type="button" className="pl-note-btn ghost" onClick={() => unschedule(r)}>Cancel</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <p className="gf-q">What they’ll get</p>
             <div className="pl-preview">
-              <p className="pl-preview-subject">{subject}</p>
+              <p className="pl-preview-subject">{shownSubject}</p>
               <p className="pl-preview-lede">Please keep these in your prayers:</p>
               <ul>{lines.map((l, i) => <li key={everyone[i]?.id || i}>{l}</li>)}</ul>
             </div>
@@ -412,7 +425,9 @@ export default function PrayerListSheet({ members: given, onClose }) {
         </div>
 
         <div className="modal-foot">
-          {result ? (<>
+          {booked ? (
+            <button className="btn-primary" onClick={close}>Done</button>
+          ) : result ? (<>
             {failedEmails.length > 0 && <button className="btn-ghost" onClick={() => send(failedEmails)}>Try those again</button>}
             <button className="btn-primary" onClick={close}>Done</button>
           </>) : step === 0 ? (<>
@@ -422,18 +437,26 @@ export default function PrayerListSheet({ members: given, onClose }) {
               {saving ? 'Saving…' : 'Save'}
             </button>
             <button className="btn-primary" onClick={() => setStep(1)} disabled={!everyone.length}>Next</button>
-          </>) : making ? (<>
-            <button className="btn-ghost" onClick={() => { tapSelect(); setDraft(null); setError(''); }} disabled={creating}>Cancel</button>
-            <button className="btn-primary" onClick={saveGroup} disabled={creating || !draft.name.trim() || draftTaken || !draftPeople.length}
-              title={draftPeople.length ? undefined : 'Add at least one email first'}>
-              {creating ? 'Creating…' : 'Create group'}
-            </button>
           </>) : (<>
             <button className="btn-ghost" onClick={() => setStep(0)} disabled={sending}>Back</button>
-            <button className="btn-primary" onClick={() => send()} disabled={sending || !recipients.length || !everyone.length}>
-              <Icon d={P.send} size={16} />
-              {sending ? 'Sending…' : recipients.length ? `Send to ${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}` : 'Send'}
-            </button>
+            {!scheduled.missing && (
+              <button type="button" className={`pl-clock${later ? ' on' : ''}`} disabled={sending}
+                onClick={() => { tapSelect(); setError(''); setLater(l => (l ? null : tomorrowMorning())); }}
+                aria-pressed={!!later} aria-label={later ? 'Send now instead' : 'Send it later'} title={later ? 'Send now instead' : 'Send it later'}>
+                <Icon d={P.clock} size={20} />
+              </button>
+            )}
+            {later ? (
+              <button className="btn-primary" onClick={schedule} disabled={sending || !laterOk || !recipients.length || !everyone.length}>
+                <Icon d={P.clock} size={16} />
+                {sending ? 'Scheduling…' : laterOk ? `Schedule for ${whenLabel(sendAt)}` : 'Schedule'}
+              </button>
+            ) : (
+              <button className="btn-primary" onClick={() => send()} disabled={sending || !recipients.length || !everyone.length}>
+                <Icon d={P.send} size={16} />
+                {sending ? 'Sending…' : recipients.length ? `Send to ${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}` : 'Send'}
+              </button>
+            )}
           </>)}
         </div>
       </div>
