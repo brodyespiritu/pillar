@@ -2,12 +2,13 @@
 -- Care emails, twice a day (user, 2026-10-25: "Anytime there is a care update,
 -- can we send a group email?" … "care emails are different from prayer list
 -- email"): at 8:00 AM and 4:00 PM, the care updates since the last one — people
--- added to care, visits and calls logged, records changed — in full, to one
--- email group, all on the same email, from cares@bethesdaupdates.app.
+-- added to care, visits and calls logged, records changed — in full, to the
+-- Care Team email group and no other, all on the same email, from
+-- cares@bethesdaupdates.app.
 --
---   care_email_settings  one row: on or off, and which email group. Switched
---                        from Care emails on the Care List. Off until someone
---                        turns it on.
+--   care_email_settings  one row: on or off, and the group — only ever Care
+--                        Team. Switched from Care emails on the Care List. Off
+--                        until someone turns it on.
 --   care_email_sends     one row per 8:00 / 4:00 actually sent, so a retry
 --                        never emails the group twice.
 --
@@ -51,6 +52,14 @@ create table if not exists care_email_settings (
   updated_at  timestamptz not null default now()
 );
 insert into care_email_settings (id) values (1) on conflict (id) do nothing;
+
+-- Care Team only (user, 2026-10-26: "the email doesn't go to prayer list right? It absolutely
+-- CANNOT. It goes to a separate care team"). The one email group these may go to, held here by the
+-- database itself, so nothing — the Care List, a script, a mistake — can point them at the Prayer
+-- List or any other group. The function checks it again before sending.
+alter table care_email_settings drop constraint if exists care_email_settings_care_team_only;
+alter table care_email_settings add constraint care_email_settings_care_team_only
+  check (group_name is null or group_name = 'Care Team');
 
 alter table care_email_settings enable row level security;
 

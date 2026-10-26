@@ -393,9 +393,13 @@ export function tableSeed() {
     // send to, and the care emails at 8 AM and 4 PM switched off (supabase/care-emails.sql)
     care_members: [1, 2, 3].map((n) => ({ id: uid(9, n), full_name: `Sample Member ${n}`, category: 'Other', priority: 'Medium',
       status: 'Active', created_at: stamp(-n), updated_at: stamp(-n) })),
-    email_groups: [{ id: uid(9, 10), name: 'Care Team (sample)', created_at: stamp(-30) }],
-    email_config: [1, 2].map((n) => ({ id: uid(9, 10 + n), group_name: 'Care Team (sample)', email: `sample.care${n}@example.org`,
-      name: `Sample Care ${n}`, created_at: stamp(-30) })),
+    // Care Team is the only group the care emails go to; the Prayer List is here to show it is never offered
+    email_groups: [{ id: uid(9, 10), name: 'Care Team', created_at: stamp(-30) }, { id: uid(9, 20), name: 'Prayer List', created_at: stamp(-30) }],
+    email_config: [
+      ...[1, 2].map((n) => ({ id: uid(9, 10 + n), group_name: 'Care Team', email: `sample.care${n}@example.org`,
+        name: `Sample Care ${n}`, created_at: stamp(-30) })),
+      { id: uid(9, 21), group_name: 'Prayer List', email: 'sample.prayer@example.org', name: 'Sample Prayer', created_at: stamp(-30) },
+    ],
     care_email_settings: [{ id: 1, enabled: false, group_name: null, updated_by: null, updated_at: stamp(-30) }],
   };
 }

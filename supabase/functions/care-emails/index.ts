@@ -4,7 +4,8 @@
  * email").
  *
  * At 8:00 AM and 4:00 PM Columbus time — the staff texts' times — the care
- * updates since the last email go to one email group, in full: people added to
+ * updates since the last email go to the Care Team email group and no other
+ * (never the Prayer List), in full: people added to
  * care, visits and calls logged, and records changed (_shared/careEmail.ts).
  * Found the same way the staff texts find them (cares-recap), so the two never
  * disagree about what happened. Nothing changed, nothing sent. Someone taken
@@ -16,7 +17,7 @@
  * addresses on one email, so a bigger group gets it in fifties.
  *
  * Off until someone switches it on: care_email_settings, from Care emails on
- * the Care List, which also keeps the group. pg_cron calls this on the hour and
+ * the Care List. pg_cron calls this on the hour and
  * the half hour (care-emails-schedule.sql) and it decides whether it is a send
  * time. A slot stays open two hours, so a send that couldn't go is tried again;
  * the claim in care_email_sends means each slot goes out once.
@@ -39,7 +40,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { systemCaller } from '../_shared/callers.ts';
 import { wallClock, isoDay, currentSlot, windowFor } from '../_shared/churchClock.ts';
 import { wherePlace } from '../_shared/careDigest.ts';
-import { CARE_EMAIL_SLOTS, careEmail } from '../_shared/careEmail.ts';
+import { CARE_EMAIL_SLOTS, CARE_TEAM, careEmail } from '../_shared/careEmail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -112,8 +113,11 @@ Deno.serve(async (req) => {
       .select('enabled, group_name').eq('id', 1).maybeSingle();
     if (sErr) throw new Error(`settings: ${sErr.message}`);
     if (!settings?.enabled && !dryRun) return json({ skipped: 'switched off' });
-    const group = String(settings?.group_name || '');
-    if (!group) return json({ skipped: 'no email group chosen' });
+    /* Care Team and nothing else, ever — never the Prayer List (user, 2026-10-26: "It absolutely
+       CANNOT. It goes to a separate care team"). The database refuses any other group too; this is
+       the second lock, and the addresses below are read for Care Team alone. */
+    if (settings?.group_name !== CARE_TEAM) return json({ skipped: `care emails go only to ${CARE_TEAM}` });
+    const group = CARE_TEAM;
 
     if (!dryRun) {
       const { data: done } = await supabase.from('care_email_sends')

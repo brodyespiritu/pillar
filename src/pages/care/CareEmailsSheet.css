@@ -1,6 +1,14 @@
 /* ═══ Care emails (CareEmailsSheet.jsx) ═══
-   An `sf` form sheet: the email groups as the prayer list card's pills, then a
-   soft row with the switch that sends the care updates at 8 AM and 4 PM. */
+   An `sf` form sheet: Care Team and who is on it, then a soft row with the
+   switch that sends the care updates at 8 AM and 4 PM. */
+
+/* Care Team, the only group they go to, and its people. */
+.ce-team {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 20px; background: #F5F6F8;
+  font-size: 15px; color: var(--text);
+}
+.ce-team b { font-weight: 700; }
+.ce-team span { font-size: 13.5px; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
 
 /* Care emails on their own at 8 AM and 4 PM: a soft row like the prayer list's, with a switch. */
 .ce-auto {

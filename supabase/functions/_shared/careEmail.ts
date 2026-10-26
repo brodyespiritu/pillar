@@ -15,6 +15,11 @@
 
 import { renderAdded, renderEdit, slotLabel, digestPeople } from './careDigest.ts';
 
+/* The only email group the care emails go to — never the Prayer List or any other (user,
+   2026-10-26: "It absolutely CANNOT. It goes to a separate care team"). The database holds the
+   setting to it too (care-emails.sql). */
+export const CARE_TEAM = 'Care Team';
+
 /* Local minutes past midnight: 8:00 AM and 4:00 PM, the staff texts' times. */
 export const CARE_EMAIL_SLOTS = [8 * 60, 16 * 60];
 
