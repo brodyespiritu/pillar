@@ -72,6 +72,18 @@
 
 /* ── One person's night ── */
 .fd-sheet-day { margin: -6px 0 0; font-size: 14px; color: var(--text-2); }
+.fd-sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -6px; }
+.fd-sheet-top .fd-sheet-day { margin: 0; }
+.fd-edit {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: none; border-radius: 999px;
+  background: #EEF2F7; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.12s;
+}
+.fd-edit:hover:not(:disabled) { background: #E2E8EF; }
+.fd-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Each way they paid, two to a row. */
+.fd-pay-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.fd-edit-sum { margin: 0; padding: 14px 18px; border-radius: 16px; background: #F5F7FA; font-size: 14.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.fd-edited { margin: 0; font-size: 13px; color: var(--text-2); }
 .fd-facts { margin: 0; padding: 4px 20px; border-radius: 18px; background: #F5F7FA; }
 .fd-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 13px 0; }
 .fd-facts > div + div { border-top: 1px solid #E6EAF0; }

@@ -418,6 +418,38 @@ function dinnerRpc(name, a) {
     if (r) Object.assign(r, { unpaid_resolved_at: null, unpaid_resolved_by: null, unpaid_resolved_name: null, unpaid_resolved_note: null });
     return { data: null, error: null };
   }
+  /* Fixing a check-in from a computer (supabase/dinner-edit-check-in.sql): what is due, prepaid and credit follow. */
+  if (name === 'dinner_edit_check_in') {
+    const r = ins.find(x => x.id === a.p_id);
+    if (!r) return bad('That check-in is no longer there');
+    if (!(a.p_plates >= 1 && a.p_plates <= 99)) return bad('Check the plates');
+    if (!(a.p_to_go >= 0 && a.p_to_go <= a.p_plates)) return bad('Check the plates to go');
+    const pays = a.p_payments || [];
+    for (const p of pays) {
+      if (!p || !['prepaid', 'cash', 'card', 'check'].includes(p.method)) return bad(`Unknown way to pay: ${p?.method}`);
+      if (typeof p.amount !== 'number' || p.amount < 0 || p.amount > 1000 || p.amount !== cents(p.amount)) return bad('Check the amount');
+    }
+    const due = Math.min(a.p_plates * 5, 20);
+    const paid = cents(pays.reduce((n, p) => n + Number(p.amount), 0));
+    const want = cents(pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0));
+    const extra = cents(Math.max(paid - due, 0));
+    if (want > due) return bad(`Prepaid money can only pay what is due ($${due.toFixed(2)})`);
+    const m = r.member_id ? members.find(x => x.id === r.member_id) : null;
+    if ((want > 0 || extra > 0) && !m) return bad(want > 0 ? 'They have no prepaid money' : `They aren't in the Directory, so there is no account for the $${extra.toFixed(2)} extra`);
+    if (m) {
+      const kept = cents(Number(m.dinner_prepaid || 0) + Number(r.prepaid_used || 0) - Number(r.credit || 0));
+      if (kept - want + extra < 0) return bad(kept < 0 ? `They have already used the $${Number(r.credit).toFixed(2)} credit from that night` : `They only have $${(kept + extra).toFixed(2)} prepaid`);
+      m.dinner_prepaid = cents(kept - want + extra);
+    }
+    const stillShort = paid < due;
+    Object.assign(r, {
+      name: String(a.p_name || '').trim() || r.name, plates: a.p_plates, to_go: a.p_to_go, payments: clone(pays),
+      due, credit: extra, prepaid_used: want, to_go_done_at: a.p_to_go > 0 ? r.to_go_done_at || null : null,
+      ...(stillShort ? {} : { unpaid_resolved_at: null, unpaid_resolved_by: null, unpaid_resolved_name: null, unpaid_resolved_note: null }),
+      edited_at: nowIso(), edited_by: session.user.id, edited_by_name: 'Preview Admin',
+    });
+    return { data: clone(r), error: null };
+  }
   if (name === 'dinner_undo_check_in') {
     const i = ins.findIndex(r => r.id === a.p_id);
     if (i < 0) return { data: null, error: null };

@@ -242,6 +242,15 @@ export async function reopenDinnerUnpaid(id) {
   return { error };
 }
 
+/* Fix a check-in made on the iPad — the name, plates, plates to go and what was paid; what is due,
+   prepaid money and credit follow (dinner-edit-check-in.sql). Admins only. Gives back the check-in. */
+export async function editDinnerCheckin({ id, name, plates, toGo, payments }) {
+  const { data, error } = await supabase.rpc('dinner_edit_check_in', {
+    p_id: id, p_name: name, p_plates: plates, p_to_go: toGo, p_payments: payments,
+  });
+  return { row: Array.isArray(data) ? data[0] ?? null : data ?? null, error };
+}
+
 /* ── Fund balances ── */
 
 /*

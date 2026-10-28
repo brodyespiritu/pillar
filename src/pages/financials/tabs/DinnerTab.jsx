@@ -7,7 +7,7 @@ import DocPreviewModal from '../../../components/DocPreviewModal';
 import { docShell, esc, C, FONT, metric } from '../../../lib/docTheme';
 import {
   DINNER_METHODS, cents, money, moneyShort, fmtDay, yearRange, fetchDinnerMoney,
-  unpaidOf, dinnerNights, resolveDinnerUnpaid, reopenDinnerUnpaid,
+  unpaidOf, dinnerNights, resolveDinnerUnpaid, reopenDinnerUnpaid, editDinnerCheckin, parseMoney,
 } from '../../../lib/financials';
 import '../../../pages/care/Modal.css';
 import '../../../styles/sheetForm.css';
@@ -32,7 +32,8 @@ import './DinnerTab.css';
  * (user, 2026-10-28: "Simplify these rows immensly"); the full columns are on
  * the printout. In a night, anyone with something unpaid is in orange, and
  * tapping anyone opens what they paid; one with something unpaid can be
- * resolved there, saying what happened (dinner-unpaid-resolve.sql).
+ * resolved there, saying what happened (dinner-unpaid-resolve.sql), and what
+ * the iPad took can be fixed there too (dinner-edit-check-in.sql).
  */
 
 const EMPTY = { nights: [], checkins: [], prepaidLog: [], prepaidPeople: [], prepaidBought: 0, prepaidOwed: 0 };
@@ -352,24 +353,78 @@ export default function DinnerTab({ year }) {
   );
 }
 
+/* The ways to pay, in the order the edit form asks for them. */
+const PAY_ORDER = ['cash', 'card', 'check', 'prepaid'];
+const PAY_LABEL = { cash: 'Cash', card: 'Card', check: 'Check', prepaid: 'From prepaid' };
+/* $5 a plate, $20 at most a family: dinner_due in dinner-checkin.sql. */
+const dueFor = plates => Math.min(Math.max(plates || 0, 0) * 5, 20);
+
+/* A check-in as the edit form holds it: each way to pay once, its amounts added up. */
+function formOf(c) {
+  const by = m => cents((c.payments || []).filter(p => p.method === m).reduce((n, p) => n + Number(p.amount || 0), 0));
+  const form = { name: c.name || '', plates: String(c.plates || 1), toGo: String(c.to_go || 0) };
+  for (const m of PAY_ORDER) form[m] = by(m) ? by(m).toFixed(2) : '';
+  return form;
+}
+
 /*
  * One person's night: their plates and what they paid, and anything unpaid —
  * which an admin can resolve, saying what happened (user, 2026-10-28: "there
  * should be the ability to 'Resolve' the unpaid balance with a description
- * needed"), or, once resolved, put back.
+ * needed"), or, once resolved, put back. Edit fixes what the iPad took (user,
+ * 2026-10-28: "allow user to fix what was put in via the ipad but on Pillar
+ * desktop"): the name, plates, plates to go and each way they paid.
  */
 function PersonSheet({ checkin: c, onClose, onChanged }) {
   const { credit, owed, unpaid, resolved } = checkinMoney(c);
   const [note, setNote] = useState('');
+  const [form, setForm] = useState(null);          // the edit form while open
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const close = () => { if (!saving) onClose(); };
+  const editing = !!form;
 
   useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape' && !saving) onClose(); };
+    const onKey = e => {
+      if (e.key !== 'Escape' || saving) return;
+      if (editing) { setForm(null); setError(''); } else onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [saving, onClose]);
+  }, [saving, onClose, editing]);
+
+  const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setError(''); };
+  /* What the form adds up to as it is filled in. */
+  const draft = useMemo(() => {
+    if (!form) return null;
+    const plates = Number(form.plates);
+    const due = dueFor(Number.isInteger(plates) ? plates : 0);
+    const paid = cents(PAY_ORDER.reduce((n, m) => n + (parseMoney(form[m]) || 0), 0));
+    return { due, paid, unpaid: cents(Math.max(due - paid, 0)), credit: cents(Math.max(paid - due, 0)) };
+  }, [form]);
+
+  async function save(e) {
+    e.preventDefault();
+    if (saving) return;
+    const plates = Number(form.plates);
+    const toGo = form.toGo.trim() === '' ? 0 : Number(form.toGo);
+    if (!Number.isInteger(plates) || plates < 1 || plates > 99) return setError('Enter the plates, from 1 to 99.');
+    if (!Number.isInteger(toGo) || toGo < 0 || toGo > plates) return setError(`Plates to go can be 0 to ${plates}.`);
+    const payments = [];
+    for (const m of PAY_ORDER) {
+      if (!form[m].trim()) continue;
+      const amount = parseMoney(form[m]);
+      if (Number.isNaN(amount) || amount < 0 || amount > 1000) return setError(`Check the ${PAY_LABEL[m].toLowerCase()} amount.`);
+      if (amount > 0) payments.push({ amount, method: m });
+    }
+    setSaving(true); setError('');
+    const res = await editDinnerCheckin({ id: c.id, name: form.name.trim(), plates, toGo, payments }).catch(err => ({ error: err }));
+    setSaving(false);
+    if (res.error) return setError(res.error.message || String(res.error));
+    onChanged(res.row || { ...c, name: form.name.trim() || c.name, plates, to_go: toGo, payments });
+    setForm(null);
+    flashSaved('Saved');
+  }
 
   async function resolve(e) {
     e.preventDefault();
@@ -398,18 +453,58 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
   const pays = (c.payments || []).filter(p => Number(p.amount) > 0);
   const when = iso => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
+  const hasPrepaid = !!c.member_id || Number(c.prepaid_used) > 0;
+
   return (
     <div className="modal-overlay" onClick={close}>
-      <form className="modal sheet sf fd-sheet" onClick={e => e.stopPropagation()} onSubmit={resolve} noValidate
+      <form className="modal sheet sf fd-sheet" onClick={e => e.stopPropagation()} onSubmit={editing ? save : resolve} noValidate
         role="dialog" aria-modal="true" aria-label={`${c.name || 'No name'}, ${longDay(c.night)}`}>
         <div className="modal-grab" />
         <div className="modal-head">
-          <h2>{c.name || 'No name'}</h2>
+          <h2>{editing ? <>Edit <em>check-in</em></> : c.name || 'No name'}</h2>
           <button type="button" className="modal-x" onClick={close} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </div>
 
+        {editing ? (
+          <div className="modal-body">
+            <p className="fd-sheet-day">{longDay(c.night)}{c.reserved == null ? ' · Walk-in' : ''}</p>
+            <label className="field-group">
+              <span>Name</span>
+              <input value={form.name} onChange={e => set('name', e.target.value)} maxLength={200} />
+            </label>
+            <div className="field-row">
+              <label className="field-group">
+                <span>Plates</span>
+                <input type="number" min={1} max={99} inputMode="numeric" value={form.plates} onChange={e => set('plates', e.target.value)} />
+              </label>
+              <label className="field-group">
+                <span>To go</span>
+                <input type="number" min={0} max={99} inputMode="numeric" value={form.toGo} onChange={e => set('toGo', e.target.value)} />
+              </label>
+            </div>
+            <div className="fd-pay-grid">
+              {PAY_ORDER.filter(m => m !== 'prepaid' || hasPrepaid).map(m => (
+                <label key={m} className="field-group">
+                  <span>{PAY_LABEL[m]}</span>
+                  <input inputMode="decimal" placeholder="0.00" value={form[m]} onChange={e => set(m, e.target.value)} />
+                </label>
+              ))}
+            </div>
+            <p className="fd-edit-sum">
+              Due {money(draft.due)} · Paid {money(draft.paid)}
+              {draft.unpaid > 0 && <span className="fd-owed"> · {money(draft.unpaid)} unpaid</span>}
+              {draft.credit > 0 && <> · {money(draft.credit)} credit</>}
+            </p>
+            {error && <p className="modal-error" role="alert">{error}</p>}
+          </div>
+        ) : (
         <div className="modal-body">
-          <p className="fd-sheet-day">{longDay(c.night)}{c.reserved == null ? ' · Walk-in' : ''}</p>
+          <div className="fd-sheet-top">
+            <p className="fd-sheet-day">{longDay(c.night)}{c.reserved == null ? ' · Walk-in' : ''}</p>
+            <button type="button" className="fd-edit" onClick={() => { setForm(formOf(c)); setError(''); }} disabled={saving}>
+              <Icon d={P.edit} size={15} />Edit
+            </button>
+          </div>
           <dl className="fd-facts">
             <div><dt>Plates</dt><dd>{c.plates}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved != null && c.reserved !== c.plates ? ` · reserved ${c.reserved}` : ''}</dd></div>
             <div><dt>Due</dt><dd>{money(c.due)}</dd></div>
@@ -436,16 +531,27 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
                 placeholder="Paid the rest in cash on Sunday" autoFocus />
             </label>
           )}
+          {c.edited_at && (
+            <p className="fd-edited">Changed{c.edited_by_name ? ` by ${c.edited_by_name}` : ''} · {when(c.edited_at)}</p>
+          )}
           {error && <p className="modal-error" role="alert">{error}</p>}
         </div>
+        )}
 
-        <div className="modal-foot">
-          {resolved && <button type="button" className="btn-ghost fd-reopen" onClick={reopen} disabled={saving}>Put back as unpaid</button>}
-          <button type="button" className="btn-ghost" onClick={close} disabled={saving}>{unpaid > 0 ? 'Cancel' : 'Close'}</button>
-          {unpaid > 0 && (
-            <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Resolving…' : `Resolve ${money(unpaid)}`}</button>
-          )}
-        </div>
+        {editing ? (
+          <div className="modal-foot">
+            <button type="button" className="btn-ghost" onClick={() => { setForm(null); setError(''); }} disabled={saving}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          </div>
+        ) : (
+          <div className="modal-foot">
+            {resolved && <button type="button" className="btn-ghost fd-reopen" onClick={reopen} disabled={saving}>Put back as unpaid</button>}
+            <button type="button" className="btn-ghost" onClick={close} disabled={saving}>{unpaid > 0 ? 'Cancel' : 'Close'}</button>
+            {unpaid > 0 && (
+              <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Resolving…' : `Resolve ${money(unpaid)}`}</button>
+            )}
+          </div>
+        )}
       </form>
     </div>
   );
