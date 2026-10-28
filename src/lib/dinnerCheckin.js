@@ -1,8 +1,10 @@
 import { supabase } from './supabase';
-import { fetchThreads } from './conversations';
+import { fetchThreads, fetchAllMessages, fetchMessagesSince, fetchRsvpMarks, threadsFrom } from './conversations';
 import { fetchLibrary, fetchContacts } from './broadcast';
 import { buildHistory } from './smsHistory';
-import { dinnerPeople } from './dinnerSheet';
+import { dinnerPeople, splitName } from './dinnerSheet';
+
+export { splitName };
 import { fetchChurchMembers } from './members';
 
 /*
@@ -41,41 +43,94 @@ export function tonight(d = new Date()) {
 }
 
 /*
- * "Aaron + Michele, Hyndman" → first "Aaron + Michele", last "Hyndman", under H.
- * Accented names keep their letters and file under the plain one ("Álvarez"
- * under A); a Jr, Sr, II, III or IV stays with the last name but does not
- * decide where it files. A name that is only a phone number goes under #.
- */
-const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
-export function splitName(name) {
-  const words = clean(name).replace(/,+$/, '').split(' ').filter(Boolean);
-  if (!words.length || !/\p{L}/u.test(words.join(''))) return { first: '', last: clean(name), letter: '#' };
-  if (words.length === 1) return { first: '', last: words[0], letter: letterOf(words[0]) };
-  const at = words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.length - 2 : words.length - 1;
-  const surname = words[at].replace(/[^\p{L}'’-]/gu, '') || words[at];
-  return {
-    first: words.slice(0, at).join(' ').replace(/,+$/, ''),
-    last: [surname, ...words.slice(at + 1)].join(' '),
-    letter: letterOf(surname),
-  };
-}
-function letterOf(word) {
-  const L = word.normalize('NFD').replace(/\p{M}/gu, '').match(/\p{L}/u)?.[0]?.toUpperCase();
-  return L && L >= 'A' && L <= 'Z' ? L : '#';
-}
-
-/*
  * Every dinner text that has gone out, newest first, as the Texting page has
  * it. `error` is set when any of it failed to load, so a caller keeps what it
  * already had rather than showing an empty list.
+ *
+ * `keep`: check-in, which asks every minute, keeps the log between asks
+ * (keptDinners) instead of reading all of it each time.
  */
-export async function fetchDinners() {
+export async function fetchDinners({ keep = false } = {}) {
+  if (keep) return keptDinners();
   const [threads, library, contacts] = await Promise.all([fetchThreads(), fetchLibrary(), fetchContacts()]);
   const error = !!(threads.error || threads.partial || threads.missing || library.missing || contacts.missing);
-  const dinners = buildHistory(threads.rows || [], library.rows || [], contacts.rows || [])
-    .filter(h => h.type === 'Dinner' && h.sentAt)
-    .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
-  return { dinners, error };
+  return { dinners: dinnersFrom(threads.rows || [], library.rows || [], contacts.rows || []), error };
+}
+
+const dinnersFrom = (threads, library, contacts) => buildHistory(threads, library, contacts)
+  .filter(h => h.type === 'Dinner' && h.sentAt)
+  .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+
+/*
+ * Check-in's copy of the message log (user, 2026-10-28: "The kitchen pages seem to be laggy").
+ * The whole log is some 27,000 texts, 19 MB, and check-in read all of it again every minute.
+ * Now it is read whole once. After that each ask reads only the last few minutes of texts,
+ * which replace that end of the copy, and what Responses has since changed about the replies
+ * to the latest dinner; when none of that, the library or the contacts changed, the dinners
+ * worked out last time come back as they were. A reply is still filed by everything before
+ * it, as on the Texting page, because the copy is the whole log.
+ */
+const OVERLAP_MS = 15 * 60 * 1000;   // a broadcast's log can land a few minutes after its texts went
+let kept = null;                     // { rows, librarySig, contactsSig, dinners }
+let asking = null;                   // the ask on its way; another one meanwhile shares it
+const written = r => Date.parse(r.created_at);
+
+function keptDinners() {
+  asking ||= askKept().finally(() => { asking = null; });
+  return asking;
+}
+
+async function askKept() {
+  if (!kept) {
+    const [all, library, contacts] = await Promise.all([fetchAllMessages(), fetchLibrary(), fetchContacts()]);
+    if (all.error || library.missing || contacts.missing) return { dinners: [], error: true };
+    kept = {
+      rows: all.rows,
+      librarySig: JSON.stringify(library.rows), contactsSig: JSON.stringify(contacts.rows),
+      dinners: dinnersFrom(threadsFrom(all.rows), library.rows, contacts.rows),
+    };
+    return { dinners: kept.dinners, error: false };
+  }
+
+  const rows = kept.rows;
+  const newest = rows.length ? written(rows[rows.length - 1]) : 0;
+  const since = new Date(Math.max(0, newest - OVERLAP_MS)).toISOString();
+  const latest = kept.dinners[0]?.sentAt || null;
+  const [recent, marks, library, contacts] = await Promise.all([
+    fetchMessagesSince(since),
+    latest ? fetchRsvpMarks(latest) : { rows: [], error: null },
+    fetchLibrary(), fetchContacts(),
+  ]);
+  if (recent.error || marks.error || library.missing || contacts.missing) return { dinners: kept.dinners, error: true };
+
+  /* The last few minutes, as they are now: added, changed or gone. */
+  const sinceMs = Date.parse(since);
+  let cut = rows.length;
+  while (cut > 0 && written(rows[cut - 1]) >= sinceMs) cut--;
+  const was = rows.slice(cut);
+  let changed = was.length !== recent.rows.length
+    || recent.rows.some((r, i) => JSON.stringify(r) !== JSON.stringify(was[i]));
+  const fresh = new Set(recent.rows.map(r => r.id));
+  let next = changed ? [...rows.slice(0, cut).filter(r => !fresh.has(r.id)), ...recent.rows] : rows;
+
+  /* Headcounts set or cleared in Responses since the reply came in. */
+  const mark = new Map(marks.rows.map(m => [m.id, m]));
+  if (mark.size) {
+    const latestMs = Date.parse(latest);
+    for (let i = next.length - 1; i >= 0 && written(next[i]) >= latestMs; i--) {
+      const m = mark.get(next[i].id);
+      if (!m || (m.rsvp_count === next[i].rsvp_count && m.rsvp_excluded === next[i].rsvp_excluded)) continue;
+      if (next === rows) next = [...rows];
+      next[i] = { ...next[i], rsvp_count: m.rsvp_count, rsvp_excluded: m.rsvp_excluded };
+      changed = true;
+    }
+  }
+
+  const librarySig = JSON.stringify(library.rows);
+  const contactsSig = JSON.stringify(contacts.rows);
+  if (!changed && librarySig === kept.librarySig && contactsSig === kept.contactsSig) return { dinners: kept.dinners, error: false };
+  kept = { rows: next, librarySig, contactsSig, dinners: dinnersFrom(threadsFrom(next), library.rows, contacts.rows) };
+  return { dinners: kept.dinners, error: false };
 }
 
 /*

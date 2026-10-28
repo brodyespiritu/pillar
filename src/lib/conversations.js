@@ -32,7 +32,7 @@ const AT_ONCE = 10;  // pages in flight together
  * lands meanwhile, and rows are kept once by id, since a message arriving
  * between pages can shift one along into the next.
  */
-async function fetchAllMessages() {
+export async function fetchAllMessages() {
   const head = await supabase.from('sms_messages').select('id', { count: 'exact', head: true });
   if (head.error) return { rows: [], error: head.error };
   const pages = Math.floor((head.count || 0) / PAGE) + 1;
@@ -59,6 +59,52 @@ async function fetchAllMessages() {
   return { rows, error };
 }
 
+/*
+ * The newest end of the log: every message written from `since` (an ISO time) on, oldest first,
+ * for a screen that already holds the rest (lib/dinnerCheckin).
+ */
+export async function fetchMessagesSince(since) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from('sms_messages').select('*')
+      .gte('created_at', since)
+      .order('created_at', { ascending: true }).order('id')
+      .range(from, from + PAGE - 1);
+    if (error) return { rows, error };
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return { rows, error: null };
+}
+
+/* What Responses can change about a reply once it is in — the headcount set
+   by hand, or left out — for every reply from `since` on. */
+export async function fetchRsvpMarks(since) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from('sms_messages').select('id, rsvp_count, rsvp_excluded')
+      .eq('direction', 'in').gte('created_at', since)
+      .order('created_at', { ascending: true }).order('id')
+      .range(from, from + PAGE - 1);
+    if (error) return { rows, error };
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return { rows, error: null };
+}
+
+/* Conversations from messages read oldest first, the most recently active first. */
+export function threadsFrom(messages) {
+  const map = new Map();
+  for (const m of messages || []) {
+    const key = normPhone(m.to_number);
+    if (!key) continue;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(m);
+  }
+  return [...map.entries()].map(([key, msgs]) => threadOf(key, msgs)).sort(byLatest);
+}
+
 /* One conversation from its messages, oldest first: who, when it last moved,
    and what is still unread. */
 function threadOf(key, messages) {
@@ -81,14 +127,7 @@ export async function fetchThreads() {
   if (error && !all.length) {          // keep what we have rather than showing nothing
     return { rows: [], missing: /relation|column|does not exist/i.test(error.message || ''), error: true };
   }
-  const map = new Map();
-  for (const m of all || []) {
-    const key = normPhone(m.to_number);
-    if (!key) continue;
-    if (!map.has(key)) map.set(key, []);
-    map.get(key).push(m);
-  }
-  const rows = [...map.entries()].map(([key, msgs]) => threadOf(key, msgs)).sort(byLatest);
+  const rows = threadsFrom(all);
   /* `partial`: a page of messages failed — what is here is real, but not all of it. */
   return { rows, missing: false, partial: !!error };
 }

@@ -56,6 +56,7 @@ export default function CheckInPage() {
   const writes = useRef(0);                             // bumped by every check-in and undo
   const polling = useRef(false);
   const loaded = useRef(false);                         // the list has been read at least once
+  const shown = useRef(null);                           // the dinner the list was made from
 
   const flash = useCallback(text => {
     clearTimeout(toastTimer.current);
@@ -86,10 +87,13 @@ export default function CheckInPage() {
 
   const loadAll = useCallback(async () => {
     loadPrepaid();
-    const res = await fetchDinners().catch(() => ({ dinners: [], error: true }));
+    const res = await fetchDinners({ keep: true }).catch(() => ({ dinners: [], error: true }));
     if (!res.error) {
       const d = res.dinners[0] || null;
+      /* The same dinner as last time, nothing about it changed: the list stays as it is. */
+      if (loaded.current && d === shown.current) return loadIns();
       loaded.current = true;
+      shown.current = d;
       setDinner(d);
       setReserved(reservations(d));
       setFailed(false);
