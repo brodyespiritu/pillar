@@ -101,8 +101,8 @@ t('with no number ever given, the plates are left to fill in', () => {
 t('two sheets, the to-go one always with room to write in', () => {
   const s = lib.buildDinnerSheets(dinner([reply('Ann Bell', '5550102001', '2 to go please')]));
   assert.deepStrictEqual(s.docs.map(d => d.title), ['Dinner sign-in', 'To-go plates']);
-  assert.ok(!s.docs[0].html.includes('Ann Bell'), 'not on the sign-in sheet');
-  assert.ok(s.docs[1].html.includes('Ann Bell'));
+  assert.ok(!s.docs[0].html.includes('Bell, Ann'), 'not on the sign-in sheet');
+  assert.ok(s.docs[1].html.includes('Bell, Ann'));
   assert.ok(!s.docs[1].html.includes('2 to go please') && !/What they said/i.test(s.docs[1].html),
     'names and plates only, not what they said');
   const rows = (s.docs[1].html.match(/<tr>/g) || []).length;
@@ -126,8 +126,30 @@ t('a box for cash and a box for card on every row, written-in ones too', () => {
   const boxes = html => (html.match(/border:1\.5px solid #333/g) || []).length;
   assert.strictEqual(boxes(s.docs[0].html), 2 * 3, 'two people coming: here, cash and card each');
   assert.strictEqual(boxes(s.docs[1].html), 13 * 3, 'one to go and twelve to write in: done, cash and card each');
-  const order = ['Ann Bell', 'Walter Ross'].map(n => s.docs[0].html.indexOf(n));
+  const order = ['Bell, Ann', 'Ross, Walter'].map(n => s.docs[0].html.indexOf(n));
   assert.ok(order[0] > 0 && order[0] < order[1], 'A to Z on the page itself');
+});
+
+t('by last name, written last name first, on both sheets', () => {
+  const d = dinner([
+    reply('Amy Zimmer', '5550102011', '2'),
+    reply('Zach Adams', '5550102012', '1'),
+    reply('Bob Miller Jr.', '5550102013', '3'),
+    reply('Aaron + Michele, Hyndman', '5550102014', '2'),
+    reply('(555) 010-2019', '5550102019', '1'),
+    reply('Cora Adams', '5550102015', '1 to go'),
+    reply('Al Baker', '5550102016', '2 to go'),
+  ]);
+  const p = lib.dinnerPeople(d);
+  assert.deepStrictEqual(p.eatIn.map(x => x.name),
+    ['Zach Adams', 'Aaron + Michele, Hyndman', 'Bob Miller Jr.', 'Amy Zimmer', '(555) 010-2019']);
+  assert.deepStrictEqual(p.toGo.map(x => x.name), ['Cora Adams', 'Al Baker'], 'the to-go sheet too');
+  const s = lib.buildDinnerSheets(d);
+  const pos = (html, names) => names.map(n => html.indexOf(n));
+  const signIn = pos(s.docs[0].html, ['Adams, Zach', 'Hyndman, Aaron + Michele', 'Miller Jr., Bob', 'Zimmer, Amy', '(555) 010-2019']);
+  assert.ok(signIn.every((x, i) => x > 0 && (i === 0 || x > signIn[i - 1])), `sign-in order ${signIn}`);
+  const toGo = pos(s.docs[1].html, ['Adams, Cora', 'Baker, Al']);
+  assert.ok(toGo[0] > 0 && toGo[0] < toGo[1], `to-go order ${toGo}`);
 });
 
 t('names are escaped on the page', () => {

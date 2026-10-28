@@ -82,11 +82,44 @@ export function platesFrom(words) {
   return s;
 }
 
-/* By name, A to Z; a phone number with no name to it goes last. */
+/*
+ * "Aaron + Michele, Hyndman" → first "Aaron + Michele", last "Hyndman", under H.
+ * Accented names keep their letters and file under the plain one ("Álvarez"
+ * under A); a Jr, Sr, II, III or IV stays with the last name but does not
+ * decide where it files. A name that is only a phone number goes under #.
+ */
+const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
+export function splitName(name) {
+  const words = clean(name).replace(/,+$/, '').split(' ').filter(Boolean);
+  if (!words.length || !/\p{L}/u.test(words.join(''))) return { first: '', last: clean(name), letter: '#' };
+  if (words.length === 1) return { first: '', last: words[0], letter: letterOf(words[0]) };
+  const at = words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.length - 2 : words.length - 1;
+  const surname = words[at].replace(/[^\p{L}'’-]/gu, '') || words[at];
+  return {
+    first: words.slice(0, at).join(' ').replace(/,+$/, ''),
+    last: [surname, ...words.slice(at + 1)].join(' '),
+    letter: letterOf(surname),
+  };
+}
+function letterOf(word) {
+  const L = word.normalize('NFD').replace(/\p{M}/gu, '').match(/\p{L}/u)?.[0]?.toUpperCase();
+  return L && L >= 'A' && L <= 'Z' ? L : '#';
+}
+
+/* By last name, then first (user, 2026-10-28: "change the printed export list to organize by
+   last name"), the way check-in files them; a phone number with no name to it goes last. */
 const byName = (a, b) => {
-  const named = s => /^[a-z]/i.test(s);
-  if (named(a.name) !== named(b.name)) return named(a.name) ? -1 : 1;
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  const x = splitName(a.name), y = splitName(b.name);
+  if ((x.letter === '#') !== (y.letter === '#')) return x.letter === '#' ? 1 : -1;
+  const o = { sensitivity: 'base' };
+  return x.last.localeCompare(y.last, undefined, o) || x.first.localeCompare(y.first, undefined, o)
+    || a.name.localeCompare(b.name, undefined, o);
+};
+
+/* On the sheets, last name first: "Greene, Martha". */
+export const listedName = name => {
+  const { first, last } = splitName(name);
+  return first ? `${last}, ${first}` : last;
 };
 
 /*
@@ -185,7 +218,7 @@ export function buildDinnerSheets(item, now = new Date()) {
     body: grid(sheet(['46px', '', '72px', '56px', '56px'],
       [['Here', 'center'], ['Name'], ['Plates', 'center'], ...PAID],
       eatIn.length
-        ? eatIn.map(p => `<tr>${boxCell}<td style="${cell}">${esc(p.name)}</td>${platesCell(p.plates)}${paidCells}</tr>`).join('')
+        ? eatIn.map(p => `<tr>${boxCell}<td style="${cell}">${esc(listedName(p.name))}</td>${platesCell(p.plates)}${paidCells}</tr>`).join('')
         : `<tr><td colspan="5" style="${cell}color:${C.faint};font-style:italic;">Nobody has said they are coming yet.</td></tr>`)),
   });
 
@@ -199,7 +232,7 @@ export function buildDinnerSheets(item, now = new Date()) {
     metricsRow: metric(toGoPlates, platesWord(toGoPlates)),
     body: grid(sheet(['46px', '', '72px', '56px', '56px'],
       [['Done', 'center'], ['Name'], ['Plates', 'center'], ...PAID],
-      toGo.map(p => `<tr>${boxCell}<td style="${cell}">${esc(p.name)}</td>${platesCell(p.plates)}${paidCells}</tr>`).join('')
+      toGo.map(p => `<tr>${boxCell}<td style="${cell}">${esc(listedName(p.name))}</td>${platesCell(p.plates)}${paidCells}</tr>`).join('')
         + blanks)),
   });
 
