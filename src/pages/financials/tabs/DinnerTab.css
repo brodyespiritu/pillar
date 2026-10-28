@@ -1,30 +1,32 @@
 /* ═══ Financials > Dinner (DinnerTab.jsx) ═══
-   The shared fn- classes do most of it; these are the nights table's rows
-   (each opens its night) and the night itself: what to charge on cards,
-   then everyone who came. */
+   The shared fn- classes do most of it; these are the nights, a line each
+   (each opens its night), the night itself — what to charge on cards, then
+   everyone who came — and one person's night in its sheet. */
 
-/* ── Nights: tap a row to open that night ── */
-.fd-table tbody tr.fd-night { cursor: pointer; }
-.fd-table tbody tr.fd-night:hover td { background: #F5F6F8; }
-/* A little tighter than the shared table, so the nine money columns fit. */
-.fd-table th, .fd-table td { padding-left: 8px; padding-right: 8px; }
-.fd-table thead th { vertical-align: bottom; }
-.fd-table th.fd-th-wrap { white-space: normal; }
-.fd-table .fd-strong { font-weight: 700; }
-.fd-table .fd-unpaid { color: #7A4304; font-weight: 600; }
-
-.fd-toggle {
-  display: inline-flex; align-items: center; gap: 10px; padding: 0; border: none; background: none;
-  font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap;
+/* ── Nights: one line each, its plates, what was taken and what is unpaid; tap to open ── */
+.fd-nights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fd-nights li { animation: fdIn 0.35s calc(var(--i, 0) * 20ms) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.fd-nights li + li { border-top: 1px solid #F1F4F7; }
+.fd-night-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 110px 150px 150px 26px; align-items: center; gap: 16px;
+  width: 100%; padding: 18px 14px; border: none; border-radius: 16px; background: none;
+  font: inherit; text-align: left; color: var(--text); cursor: pointer; transition: background 0.12s;
 }
-.fd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.fd-night-day { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.fd-night-fact { font-size: 14.5px; color: var(--text-2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fd-night-fact b { font-weight: 700; color: var(--text); }
+
+/* Rows that open something: a soft grey under the pointer, the arrow turning navy. */
+.fd-night-row:hover, .fd-who-row:hover { background: #F5F6F8; }
+.fd-night-row:focus-visible, .fd-who-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fd-caret {
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0;
   border-radius: 50%; background: #E8ECF1; color: var(--text-2); transition: background 0.15s, color 0.15s, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.fd-night:hover .fd-caret { background: var(--text); color: #fff; transform: translateX(2px); }
-.fd-day { display: flex; flex-direction: column; gap: 2px; }
-.fd-label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.fd-night-row:hover .fd-caret, .fd-who-row:hover .fd-caret { background: var(--text); color: #fff; transform: translateX(2px); }
+
+/* Unpaid, wherever it shows (user, 2026-10-28: "the text should be orange"). */
+.fd-owed, .fd-night-fact.fd-owed { color: #C2410C; font-weight: 600; }
 
 /* ── One night ── */
 .fd-night-card { animation: fdIn 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -48,14 +50,15 @@
 }
 .fd-charge-sub { font-size: 13.5px; opacity: 0.8; }
 
-/* Everyone who came: card amounts first and large, then everyone else. */
+/* Everyone who came: card amounts first and large, then everyone else. Each opens what they paid. */
 .fd-who-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.fd-who-list li {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 4px;
-  animation: fdIn 0.35s calc(var(--i, 0) * 20ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
+.fd-who-list li { animation: fdIn 0.35s calc(var(--i, 0) * 20ms) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .fd-who-list li + li { border-top: 1px solid #F1F4F7; }
-.fd-who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fd-who-row {
+  display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 14px; border: none; border-radius: 16px;
+  background: none; font: inherit; text-align: left; color: var(--text); cursor: pointer; transition: background 0.12s;
+}
+.fd-who { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .fd-who b { font-size: 16px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .fd-sub { font-size: 13px; color: var(--text-2); }
 .fd-card-amt {
@@ -63,7 +66,25 @@
   color: var(--text); font-variant-numeric: tabular-nums;
 }
 .fd-card-amt.none { font-family: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
-.fd-who-list li:not(.fd-has-card) .fd-who b { color: var(--text-2); }
+.fd-who-row:not(.fd-has-card) .fd-who b { color: var(--text-2); }
+.fd-who-row.fd-owes .fd-who b { color: #C2410C; }
+.fd-charge-owed { color: #FDBA74; font-weight: 600; }
+
+/* ── One person's night ── */
+.fd-sheet-day { margin: -6px 0 0; font-size: 14px; color: var(--text-2); }
+.fd-facts { margin: 0; padding: 4px 20px; border-radius: 18px; background: #F5F7FA; }
+.fd-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 13px 0; }
+.fd-facts > div + div { border-top: 1px solid #E6EAF0; }
+.fd-facts dt { font-size: 14px; color: var(--text-2); }
+.fd-facts dd {
+  margin: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  font-size: 15px; font-weight: 600; color: var(--text); text-align: right; font-variant-numeric: tabular-nums;
+}
+.fd-facts .fd-owed dt, .fd-facts .fd-owed dd { color: #C2410C; }
+.fd-resolved { padding: 16px 20px; border-radius: 18px; background: #E3F6EF; color: #065F46; }
+.fd-resolved b { font-size: 14px; font-weight: 600; }
+.fd-resolved p { margin: 4px 0 0; font-size: 15px; color: #064E3B; white-space: pre-wrap; overflow-wrap: anywhere; }
+.modal-foot .fd-reopen { margin-right: auto; }
 
 /* Four tiles across a ~1024px window leave about 170px for a figure; keep a
    five-figure year ("$18,240") on one line. */
@@ -73,10 +94,18 @@
 @media (max-width: 640px) {
   .fd-charge-value { font-size: 44px; }
   .fd-card-amt { font-size: 22px; }
+  /* The night on its own line, its facts under it, wrapping as they need; the arrow at the side. */
+  .fd-night-row {
+    position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 4px; padding-right: 52px;
+  }
+  .fd-night-day { flex-basis: 100%; }
+  .fd-night-fact { text-align: left; }
+  .fd-night-fact:empty { display: none; }
+  .fd-night-row .fd-caret { position: absolute; right: 14px; top: calc(50% - 13px); }
 }
 
 @keyframes fdIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .fd-caret { transition: none; }
-  .fd-night-card, .fd-who-list li { animation: none; }
+  .fd-night-card, .fd-who-list li, .fd-nights li { animation: none; }
 }

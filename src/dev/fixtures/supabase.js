@@ -402,6 +402,22 @@ function dinnerRpc(name, a) {
     r.to_go_done_at = a.p_done ? (r.to_go_done_at || nowIso()) : null;
     return { data: r.to_go_done_at, error: null };
   }
+  /* Resolving what someone left unpaid (supabase/dinner-unpaid-resolve.sql), and putting it back. */
+  if (name === 'dinner_resolve_unpaid') {
+    const said = String(a.p_note ?? '').trim();
+    if (said.length < 3) return bad('Say what happened');
+    const r = ins.find(x => x.id === a.p_id);
+    if (!r) return bad('That check-in is no longer there');
+    const paid = (r.payments || []).reduce((n, p) => n + Number(p.amount || 0), 0);
+    if (Number(r.due || 0) <= paid) return bad('Nothing is unpaid on this check-in');
+    Object.assign(r, { unpaid_resolved_at: nowIso(), unpaid_resolved_by: session.user.id, unpaid_resolved_name: 'Preview Admin', unpaid_resolved_note: said.slice(0, 300) });
+    return { data: r.unpaid_resolved_at, error: null };
+  }
+  if (name === 'dinner_reopen_unpaid') {
+    const r = ins.find(x => x.id === a.p_id);
+    if (r) Object.assign(r, { unpaid_resolved_at: null, unpaid_resolved_by: null, unpaid_resolved_name: null, unpaid_resolved_note: null });
+    return { data: null, error: null };
+  }
   if (name === 'dinner_undo_check_in') {
     const i = ins.findIndex(r => r.id === a.p_id);
     if (i < 0) return { data: null, error: null };

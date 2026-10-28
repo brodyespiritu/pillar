@@ -186,39 +186,60 @@ export async function fetchDinnerMoney({ from, to } = {}) {
     }),
     all(() => supabase.from('church_members').select('id, name, dinner_prepaid').gt('dinner_prepaid', 0).order('name')),
   ]);
-  const nights = new Map();
-  for (const r of ins.rows) {
-    const n = nights.get(r.night) || { night: r.night, people: 0, plates: 0, toGo: 0, walkIns: 0, prepaid: 0, cash: 0, card: 0, check: 0, due: 0, credit: 0, unpaid: 0, label: r.dinner_label || '' };
-    n.people += 1;
-    n.plates += r.plates || 0;
-    n.toGo += r.to_go || 0;
-    if (r.reserved == null) n.walkIns += 1;
-    let paid = 0;
-    for (const p of r.payments || []) {
-      if (n[p.method] !== undefined) n[p.method] = cents(n[p.method] + Number(p.amount || 0));
-      paid += Number(p.amount || 0);
-    }
-    /* What the night's price asked of them ($5 a plate, $20 at most a family),
-       what they paid over it (kept on their account as credit), and anything
-       left unpaid. */
-    n.due = cents(n.due + Number(r.due || 0));
-    n.credit = cents(n.credit + Number(r.credit || 0));
-    n.unpaid = cents(n.unpaid + Math.max(0, Number(r.due || 0) - paid));
-    nights.set(r.night, n);
-  }
-  const list = [...nights.values()].map(n => ({ ...n, taken: cents(n.cash + n.card + n.check) }));
   /* Prepaid money bought: the positive lines an admin added (not refunds from undone check-ins, which are deleted lines). */
   const bought = log.rows.filter(l => Number(l.amount) > 0 && !l.checkin_id);
   return {
     missing: ins.missing || log.missing,
     error: ins.error || log.error || owed.error,
     checkins: ins.rows,
-    nights: list,
+    nights: dinnerNights(ins.rows),
     prepaidBought: sum(bought),
     prepaidLog: log.rows,
     prepaidOwed: sum(owed.rows, m => m.dinner_prepaid),
     prepaidPeople: owed.rows,
   };
+}
+
+/*
+ * What a check-in left unpaid: what the night's price asked of them ($5 a plate, $20 at most a
+ * family) less what they paid, and nothing once an admin has resolved it (dinner-unpaid-resolve.sql).
+ * `owed` is the amount either way, for saying what was resolved.
+ */
+export function unpaidOf(r) {
+  const paid = (r.payments || []).reduce((n, p) => n + Number(p.amount || 0), 0);
+  const owed = cents(Math.max(0, Number(r.due || 0) - paid));
+  return { owed, unpaid: r.unpaid_resolved_at ? 0 : owed, resolved: owed > 0 && !!r.unpaid_resolved_at };
+}
+
+/* Each night from its check-ins: who came, the plates, the money by how it was paid, the credit
+   given for paying over, and what is still unpaid. */
+export function dinnerNights(checkins = []) {
+  const nights = new Map();
+  for (const r of checkins) {
+    const n = nights.get(r.night) || { night: r.night, people: 0, plates: 0, toGo: 0, walkIns: 0, prepaid: 0, cash: 0, card: 0, check: 0, due: 0, credit: 0, unpaid: 0, label: r.dinner_label || '' };
+    n.people += 1;
+    n.plates += r.plates || 0;
+    n.toGo += r.to_go || 0;
+    if (r.reserved == null) n.walkIns += 1;
+    for (const p of r.payments || []) {
+      if (n[p.method] !== undefined) n[p.method] = cents(n[p.method] + Number(p.amount || 0));
+    }
+    n.due = cents(n.due + Number(r.due || 0));
+    n.credit = cents(n.credit + Number(r.credit || 0));
+    n.unpaid = cents(n.unpaid + unpaidOf(r).unpaid);
+    nights.set(r.night, n);
+  }
+  return [...nights.values()].map(n => ({ ...n, taken: cents(n.cash + n.card + n.check) }));
+}
+
+/* Resolve what someone left unpaid, saying what happened; or put it back as unpaid. Admins only. */
+export async function resolveDinnerUnpaid(id, note) {
+  const { data, error } = await supabase.rpc('dinner_resolve_unpaid', { p_id: id, p_note: note });
+  return { at: data ?? null, error };
+}
+export async function reopenDinnerUnpaid(id) {
+  const { error } = await supabase.rpc('dinner_reopen_unpaid', { p_id: id });
+  return { error };
 }
 
 /* ── Fund balances ── */

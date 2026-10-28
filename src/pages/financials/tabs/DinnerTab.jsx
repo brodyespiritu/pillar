@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { P, Icon } from '../../../lib/icons';
+import { confirmDialog } from '../../../lib/dialog';
+import { flashSaved } from '../../../lib/flash';
 import { useCountUp } from '../../../lib/useCountUp';
 import DocPreviewModal from '../../../components/DocPreviewModal';
 import { docShell, esc, C, FONT, metric } from '../../../lib/docTheme';
-import { DINNER_METHODS, cents, money, moneyShort, sum, fmtDay, yearRange, fetchDinnerMoney } from '../../../lib/financials';
+import {
+  DINNER_METHODS, cents, money, moneyShort, fmtDay, yearRange, fetchDinnerMoney,
+  unpaidOf, dinnerNights, resolveDinnerUnpaid, reopenDinnerUnpaid,
+} from '../../../lib/financials';
+import '../../../pages/care/Modal.css';
+import '../../../styles/sheetForm.css';
 import './DinnerTab.css';
 
 /*
@@ -20,6 +27,12 @@ import './DinnerTab.css';
  * card into that night — everyone who came, and what each needs charging on
  * their card in the church's separate card system, the total first, with a
  * printout to tick off as each card is run.
+ *
+ * Each night is one line: its plates, what was taken, and what is unpaid
+ * (user, 2026-10-28: "Simplify these rows immensly"); the full columns are on
+ * the printout. In a night, anyone with something unpaid is in orange, and
+ * tapping anyone opens what they paid; one with something unpaid can be
+ * resolved there, saying what happened (dinner-unpaid-resolve.sql).
  */
 
 const EMPTY = { nights: [], checkins: [], prepaidLog: [], prepaidPeople: [], prepaidBought: 0, prepaidOwed: 0 };
@@ -38,9 +51,7 @@ const otherWays = c => (c.payments || [])
 
 /* One check-in's credit given and anything left unpaid, the way fetchDinnerMoney counts a night. */
 function checkinMoney(c) {
-  const paid = sum(c.payments || []);
-  const due = Number(c.due || 0);
-  return { credit: cents(Number(c.credit || 0)), unpaid: cents(Math.max(0, due - paid)) };
+  return { credit: cents(Number(c.credit || 0)), ...unpaidOf(c) };
 }
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
@@ -116,6 +127,7 @@ export default function DinnerTab({ year }) {
   const [tries, setTries] = useState(0);
   const [picked, setPicked] = useState(null);       // the night the card is showing, or the year's nights
   const [printing, setPrinting] = useState(null);   // 'year' | 'night'
+  const [openId, setOpenId] = useState(null);       // the check-in open in its sheet
 
   useEffect(() => {
     let live = true;
@@ -188,7 +200,12 @@ export default function DinnerTab({ year }) {
     );
   }
 
-  const money0 = v => <td className={`num${Number(v) ? '' : ' muted'}`}>{money(v)}</td>;
+  /* A check-in changed (resolved, or put back): the night and the year follow at once. */
+  const patchCheckin = changed => setState(st => {
+    const checkins = st.data.checkins.map(c => (c.id === changed.id ? changed : c));
+    return { ...st, data: { ...st.data, checkins, nights: dinnerNights(checkins) } };
+  });
+  const opened = openId ? (data.checkins || []).find(c => c.id === openId) : null;
   const night = picked ? nights.find(n => n.night === picked) : null;
   const people = night ? byNight.get(night.night) || [] : [];
   const cardTotal = cents(people.reduce((n, c) => n + onCard(c), 0));
@@ -240,7 +257,10 @@ export default function DinnerTab({ year }) {
           <div className="fd-charge">
             <span className="fd-charge-label">To charge on cards</span>
             <span className="fd-charge-value">{money(cardTotal)}</span>
-            <span className="fd-charge-sub">{withCard} of {people.length} {peopleWord(people.length)} · {night.plates} {platesWord(night.plates)}</span>
+            <span className="fd-charge-sub">
+              {withCard} of {people.length} {peopleWord(people.length)} · {night.plates} {platesWord(night.plates)}
+              {night.unpaid > 0 && <span className="fd-charge-owed"> · {money(night.unpaid)} unpaid</span>}
+            </span>
           </div>
 
           {people.length === 0 ? (
@@ -249,20 +269,25 @@ export default function DinnerTab({ year }) {
             <ul className="fd-who-list">
               {people.map((c, i) => {
                 const card = onCard(c);
-                const { credit, unpaid } = checkinMoney(c);
+                const { credit, unpaid, resolved } = checkinMoney(c);
                 const rest = otherWays(c);
                 return (
-                  <li key={c.id || `${c.night}-${c.name}`} className={card > 0 ? 'fd-has-card' : ''} style={{ '--i': Math.min(i, 20) }}>
-                    <span className="fd-who">
-                      <b>{c.name || 'No name'}</b>
-                      <span className="fd-sub">
-                        {c.plates} {platesWord(c.plates)}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved == null ? ' · Walk-in' : ''}
-                        {rest ? ` · ${rest}` : ''}
-                        {credit > 0 ? ` · ${money(credit)} credit` : ''}
-                        {unpaid > 0 ? ` · ${money(unpaid)} unpaid` : ''}
+                  <li key={c.id || `${c.night}-${c.name}`} style={{ '--i': Math.min(i, 20) }}>
+                    <button type="button" onClick={() => setOpenId(c.id)}
+                      className={`fd-who-row${card > 0 ? ' fd-has-card' : ''}${unpaid > 0 ? ' fd-owes' : ''}`}>
+                      <span className="fd-who">
+                        <b>{c.name || 'No name'}</b>
+                        <span className="fd-sub">
+                          {c.plates} {platesWord(c.plates)}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved == null ? ' · Walk-in' : ''}
+                          {rest ? ` · ${rest}` : ''}
+                          {credit > 0 ? ` · ${money(credit)} credit` : ''}
+                          {resolved ? ' · Unpaid resolved' : ''}
+                          {unpaid > 0 && <span className="fd-owed"> · {money(unpaid)} unpaid</span>}
+                        </span>
                       </span>
-                    </span>
-                    <span className={`fd-card-amt${card > 0 ? '' : ' none'}`}>{card > 0 ? money(card) : 'No card'}</span>
+                      <span className={`fd-card-amt${card > 0 ? '' : ' none'}`}>{card > 0 ? money(card) : 'No card'}</span>
+                      <span className="fd-caret"><Icon d={P.chevR} size={18} /></span>
+                    </button>
                   </li>
                 );
               })}
@@ -284,69 +309,27 @@ export default function DinnerTab({ year }) {
           {nights.length === 0 ? (
             <p className="fn-empty">No dinner nights were checked in on the iPad in {year}.</p>
           ) : (
-            <div className="fn-table-wrap">
-              <table className="fn-table fd-table">
-                <thead>
-                  <tr>
-                    <th>Night</th>
-                    <th className="num">People</th>
-                    <th className="num">Plates</th>
-                    <th className="num">Walk-ins</th>
-                    <th className="num">Cash</th>
-                    <th className="num">Card</th>
-                    <th className="num">Check</th>
-                    <th className="num fd-th-wrap">From prepaid</th>
-                    <th className="num">Taken</th>
-                    {showCredit && <th className="num">Credit</th>}
-                    {showUnpaid && <th className="num">Unpaid</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {nights.map(n => (
-                    <tr key={n.night} className="fd-night" onClick={() => setPicked(n.night)}>
-                      <td>
-                        <button type="button" className="fd-toggle" aria-label={`${longDay(n.night)}: who came, and what to charge on cards`}>
-                          <span className="fd-day">
-                            <span>{nightDay(n.night)}</span>
-                            {n.label && <span className="fd-label">{n.label}</span>}
-                          </span>
-                          <span className="fd-caret"><Icon d={P.chevR} size={18} /></span>
-                        </button>
-                      </td>
-                      <td className="num">{n.people}</td>
-                      <td className="num">{n.plates}{n.toGo > 0 && <span className="muted"> · {n.toGo} to go</span>}</td>
-                      <td className={`num${n.walkIns ? '' : ' muted'}`}>{n.walkIns}</td>
-                      {money0(n.cash)}
-                      {money0(n.card)}
-                      {money0(n.check)}
-                      {money0(n.prepaid)}
-                      <td className="num fd-strong">{money(n.taken)}</td>
-                      {showCredit && money0(n.credit)}
-                      {showUnpaid && (
-                        <td className={`num${n.unpaid ? ' fd-unpaid' : ' muted'}`}>{money(n.unpaid)}</td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td>{nights.length} {nights.length === 1 ? 'night' : 'nights'}</td>
-                    <td className="num">{totals.people}</td>
-                    <td className="num">{totals.plates}{totals.toGo > 0 && <span className="muted"> · {totals.toGo} to go</span>}</td>
-                    <td className="num">{totals.walkIns}</td>
-                    <td className="num">{money(totals.cash)}</td>
-                    <td className="num">{money(totals.card)}</td>
-                    <td className="num">{money(totals.check)}</td>
-                    <td className="num">{money(totals.prepaid)}</td>
-                    <td className="num">{money(totals.taken)}</td>
-                    {showCredit && <td className="num">{money(totals.credit)}</td>}
-                    {showUnpaid && <td className="num fd-unpaid">{money(totals.unpaid)}</td>}
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <ul className="fd-nights">
+              {nights.map((n, i) => (
+                <li key={n.night} style={{ '--i': Math.min(i, 20) }}>
+                  <button type="button" className="fd-night-row" onClick={() => setPicked(n.night)}
+                    aria-label={`${longDay(n.night)}: ${n.plates} ${platesWord(n.plates)}, ${money(n.taken)} taken${n.unpaid > 0 ? `, ${money(n.unpaid)} unpaid` : ''}`}>
+                    <span className="fd-night-day">{nightDay(n.night)}</span>
+                    <span className="fd-night-fact plates">{n.plates} {platesWord(n.plates)}</span>
+                    <span className="fd-night-fact taken"><b>{money(n.taken)}</b> taken</span>
+                    <span className="fd-night-fact owed fd-owed">{n.unpaid > 0 ? `${money(n.unpaid)} unpaid` : ''}</span>
+                    <span className="fd-caret"><Icon d={P.chevR} size={18} /></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
+      )}
+
+      {opened && (
+        <PersonSheet checkin={opened} onClose={() => setOpenId(null)}
+          onChanged={c => { patchCheckin(c); setTries(t => t + 1); }} />
       )}
 
       {printing === 'year' && (
@@ -366,5 +349,104 @@ export default function DinnerTab({ year }) {
         />
       )}
     </>
+  );
+}
+
+/*
+ * One person's night: their plates and what they paid, and anything unpaid —
+ * which an admin can resolve, saying what happened (user, 2026-10-28: "there
+ * should be the ability to 'Resolve' the unpaid balance with a description
+ * needed"), or, once resolved, put back.
+ */
+function PersonSheet({ checkin: c, onClose, onChanged }) {
+  const { credit, owed, unpaid, resolved } = checkinMoney(c);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const close = () => { if (!saving) onClose(); };
+
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape' && !saving) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [saving, onClose]);
+
+  async function resolve(e) {
+    e.preventDefault();
+    if (saving || !unpaid) return;
+    const said = note.trim();
+    if (said.length < 3) return setError('Say what happened.');
+    setSaving(true); setError('');
+    const res = await resolveDinnerUnpaid(c.id, said).catch(err => ({ error: err }));
+    setSaving(false);
+    if (res.error) return setError(res.error.message || String(res.error));
+    onChanged({ ...c, unpaid_resolved_at: res.at || new Date().toISOString(), unpaid_resolved_note: said });
+    flashSaved('Resolved');
+    onClose();
+  }
+
+  async function reopen() {
+    if (saving) return;
+    if (!(await confirmDialog({ title: 'Put this back as unpaid?', message: `${c.name || 'They'} will show ${money(owed)} unpaid again.`, confirmLabel: 'Put back' }))) return;
+    setSaving(true); setError('');
+    const res = await reopenDinnerUnpaid(c.id).catch(err => ({ error: err }));
+    setSaving(false);
+    if (res.error) return setError(res.error.message || String(res.error));
+    onChanged({ ...c, unpaid_resolved_at: null, unpaid_resolved_by: null, unpaid_resolved_name: null, unpaid_resolved_note: null });
+  }
+
+  const pays = (c.payments || []).filter(p => Number(p.amount) > 0);
+  const when = iso => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+  return (
+    <div className="modal-overlay" onClick={close}>
+      <form className="modal sheet sf fd-sheet" onClick={e => e.stopPropagation()} onSubmit={resolve} noValidate
+        role="dialog" aria-modal="true" aria-label={`${c.name || 'No name'}, ${longDay(c.night)}`}>
+        <div className="modal-grab" />
+        <div className="modal-head">
+          <h2>{c.name || 'No name'}</h2>
+          <button type="button" className="modal-x" onClick={close} aria-label="Close"><Icon d={P.close} size={20} /></button>
+        </div>
+
+        <div className="modal-body">
+          <p className="fd-sheet-day">{longDay(c.night)}{c.reserved == null ? ' · Walk-in' : ''}</p>
+          <dl className="fd-facts">
+            <div><dt>Plates</dt><dd>{c.plates}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved != null && c.reserved !== c.plates ? ` · reserved ${c.reserved}` : ''}</dd></div>
+            <div><dt>Due</dt><dd>{money(c.due)}</dd></div>
+            <div>
+              <dt>Paid</dt>
+              <dd>{pays.length ? pays.map((p, i) => (
+                <span key={i} className="fd-pay">{money(p.amount)} {p.method === 'prepaid' ? 'from prepaid' : String(DINNER_METHODS[p.method] || p.method || '').toLowerCase()}</span>
+              )) : 'Nothing'}</dd>
+            </div>
+            {credit > 0 && <div><dt>Credit</dt><dd>{money(credit)} kept on their account</dd></div>}
+            {owed > 0 && <div className={unpaid > 0 ? 'fd-owed' : ''}><dt>Unpaid</dt><dd>{money(owed)}{resolved ? ' · Resolved' : ''}</dd></div>}
+          </dl>
+
+          {resolved && (
+            <div className="fd-resolved">
+              <b>Resolved{c.unpaid_resolved_name ? ` by ${c.unpaid_resolved_name}` : ''} · {when(c.unpaid_resolved_at)}</b>
+              <p>{c.unpaid_resolved_note}</p>
+            </div>
+          )}
+          {unpaid > 0 && (
+            <label className="field-group">
+              <span>What happened</span>
+              <textarea rows={3} value={note} onChange={e => { setNote(e.target.value); setError(''); }} maxLength={300}
+                placeholder="Paid the rest in cash on Sunday" autoFocus />
+            </label>
+          )}
+          {error && <p className="modal-error" role="alert">{error}</p>}
+        </div>
+
+        <div className="modal-foot">
+          {resolved && <button type="button" className="btn-ghost fd-reopen" onClick={reopen} disabled={saving}>Put back as unpaid</button>}
+          <button type="button" className="btn-ghost" onClick={close} disabled={saving}>{unpaid > 0 ? 'Cancel' : 'Close'}</button>
+          {unpaid > 0 && (
+            <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Resolving…' : `Resolve ${money(unpaid)}`}</button>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }

@@ -266,7 +266,7 @@ export function paidLine(row) {
   const bits = [pays.length ? pays.join(' + ') : 'No payment'];
   const paid = (row.payments || []).reduce((n, p) => n + Number(p.amount || 0), 0);
   if (Number(row.credit) > 0) bits.push(`${whole(Number(row.credit))} credit`);
-  if (Number(row.due) > paid) bits.push(`${whole(cents(Number(row.due) - paid))} unpaid`);
+  if (Number(row.due) > paid && !row.unpaid_resolved_at) bits.push(`${whole(cents(Number(row.due) - paid))} unpaid`);
   if (row.reserved != null && row.plates !== row.reserved) bits.push(`${row.plates} of ${row.reserved}`);
   if (row.to_go) bits.push(`${row.to_go} to go`);
   return bits.join(' · ');
