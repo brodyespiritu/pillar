@@ -2,7 +2,8 @@ import { useMemo, useState, useEffect } from 'react';
 import { P, Icon } from '../../lib/icons';
 import { confirmDialog } from '../../lib/dialog';
 import { sendBroadcast, recordSend, scheduleBroadcast, planRecipients, targetSpec } from '../../lib/broadcast';
-import { meterText } from '../../lib/smsMeter';
+import { meterText, money } from '../../lib/smsMeter';
+import { confirmBudget, budgetLabel } from '../../lib/smsBudget';
 import { SmsMeterBox, SmsCostLine } from './SmsMeter';
 import { REPEATS } from '../../lib/recurrence';
 import { groupCampaigns } from '../../lib/campaigns';
@@ -40,7 +41,7 @@ const shortWhen = iso => {
   return days < 7 ? `${days}d` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-export default function SmsMobile({ owner, contacts, groups, members, threads, library = [], landlines, deacons, reload }) {
+export default function SmsMobile({ owner, contacts, groups, members, threads, library = [], landlines, deacons, week = null, reload }) {
   const [body, setBody] = useState('');
   const [target, setTarget] = useState('all');
   const [type, setType] = useState('General');
@@ -89,6 +90,7 @@ export default function SmsMobile({ owner, contacts, groups, members, threads, l
       message: `Send this to ${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}?`,
     });
     if (!ok) return;
+    if (!(await confirmBudget({ week, meter, allChurch: target === 'all' }))) return;
     setSending(true);
     const res = await sendBroadcast(recipients, body, undefined, undefined, targetSpec(target));
     setSending(false);
@@ -159,8 +161,14 @@ export default function SmsMobile({ owner, contacts, groups, members, threads, l
             {targetLabel} · {recipients.length}
             {type === 'Dinner' && <span className="sm-tag">Dinner</span>}
           </p>
+          {/* What this week's texts have cost against the budget (lib/smsBudget). */}
+          {week && (
+            <p className={`sm-budget ${week.total > week.budget ? 'over' : week.total >= week.budget * 0.8 ? 'near' : ''}`}>
+              This week {money(week.total)} of {budgetLabel(week.budget)}
+            </p>
+          )}
 
-          <SmsCostLine meter={meter} people={recipients.length} compact />
+          <SmsCostLine meter={meter} people={recipients.length} week={week} compact />
         </section>
 
         {queued && (
@@ -230,6 +238,8 @@ export default function SmsMobile({ owner, contacts, groups, members, threads, l
             /* A schedule sheet opened just before the window began must not slip
                one through; the sheet sits outside the locked row. */
             if (paused) { setScheduling(false); return; }
+            /* Priced against the week it will go out in; going back leaves the sheet open. */
+            if (!(await confirmBudget({ week: week?.at(sendAt), meter, allChurch: target === 'all', verb: 'Schedule' }))) return;
             const { error } = await scheduleBroadcast({
               owner,
               body: body.trim(),

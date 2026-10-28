@@ -199,6 +199,16 @@
 .sms-opts .pill-prefix { font-weight: 400; }
 .sms-opts .pill.sms-opt em { font-weight: 400; color: var(--text-2); }
 .sms-opts .pill.sms-opt em::before { content: '·'; margin: 0 6px 0 2px; }
+/* The week's spend against the budget: the same row as the choices, but only read. */
+.sms-opts .sms-budget {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 14px;
+  font-size: 15.5px; color: var(--text-2); cursor: default;
+}
+.sms-opts .sms-budget > svg { width: 18px; height: 18px; margin-right: 8px; color: var(--text); }
+.sms-opts .sms-budget em { font-style: normal; font-variant-numeric: tabular-nums; }
+.sms-opts .sms-budget em::before { content: '·'; margin: 0 6px 0 2px; color: var(--text-2); }
+.sms-opts .sms-budget.near em { color: #9A4A00; }
+.sms-opts .sms-budget.over em { color: #B4232A; font-weight: 600; }
 
 /* What the message needs said about it sits just above the bar. */
 .sms-chat-dock .smc { margin: 0 8px 12px; }

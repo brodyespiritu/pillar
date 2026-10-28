@@ -35,6 +35,7 @@ import Workflows from './Workflows';
 import { countWaiting } from '../../lib/workflows';
 import { SmsMeterBox, SmsCostLine } from './SmsMeter';
 import { meterText, money } from '../../lib/smsMeter';
+import { useWeekBudget, confirmBudget, budgetLabel } from '../../lib/smsBudget';
 import { canSeeDeaconMessages } from '../../lib/deaconMessages';
 import PillMenu from './PillMenu';
 import { splitByHours, windowOpen, WINDOW_LABEL } from '../../lib/quietHours';
@@ -174,6 +175,8 @@ export default function SmsPage() {
      conversations"). Only the list is shorter — every send is still in the
      Library, and still opens. */
   const recents = history.slice(0, RECENTS);
+  /* What this week's texts have cost, against the weekly budget (lib/smsBudget). */
+  const week = useWeekBudget(threads.rows, scheduled.rows);
 
   const missing = contacts.missing && groups.missing;
 
@@ -189,6 +192,7 @@ export default function SmsPage() {
         landlines={landlines}
         deacons={deacons}
         pollAnswers={pollAnswers}
+        week={week}
         reload={load}
       />
     );
@@ -273,7 +277,7 @@ export default function SmsPage() {
                          contacts={contacts.rows} groups={groups.rows} members={members}
                          landlines={landlines} deacons={deacons} reload={load}
                          threads={threads.rows} threadsReady={threadsReady} history={history} view={view} setView={setView}
-                         thread={chat} setThread={setChat} onOpen={setTab} />
+                         thread={chat} setThread={setChat} onOpen={setTab} week={week} />
             ) : (
               <div className={`sms-section ${pane ? 'pane' : ''}`}>
                 <div className={`sms-container ${pane ? 'pane' : ''}`}>
@@ -292,6 +296,20 @@ export default function SmsPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+/*
+ * What this week's texts have cost against the budget (lib/smsBudget), last in
+ * the list under the box. Amber from four-fifths of the way, red past it.
+ */
+function WeekBudget({ week }) {
+  const state = week.total > week.budget ? 'over' : week.total >= week.budget * 0.8 ? 'near' : '';
+  return (
+    <span className={`sms-opt sms-budget ${state}`}
+      title={`${money(week.spent)} sent since Sunday 7:00 AM${week.queued ? `, ${money(week.queued)} scheduled` : ''}`}>
+      <Icon d={P.money} size={18} />This week<em>{money(week.total)} of {budgetLabel(week.budget)}</em>
+    </span>
   );
 }
 
@@ -374,7 +392,7 @@ function TypingBubble({ names }) {
 }
 
 function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
-  threads = [], threadsReady = true, history = [], view = 'new', setView, thread = [], setThread, onOpen }) {
+  threads = [], threadsReady = true, history = [], view = 'new', setView, thread = [], setThread, onOpen, week = null }) {
   /* view: 'new' is this session's conversation; anything else is the key of a
      past send picked from the history in the sidebar. */
   const [target, setTarget] = useState('all');   // 'all' | groupId
@@ -583,6 +601,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     if (!plan || !text || paused || sending || !plan.who.length) return;
     const n = plan.who.length;
     if (!(await confirmDialog({ message: `Send this reminder to ${peopleWord(n)}?` }))) return;
+    if (!(await confirmBudget({ week, meter }))) return;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setView('new');
     setThread(t => [...t, {
@@ -669,6 +688,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     if (sending || paused || !body.trim() || !recipients.length) return;
     const n = recipients.length;
     if (!(await confirmDialog({ message: `Send this message to ${peopleWord(n)}?` }))) return;
+    if (!(await confirmBudget({ week, meter, allChurch: target === 'all' }))) return;
 
     /* Everything the send needs, taken now: the box clears straight away, and
        a change of audience mid-send must not change who this one goes to. */
@@ -707,6 +727,8 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     /* A scheduling sheet opened just before the window began must not slip one
        through: the box is locked during maintenance, but the sheet is not in it. */
     if (paused) { setScheduling(false); return; }
+    /* Priced against the week it will go out in; going back leaves the sheet open. */
+    if (!(await confirmBudget({ week: week?.at(sendAt), meter, allChurch: target === 'all', verb: 'Schedule' }))) return;
     const text = body.trim();
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const turn = { id, body: text, label: targetLabel, people: recipients.length, cost: price };
@@ -860,12 +882,13 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
         <Icon d={P.clock} size={18} />Schedule for later
       </button>
+      {week && <WeekBudget week={week} />}
     </div>
   );
 
   const extras = (
     <>
-      <SmsCostLine meter={meter} people={recipients.length} warningsOnly />
+      <SmsCostLine meter={meter} people={recipients.length} week={replyTo ? null : week} warningsOnly />
 
       {/* What a poll will actually accept, read back from the wording. Written
           here so a numbered list that does not parse is caught before it goes

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { money } from '../../lib/smsMeter';
+import { WEEKLY_BUDGET, budgetLabel } from '../../lib/smsBudget';
 import './SmsMeter.css';
 
 /*
@@ -50,14 +51,18 @@ export function SmsMeterBox({ meter, value, onChange, className, rows, disabled,
  * What sending this will cost, and the cheapest way to make it cost less.
  * `warningsOnly` drops the price line for a composer that shows the price
  * itself, keeping just the advice; with nothing to advise it renders nothing.
+ * Given the `week` (lib/smsBudget), it also says when this text would take the
+ * week past its budget.
  */
-export function SmsCostLine({ meter, people, compact = false, warningsOnly = false }) {
+export function SmsCostLine({ meter, people, week = null, compact = false, warningsOnly = false }) {
   if (!meter.segments || !people) return null;
   const s = n => (n === 1 ? '' : 's');
   const over = meter.overBy > 0;
   const trimSaves = over ? (meter.segments - 2) * meter.nextCost : 0;
   const next = meter.segments === 1 ? 'before this becomes 2 segments' : `left in segment ${meter.segments}`;
-  if (warningsOnly && !over && !meter.costly.length && !meter.fixedCount) return null;
+  const weekAfter = week ? week.total + meter.cost : 0;
+  const pastBudget = weekAfter > WEEKLY_BUDGET;
+  if (warningsOnly && !over && !pastBudget && !meter.costly.length && !meter.fixedCount) return null;
 
   return (
     <div className={`smc ${compact ? 'compact' : ''}`} aria-live="polite">
@@ -73,6 +78,12 @@ export function SmsCostLine({ meter, people, compact = false, warningsOnly = fal
           </>
         )}
       </p>}
+      {pastBudget && (
+        <p className="smc-warn budget">
+          <span className="smc-swatch budget" />
+          Sending this brings the week to {money(weekAfter)} of {budgetLabel()}.
+        </p>
+      )}
       {over && (
         <p className="smc-warn over">
           <span className="smc-swatch over" />
