@@ -590,7 +590,7 @@ export default function PrayerListSheet({ members: given, onClose }) {
       {/* Over the sheet; a click in it stays in it, not on the backdrop that closes the sheet. */}
       {printing && (
         <div onClick={e => e.stopPropagation()}>
-          <DocPreviewModal html={prayerHtml(lines)} filename={`prayer-list-${dayOf(new Date())}`} title="Prayer list"
+          <DocPreviewModal html={prayerHtml(lines, { columns: 2 })} filename={`prayer-list-${dayOf(new Date())}`} title="Prayer list"
             onClose={() => setPrinting(false)} />
         </div>
       )}

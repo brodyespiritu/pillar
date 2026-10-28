@@ -126,9 +126,20 @@ export function prayerText(lines, { sender } = {}) {
   ].join('\n\n');
 }
 
-export function prayerHtml(lines, { sender } = {}) {
+/*
+ * The list as a page: for the email, and in two columns when it's printed (user, 2026-10-28: "Make
+ * the prayer list printout two columns"), the names down the left and then down the right, so A to
+ * Z still reads top to bottom. One row of the page holds one from each column, so a page break
+ * falls between people, never through one. The email stays one column — it is read on phones.
+ */
+export function prayerHtml(lines, { sender, columns = 1 } = {}) {
   const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  const rows = lines.map(l => `<tr><td style="padding:8px 2px;border-bottom:1px solid ${C.line};font-size:10.5pt;color:${C.ink};">${esc(clean(l))}</td></tr>`).join('');
+  const td = (l, w = '') => `<td style="${w}padding:8px 2px;border-bottom:1px solid ${C.line};font-size:10.5pt;color:${C.ink};vertical-align:top;">${esc(clean(l))}</td>`;
+  const half = Math.ceil(lines.length / 2);
+  const rows = columns === 2
+    ? lines.slice(0, half).map((l, i) => `<tr>${td(l, 'width:48%;')}<td style="width:4%;"></td>`
+      + `${i + half < lines.length ? td(lines[i + half], 'width:48%;') : '<td style="width:48%;"></td>'}</tr>`).join('')
+    : lines.map(l => `<tr>${td(l)}</tr>`).join('');
   const body = section('Please pray for', `<table role="presentation" cellpadding="0" cellspacing="0" width="100%">${rows}</table>`)
     + `<tr><td style="padding-top:16px;font-size:8.5pt;color:${C.mute};">Please keep this list within our church family.${sender ? ` Sent by ${esc(sender)} from Pillar.` : ''}</td></tr>`;
   return docShell({

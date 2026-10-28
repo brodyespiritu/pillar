@@ -223,11 +223,35 @@ t('a number set in Responses is the whole, and the to-go plates stay within it',
   assert.deepStrictEqual([a.plates, a.dineIn, a.toGo], [4, 3, 1]);
 });
 
+t('a date is not plates: "RSVP for Nov 14 Women\'s Event" is not 14', () => {
+  assert.deepStrictEqual(rsvp.parseHeadcount("RSVP for Nov 14 Women's Event. I plan to attend!"), { count: 1, basis: 'yes' });
+  assert.strictEqual(rsvp.parseHeadcount('Coming the 30th, 2 of us')?.count, 2);
+  assert.strictEqual(rsvp.parseHeadcount('October 30 - 3 dine in')?.count, 3);
+  assert.strictEqual(rsvp.parseHeadcount('May 2 of us come?')?.count, 2, '"may" is not a month here');
+});
+
+t('a heart, a 👍 or a thank-you after their answer leaves it standing, in the count and on the sheets', () => {
+  const d = dinner([reply('Gus Park', '5550103006', '1 dine in please'), reply('Gus Park', '5550103006', 'Loved “Reservation received. Thank you!”'),
+    reply('Hal Reed', '5550103007', '2 dine-in, 1 to -go please'), reply('Hal Reed', '5550103007', '👍')]);
+  assert.strictEqual(d.tally.total, 4);
+  assert.deepStrictEqual([d.tally.counted.length, d.tally.unclear.length], [2, 0]);
+  const p = lib.dinnerPeople(d);
+  assert.deepStrictEqual(p.people.map(x => [x.name, x.dineIn, x.toGo]), [['Gus Park', 1, 0], ['Hal Reed', 2, 1]]);
+});
+
+t('a number set in Responses still decides, on whichever reply it was set', () => {
+  const a = reply('Ida Fox', '5550103008', 'Bruce and Joanne?');
+  const d = dinner([{ ...a, rsvp_count: 2 }, reply('Ida Fox', '5550103008', '👍')]);
+  assert.strictEqual(d.tally.total, 2);
+  const e = dinner([reply('Ida Fox', '5550103008', '3'), { ...reply('Ida Fox', '5550103008', 'thanks'), rsvp_excluded: true }]);
+  assert.deepStrictEqual([e.tally.total, e.tally.excluded.length], [0, 1]);
+});
+
 const ts = await import(pathToFileURL(path.join(PILLAR, 'supabase/functions/_shared/rsvp.ts')).href);
 t('the server (the "Reservation received" text) reads every reply exactly as Pillar does', () => {
   for (const text of [...SAID.map(x => x[0]), '3', '2 please', '4 plates, 2 to go', 'I am gonna be 15 minutes late. I\'ll be there at 5:30.',
     'We would love to go!', 'Please add 1 more to go plate', 'Can one of those be to go?', 'Loved “Dinner is Wednesday at 6”',
-    'Bruce and Joanne', '0', 'Yes']) {
+    'Bruce and Joanne', '0', 'Yes', "RSVP for Nov 14 Women's Event. I plan to attend!", 'Coming the 30th, 2 of us', 'May 2 of us come?']) {
     assert.deepStrictEqual(ts.parseHeadcount(text), rsvp.parseHeadcount(text), text);
   }
 });

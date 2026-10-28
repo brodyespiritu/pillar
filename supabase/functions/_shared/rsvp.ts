@@ -38,6 +38,11 @@ const AFFIRM = /\b(?:yes|we'?ll be there|will be there|plan(?:ning)? to (?:atten
    "at 6:30", "for 2 weeks". */
 const UNIT_AFTER = /^\s*(?:days?|weeks?|months?|years?|hours?|minutes?|mins?|am|pm|o'?clock|:\d)/i;
 
+/* A day of the month, not plates: "Nov 14", "October 30", "the 14th" (user, 2026-10-28: "RSVP for
+   Nov 14 Women's Event" had counted as 14 plates). "May" is left out: "may 2 of us come". */
+const MONTH_BEFORE = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*$/i;
+const ORDINAL_AFTER = /^(?:st|nd|rd|th)\b/i;
+
 const clean = (s: unknown) => String(s || '').replace(/\s+/g, ' ').trim();
 
 /* The first number that reads like a headcount, or null. */
@@ -48,6 +53,7 @@ function digitCount(text: string): number | null {
     const after = text.slice(m.index + m[0].length);
     if (UNIT_AFTER.test(after)) continue;              // "7 days", "6:30"
     if (/[\d:/]/.test(text[m.index - 1] || '')) continue;   // the "30" of "5:30" — a time, not 30 plates
+    if (MONTH_BEFORE.test(text.slice(0, m.index)) || ORDINAL_AFTER.test(after)) continue;   // "Nov 14", "the 14th"
     const n = Number(m[1]);
     if (n >= 0 && n <= 40) return n;                   // a plate count, not a phone number
   }
@@ -129,6 +135,7 @@ export function parsePlates(raw: unknown): Plates | null {
   for (const m of t.matchAll(NUMBER)) {
     const start = m.index!, end = start + m[0].length;
     if (/[\d:/]/.test(t[start - 1] || '')) continue;                 // part of a time, a date or a longer number
+    if (MONTH_BEFORE.test(t.slice(0, start)) || ORDINAL_AFTER.test(t.slice(end))) continue;   // "nov 14", "the 14th"
     if (UNIT_AFTER.test(t.slice(end))) continue;                    // "7 days", "6:30"
     const n: number = m[1] ? Number(m[1]) : WORD_NUMBERS[m[2].toLowerCase()];
     if (n > 40) continue;                                           // not a plate count
