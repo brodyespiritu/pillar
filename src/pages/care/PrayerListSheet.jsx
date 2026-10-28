@@ -13,7 +13,7 @@ import DateField from '../../components/DateField';
 import TimeField from '../../components/TimeField';
 import DocPreviewModal from '../../components/DocPreviewModal';
 import {
-  prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras,
+  prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras, PRAYER_NOTE_MAX,
   fetchPrayerHidden, savePrayerHidden,
   prayerSubject, prayerText, prayerHtml, lastGroup, rememberGroup,
 } from '../../lib/prayerList';
@@ -188,6 +188,8 @@ export default function PrayerListSheet({ members: given, onClose }) {
   /* Dated for the day it goes, when it goes later. */
   const shownSubject = laterOk ? prayerSubject(sendAt) : subject;
 
+  /* A note's box as tall as what is in it. */
+  const fitNote = el => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
   function addNote(p) {
     tapSelect();
     setOpen(o => ({ ...o, [p.id]: true }));
@@ -206,12 +208,12 @@ export default function PrayerListSheet({ members: given, onClose }) {
      before the click arrives — without this, that click would open it straight back up. */
   const pressed = useRef(null);
   function pressRow(e, p) {
-    pressed.current = e.target.closest('button, input') ? null : { id: p.id, open: !!open[p.id] };
+    pressed.current = e.target.closest('button, input, textarea') ? null : { id: p.id, open: !!open[p.id] };
   }
   function clickRow(e, p) {
     const was = pressed.current;
     pressed.current = null;
-    if (!was || was.id !== p.id || e.target.closest('button, input')) return;
+    if (!was || was.id !== p.id || e.target.closest('button, input, textarea')) return;
     if (was.open) { foldNote(p); document.getElementById(`pl-note-${p.id}`)?.blur(); }
     else if (hasNote(p)) addNote(p);
   }
@@ -443,9 +445,12 @@ export default function PrayerListSheet({ members: given, onClose }) {
                       {/* Always here, folded away until Add note, so it can slide open and shut. */}
                       <div className="pl-note" inert={!open[p.id]}>
                         <div className="pl-note-clip">
-                          <input id={`pl-note-${p.id}`} className="pl-line-input" value={notes[p.id] || ''} maxLength={300}
+                          {/* Grows with the note, a line at a time; Enter still finishes it. */}
+                          <textarea id={`pl-note-${p.id}`} className="pl-line-input" rows={1} value={notes[p.id] || ''}
+                            maxLength={PRAYER_NOTE_MAX}
                             placeholder="e.g. having surgery Thursday"
-                            onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
+                            onChange={e => { setNotes(n => ({ ...n, [p.id]: e.target.value })); fitNote(e.currentTarget); }}
+                            onFocus={e => fitNote(e.currentTarget)}
                             onBlur={() => foldNote(p)}
                             onKeyDown={e => {
                               if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); }

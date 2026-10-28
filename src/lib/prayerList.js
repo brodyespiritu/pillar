@@ -10,6 +10,11 @@ import { esc, C, docShell, section, metric } from './docTheme';
  */
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 
+/* How long a note may run: 1,000 characters, some 170 words (user, 2026-10-28: "Allow for more
+   words to be added for notes for people on prayer list"). The database holds the same line
+   (care-prayer-notes.sql). */
+export const PRAYER_NOTE_MAX = 1000;
+
 /* Everyone currently in care, alphabetical. */
 export function prayerPeople(members = []) {
   return members
@@ -31,7 +36,7 @@ export async function fetchPrayerNotes() {
 /* Save what changed: a note written is kept, a note cleared is removed. */
 export async function savePrayerNotes(changes, userId) {
   const keep = changes.filter(c => clean(c.note))
-    .map(c => ({ member_id: c.id, note: clean(c.note).slice(0, 300), updated_by: userId || null, updated_at: new Date().toISOString() }));
+    .map(c => ({ member_id: c.id, note: clean(c.note).slice(0, PRAYER_NOTE_MAX), updated_by: userId || null, updated_at: new Date().toISOString() }));
   const drop = changes.filter(c => !clean(c.note)).map(c => c.id);
   if (keep.length) {
     const { error } = await supabase.from('care_prayer_notes').upsert(keep, { onConflict: 'member_id' });
@@ -88,7 +93,7 @@ export function prayerExtrasDiff(saved = [], current = []) {
 /* Save that: the new ones in (their ids are made here, so saving twice is safe),
    changed notes kept, the ones taken off removed. */
 export async function savePrayerExtras({ added = [], changed = [], removed = [] }, userId) {
-  const note = x => clean(x.note).slice(0, 300) || null;
+  const note = x => clean(x.note).slice(0, PRAYER_NOTE_MAX) || null;
   if (added.length) {
     const { error } = await supabase.from('care_prayer_extras').upsert(
       added.map(x => ({ id: x.id, name: clean(x.name).slice(0, 80), note: note(x), created_by: userId || null })),

@@ -26,7 +26,7 @@
 
 create table if not exists care_prayer_notes (
   member_id   uuid primary key references care_members(id) on delete cascade,
-  note        text not null check (length(note) between 1 and 300),
+  note        text not null check (length(note) between 1 and 1000),
   updated_by  uuid references auth.users(id) on delete set null,
   updated_at  timestamptz not null default now()
 );
@@ -43,7 +43,7 @@ create policy "staff write prayer notes" on care_prayer_notes for all
 create table if not exists care_prayer_extras (
   id          uuid primary key default gen_random_uuid(),
   name        text not null check (length(name) between 1 and 80),
-  note        text check (note is null or length(note) between 1 and 300),
+  note        text check (note is null or length(note) between 1 and 1000),
   created_by  uuid references auth.users(id) on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
@@ -57,6 +57,26 @@ create policy "staff read prayer extras" on care_prayer_extras for select
   using ((select public.is_active_staff()));
 create policy "staff write prayer extras" on care_prayer_extras for all
   using ((select public.is_active_staff())) with check ((select public.is_active_staff()));
+
+-- Notes up to 1,000 characters, some 170 words (user, 2026-10-28: "Allow for more words to be
+-- added for notes for people on prayer list"); they were 300. "create table if not exists"
+-- leaves a table that is already there as it was, so its length check is replaced here.
+do $$
+declare r record;
+begin
+  for r in
+    select t.relname as tbl, con.conname
+      from pg_constraint con join pg_class t on t.oid = con.conrelid
+     where t.relname in ('care_prayer_notes', 'care_prayer_extras') and con.contype = 'c'
+       and pg_get_constraintdef(con.oid) ilike '%length(note)%'
+  loop
+    execute format('alter table %I drop constraint %I', r.tbl, r.conname);
+  end loop;
+end $$;
+alter table care_prayer_notes add constraint care_prayer_notes_note_check
+  check (length(note) between 1 and 1000);
+alter table care_prayer_extras add constraint care_prayer_extras_note_check
+  check (note is null or length(note) between 1 and 1000);
 
 create table if not exists care_prayer_hidden (
   member_id   uuid primary key references care_members(id) on delete cascade,
