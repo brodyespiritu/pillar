@@ -17,11 +17,13 @@ import { parseHeadcount } from './rsvp';
  *
  * Read from the dinner as the Texting page has it (lib/smsHistory): the tally
  * decides the plates — one answer per phone, the latest, or whatever a person
- * set in Responses — and every reply that person sent decides whether they
- * asked for it to go. Someone who said no, or whom Responses left out of the
- * count, is not on either sheet. A last reply that is not a number ("can we
- * get those to go?") keeps the number they gave before it; with none at all,
- * the plates are left blank to fill in.
+ * set in Responses — and everything that person sent decides how many of them
+ * eat in and how many go (user, 2026-10-28: "make sure the to-go and dine in is
+ * extremely accurate"): "6 dine-in, 1 to-go" is six on the sign-in sheet and
+ * one on the to-go sheet, not seven to go. Someone who said no, or whom
+ * Responses left out of the count, is not on either sheet. A last reply that is
+ * not a number ("can we get those to go?") keeps the number they gave before
+ * it; with none at all, the plates are left blank to fill in.
  */
 
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -43,6 +45,43 @@ const TO_GO = [
 ];
 export const wantsToGo = text => TO_GO.some(re => re.test(clean(text)));
 
+/* A reply correcting the last: "actually just 2 to go". */
+const INSTEAD = /\b(?:actually|instead|change|changed|correction|only|just|make (?:it|that))\b/i;
+
+/*
+ * One person's plates from everything they said, oldest first: { total, dineIn, toGo, sure },
+ * or null when they never gave a number. A reply that says what each plate is for sets both
+ * ("6 dine-in, 1 to-go"); "add 1 more to go" adds to what was there; "one of those to go" takes
+ * that many of the plates already reserved to go; a plain number is all eating in unless the
+ * same reply asks for them to go; and a later "can we get those to go?" makes them all to go.
+ * A later reply that only says the other kind ("2 dine-in", then "1 to go") replaces the first,
+ * as the tally does, but is not `sure`: check-in shows what they texted.
+ */
+export function platesFrom(words) {
+  let s = null;
+  for (const w of words) {
+    const h = parseHeadcount(w);
+    const split = h?.split;
+    const asks = wantsToGo(w);
+    if (h && h.count > 0 && split) {
+      if (split.more && s) {
+        s = { total: s.total + split.total, dineIn: s.dineIn + split.dineIn, toGo: s.toGo + split.toGo, sure: s.sure && split.sure };
+      } else if (s && split.back && split.toGo <= s.total) {
+        s = { total: s.total, dineIn: s.total - split.toGo, toGo: split.toGo, sure: s.sure };
+      } else {
+        const flipped = s && !INSTEAD.test(w)
+          && ((split.toGo && !split.dineIn && !s.toGo) || (split.dineIn && !split.toGo && !s.dineIn));
+        s = { total: split.total, dineIn: split.dineIn, toGo: split.toGo, sure: split.sure && !flipped };
+      }
+    } else if (h && h.count > 0) {
+      s = asks ? { total: h.count, dineIn: 0, toGo: h.count, sure: true } : { total: h.count, dineIn: h.count, toGo: 0, sure: true };
+    } else if (asks && s) {
+      s = { ...s, dineIn: 0, toGo: s.total };
+    }
+  }
+  return s;
+}
+
 /* By name, A to Z; a phone number with no name to it goes last. */
 const byName = (a, b) => {
   const named = s => /^[a-z]/i.test(s);
@@ -52,13 +91,16 @@ const byName = (a, b) => {
 
 /*
  * Who is coming to a dinner, from a history item ({ replies, tally }):
- * { eatIn: [{ key, name, plates }], toGo: [{ key, name, plates, note }], plates, toGoPlates },
- * where `key` is their number's last ten digits (the check-in's person).
- * `plates` is null when the reply could not be read as a number.
+ * { people, eatIn, toGo, plates, toGoPlates }. `people` is each person once —
+ * { key, name, plates, dineIn, toGo, askedToGo, note, said, sure } — where `key` is their
+ * number's last ten digits (the check-in's person), `plates` the whole and null when they gave
+ * no number, `note` what they said about to-go and `said` everything they texted. `eatIn` and
+ * `toGo` are the two sheets, [{ key, name, plates }] with that sheet's plates: someone eating in
+ * with one to go is on both.
  */
 export function dinnerPeople(item) {
   const tally = item?.tally;
-  if (!tally) return { eatIn: [], toGo: [], plates: 0, toGoPlates: 0 };
+  if (!tally) return { people: [], eatIn: [], toGo: [], plates: 0, toGoPlates: 0 };
   /* Everything each person said about this dinner, oldest first. */
   const said = new Map();
   const nameOf = new Map();
@@ -71,25 +113,37 @@ export function dinnerPeople(item) {
     if (r.who) nameOf.set(k, clean(r.who));
   }
 
-  const eatIn = [];
-  const toGo = [];
+  const people = [];
   const coming = [
     ...tally.counted.map(row => ({ row, plates: row.count })),
     ...tally.unclear.map(row => ({ row, plates: null })),
   ];
   for (const { row, plates: counted } of coming) {
     const words = said.get(row.key) || [clean(row.body)];
-    const earlier = [...words].reverse().map(w => parseHeadcount(w)?.count).find(n => n > 0);
-    const plates = counted ?? earlier ?? null;
-    const person = { key: row.key, name: nameOf.get(row.key) || clean(row.name) || row.key, plates };
+    const split = platesFrom(words);
     const asked = words.filter(wantsToGo);
-    if (asked.length) toGo.push({ ...person, note: asked.join(' · ') });
-    else eatIn.push(person);
+    /* The tally's number — or the one Responses set — is the whole; the split follows it. */
+    const plates = counted ?? split?.total ?? null;
+    let toGo = null, dineIn = null;
+    if (plates != null) {
+      toGo = split ? Math.min(split.toGo, plates) : asked.length ? plates : 0;
+      dineIn = plates - toGo;
+    }
+    people.push({
+      key: row.key, name: nameOf.get(row.key) || clean(row.name) || row.key,
+      plates, dineIn, toGo, askedToGo: asked.length > 0 || toGo > 0,
+      note: asked.join(' · '), said: words, sure: split ? split.sure : true,
+    });
   }
-  eatIn.sort(byName);
-  toGo.sort(byName);
+  people.sort(byName);
+  /* The two sheets: eating in, with their dine-in plates; to go, with their to-go plates. With no
+     number at all, they go where they asked to be, plates blank. */
+  const eatIn = people.filter(p => (p.plates == null ? !p.askedToGo : p.dineIn > 0))
+    .map(p => ({ key: p.key, name: p.name, plates: p.plates == null ? null : p.dineIn }));
+  const toGo = people.filter(p => (p.plates == null ? p.askedToGo : p.toGo > 0))
+    .map(p => ({ key: p.key, name: p.name, plates: p.plates == null ? null : p.toGo, note: p.note }));
   const sum = list => list.reduce((n, p) => n + (p.plates || 0), 0);
-  return { eatIn, toGo, plates: sum(eatIn), toGoPlates: sum(toGo) };
+  return { people, eatIn, toGo, plates: sum(eatIn), toGoPlates: sum(toGo) };
 }
 
 /* ── The sheets: a grid to tick down, the way it is used on the night ── */

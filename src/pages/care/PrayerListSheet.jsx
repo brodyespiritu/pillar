@@ -11,6 +11,7 @@ import { sendCareUpdates } from '../../lib/careUpdates';
 import { fetchScheduledPrayer, schedulePrayerEmail, cancelScheduledEmail, whenLabel } from '../../lib/scheduledEmails';
 import DateField from '../../components/DateField';
 import TimeField from '../../components/TimeField';
+import DocPreviewModal from '../../components/DocPreviewModal';
 import {
   prayerPeople, prayerLine, fetchPrayerNotes, savePrayerNotes, fetchPrayerExtras, prayerExtrasDiff, savePrayerExtras,
   fetchPrayerHidden, savePrayerHidden,
@@ -90,6 +91,10 @@ export default function PrayerListSheet({ members: given, onClose }) {
   const [when, setWhen] = useState(tomorrowMorning);   // { date, time }
   const [scheduled, setScheduled] = useState({ rows: [], missing: false });
   const [booked, setBooked] = useState(null);          // { at, group, count } once scheduled
+  /* The list on paper (user, 2026-10-28: "Allow user to print prayer list. Have print button next to
+     schedule clock button"): the same page the email is, in Pillar's print preview, which prints —
+     or in the desktop app, which can't, saves a PDF. As it reads here, saved or not. */
+  const [printing, setPrinting] = useState(false);
   const addRef = useRef(null);
 
   useEffect(() => { tapOpen(); }, []);
@@ -548,6 +553,10 @@ export default function PrayerListSheet({ members: given, onClose }) {
                 2026-10-26: "make the button animate extend and user can choose date and time from
                 within that button"), with Pillar's own calendar and time list, never the browser's (user:
                 "Make sure we use our own calendar when selecting time and date"). The clock again closes it. */}
+            <button type="button" className="pl-print" disabled={sending || !everyone.length}
+              onClick={() => { tapSelect(); setPrinting(true); }} aria-label="Print the prayer list" title="Print">
+              <Icon d={P.print} size={20} />
+            </button>
             {!scheduled.missing && (
               <div className={`pl-when${later ? ' open' : ''}${later && !laterOk ? ' bad' : ''}`}>
                 <button type="button" className="pl-when-clock" disabled={sending}
@@ -578,6 +587,13 @@ export default function PrayerListSheet({ members: given, onClose }) {
           </>)}
         </div>
       </div>
+      {/* Over the sheet; a click in it stays in it, not on the backdrop that closes the sheet. */}
+      {printing && (
+        <div onClick={e => e.stopPropagation()}>
+          <DocPreviewModal html={prayerHtml(lines)} filename={`prayer-list-${dayOf(new Date())}`} title="Prayer list"
+            onClose={() => setPrinting(false)} />
+        </div>
+      )}
     </div>
   );
 }

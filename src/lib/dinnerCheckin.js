@@ -78,14 +78,20 @@ export async function fetchDinners() {
   return { dinners, error };
 }
 
-/* Who answered a dinner, with their plates and whether they asked for them to go. */
+/*
+ * Who answered a dinner, each once: their plates, how many eat in and how many go (dinnerSheet's
+ * dinnerPeople — "6 dine-in, 1 to-go" is 7, one of them to go), whether they asked for any to
+ * go, and what they texted. `toGo` is null only when they asked but never gave a number.
+ */
 export function reservations(dinner) {
   if (!dinner) return [];
-  const { eatIn, toGo } = dinnerPeople(dinner);
-  return [
-    ...eatIn.map(p => ({ ...p, toGo: false })),
-    ...toGo.map(p => ({ ...p, toGo: true })),
-  ].filter(p => p.key).map(p => ({ ...p, ...splitName(p.name) }));
+  return dinnerPeople(dinner).people.filter(p => p.key).map(p => ({ ...p, ...splitName(p.name) }));
+}
+
+/* ", to go" when every plate goes, ", 1 to go" when some do, nothing when none. */
+export function toGoLine(p) {
+  if (!p?.askedToGo) return '';
+  return p.toGo == null || p.toGo === p.plates ? ', to go' : `, ${p.toGo} to go`;
 }
 
 /*
@@ -194,7 +200,7 @@ export function walkIns(checkins, reserved) {
   const onList = new Set(reserved.map(p => p.key));
   return [...checkins.values()]
     .filter(r => !onList.has(r.person_key))
-    .map(r => ({ key: r.person_key, name: r.name || 'Walk-in', plates: null, toGo: false, walkIn: true, ...splitName(r.name || 'Walk-in') }));
+    .map(r => ({ key: r.person_key, name: r.name || 'Walk-in', plates: null, toGo: 0, askedToGo: false, walkIn: true, ...splitName(r.name || 'Walk-in') }));
 }
 
 export const walkInKey = () => `walk-in:${globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)}`;
@@ -252,13 +258,14 @@ export async function fetchMemberFinancial(member) {
     activity.push({
       key: d.key + d.sentAt, label: d.label, sentAt: d.sentAt, night: came?.night || null,
       reserved: me ? me.plates : came && came.reserved != null ? came.reserved : undefined,
-      toGo: !!me?.toGo, came: came || null, tracked: trackedSends.has(sentKey(d.sentAt)),
+      toGo: me?.askedToGo ? (me.toGo ?? me.plates ?? true) : 0, askedToGo: !!me?.askedToGo,
+      came: came || null, tracked: trackedSends.has(sentKey(d.sentAt)),
     });
   }
   /* Check-ins for a dinner no longer in the texts: still theirs. */
   for (const r of myIns) {
     if (used.has(r.id)) continue;
-    activity.push({ key: r.id, label: r.dinner_label || 'Dinner', sentAt: r.dinner_sent_at, night: r.night, reserved: r.reserved ?? undefined, toGo: false, came: r, tracked: true });
+    activity.push({ key: r.id, label: r.dinner_label || 'Dinner', sentAt: r.dinner_sent_at, night: r.night, reserved: r.reserved ?? undefined, toGo: 0, askedToGo: false, came: r, tracked: true });
   }
   /* Newest first, by the night they came — or, for a dinner they only
      reserved, when its text went out. Compared as times, not as strings. */

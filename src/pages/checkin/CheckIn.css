@@ -193,6 +193,12 @@
 .ci-big-num.roll-down { animation: ciRollDown 0.36s var(--ease); }
 .ci-unit { margin-top: 4px; font-size: 19px; font-weight: 600; color: var(--text-2); }
 .ci-texted { padding: 5px 14px; border-radius: 999px; background: #FDF2DC; color: #7A4304; font-size: 15px; font-weight: 600; animation: ciIn 0.3s var(--ease); }
+/* What they texted, word for word, when it asked for any to go */
+.ci-said {
+  max-width: 100%; box-sizing: border-box; padding: 0 12px; color: var(--text-2); font-size: 15px; font-style: italic;
+  text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  animation: ciIn 0.3s var(--ease);
+}
 
 .ci-step {
   flex: none; width: 48px; height: 48px; border: none; border-radius: 50%; background: #F1F5FB; color: var(--text);
@@ -449,6 +455,6 @@
 @keyframes ciRollDown { from { opacity: 0; transform: translateY(-40%); } to { opacity: 1; transform: none; } }
 @keyframes ciToast { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
-  .ci-head, .ci-letter, .ci-listletter, .ci-count b, .ci-ring, .ci-person, .ci-card, .ci-overlay, .ci-in, .ci-toast, .ci-texted, .ci-big-num, .ci-togo-n, .ci-paid-item, .ci-kitchen b, .kt-live i, .kt-order { animation: none !important; }
+  .ci-head, .ci-letter, .ci-listletter, .ci-count b, .ci-ring, .ci-person, .ci-card, .ci-overlay, .ci-in, .ci-toast, .ci-texted, .ci-big-num, .ci-togo-n, .ci-paid-item, .ci-kitchen b, .kt-live i, .kt-order, .ci-said { animation: none !important; }
   .ci-expand, .ci-card, .ci-overlay, .ci-due, .ci-way, .ci-goo, .ci-goo i, .ci-amt, .ci-togo, .ci-togo-btn, .ci-togo-step, .ci-paid-x { transition: none !important; }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
 import Segmented from '../../components/Segmented';
-import { changePrepaid, fetchMemberFinancial, money, whole, platesWord } from '../../lib/dinnerCheckin';
+import { changePrepaid, fetchMemberFinancial, money, whole, platesWord, toGoLine } from '../../lib/dinnerCheckin';
 
 /*
  * A profile's Financial tab, for admins (user, 2026-10-22: "in the directory,
@@ -89,7 +89,7 @@ export default function MemberFinancial({ member, onChanged }) {
                     <span className="mf-what">
                       <span className="mf-line">
                         {a.reserved !== undefined
-                          ? <>Reserved {a.reserved == null ? '(no number)' : `${a.reserved} ${platesWord(a.reserved)}`}{a.toGo ? ', to go' : ''}</>
+                          ? <>Reserved {a.reserved == null ? '(no number)' : `${a.reserved} ${platesWord(a.reserved)}`}{toGoLine({ askedToGo: a.askedToGo, toGo: typeof a.toGo === 'number' ? a.toGo : null, plates: a.reserved })}</>
                           : 'Didn’t reserve'}
                         {a.came && <> · Got {a.came.plates} {platesWord(a.came.plates)}{a.came.to_go ? `, ${a.came.to_go} to go` : ''}</>}
                       </span>

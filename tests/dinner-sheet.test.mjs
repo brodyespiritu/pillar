@@ -135,4 +135,101 @@ t('names are escaped on the page', () => {
   assert.ok(!s.docs[0].html.includes('<b>Ann</b>') && s.docs[0].html.includes('&lt;b&gt;Ann'));
 });
 
+console.log('\n── dine-in and to-go, exactly ──');
+
+/* Real replies to the dinner text (names made up), and what each one is: plates, eating in, to go. */
+const SAID = [
+  ['6 Dine-In\n1 To-Go \nThank you ', 7, 6, 1],
+  ['2 dine-in, 1 to -go please and thank you 😉', 3, 2, 1],
+  ['2 in 1 go', 3, 2, 1],
+  ['1 dine in. 1 to go ', 2, 1, 1],
+  ['1 to go ', 1, 0, 1],
+  ['2 to go ', 2, 0, 2],
+  ['1 to-go kitchen duty', 1, 0, 1],
+  ['4 for Ann Hart-to go', 4, 0, 4],
+  ['Dine in - 2', 2, 2, 0],
+  ['Bob and Amy Lane -2 Dine in for Wednesday supper', 2, 2, 0],
+  ['2-fine in', 2, 2, 0],
+  ['Carol & Buster Lane; 2 dine-in', 2, 2, 0],
+  ['One meal at the church and One meal to go please. Thank you!', 2, 1, 1],
+  ['One meal for me and one to go for Diana, please.', 2, 1, 1],
+  ['Please put me down for one dinner there and one meal to go, please. Thank you!', 2, 1, 1],
+  ['2 adults 2 kids. Count the Lane family in.', 4, 4, 0],
+  ['to go plates x2', 2, 0, 2],
+  ['togo 2', 2, 0, 2],
+  ['Take out for 2', 2, 0, 2],
+];
+
+t('every number with what it is for, added up: "6 dine-in 1 to-go" is 7, one of them to go', () => {
+  for (const [text, plates, dineIn, toGo] of SAID) {
+    const h = rsvp.parseHeadcount(text);
+    assert.strictEqual(h?.count, plates, text);
+    assert.deepStrictEqual([h.split.dineIn, h.split.toGo], [dineIn, toGo], text);
+  }
+});
+
+t('plain replies read as before; "love to go" and a time are not plates', () => {
+  for (const [text, n] of [['3', 3], ['2 please', 2], ['Count us in, 4', 4], ['Cranes two', 2], ['Bob and Joanne', 2],
+    ['0, sorry we just can\'t get there in time.', 0], ['2 of us would love to go', 2], ['LeAnna, 1 ticket if there are any left!', 1]]) {
+    assert.strictEqual(rsvp.parseHeadcount(text)?.count, n, text);
+    assert.ok(!rsvp.parseHeadcount(text).split, text);
+  }
+  assert.strictEqual(rsvp.parseHeadcount('We would love to go!'), null);
+  assert.deepStrictEqual(rsvp.parseHeadcount('I am gonna be 15 minutes late. I\'ll be there at 5:30.'), { count: 1, basis: 'yes' },
+    'the 30 of 5:30 is not 30 plates');
+});
+
+t('"4 plates, 2 to go" is 4 with two of them to go — a guess, so check-in shows what they texted', () => {
+  const s = rsvp.parsePlates('4 plates, 2 to go');
+  assert.deepStrictEqual([s.total, s.dineIn, s.toGo, s.sure], [4, 2, 2, false]);
+});
+
+t('one person, eating in and to go: on both sheets, with the right plates on each', () => {
+  const p = lib.dinnerPeople(dinner([reply('Ann Bell', '5550103001', '6 Dine-In\n1 To-Go \nThank you ')]));
+  assert.deepStrictEqual(p.eatIn.map(x => [x.name, x.plates]), [['Ann Bell', 6]]);
+  assert.deepStrictEqual(p.toGo.map(x => [x.name, x.plates]), [['Ann Bell', 1]]);
+  assert.deepStrictEqual([p.plates, p.toGoPlates], [6, 1]);
+  const [a] = p.people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo, a.askedToGo, a.sure], [7, 6, 1, true, true]);
+  assert.deepStrictEqual(a.said, ['6 Dine-In 1 To-Go Thank you']);
+});
+
+t('"add 1 more to go" adds to what they said before, in the count and the split', () => {
+  const d = dinner([reply('Cal Moore', '5550103002', '2 dine in'), reply('Cal Moore', '5550103002', 'Please add 1 more to go plate for us. Thanks.')]);
+  assert.strictEqual(d.tally.total, 3);
+  const [a] = lib.dinnerPeople(d).people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo, a.sure], [3, 2, 1, true]);
+});
+
+t('"one of those to go" takes one of the plates already reserved; "those to go" takes them all', () => {
+  let [a] = lib.dinnerPeople(dinner([reply('Dee Ross', '5550103003', '3'), reply('Dee Ross', '5550103003', 'Can one of those be to go?')])).people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo], [3, 2, 1]);
+  [a] = lib.dinnerPeople(dinner([reply('Dee Ross', '5550103003', '3'), reply('Dee Ross', '5550103003', 'Could we get those to go?')])).people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo], [3, 0, 3]);
+});
+
+t('"2 dine in" then "1 to go" is the latest, as the count is — but not sure, so it shows what they texted', () => {
+  const [a] = lib.dinnerPeople(dinner([reply('Eve Hall', '5550103004', '2 dine in'), reply('Eve Hall', '5550103004', '1 to go')])).people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo, a.sure], [1, 0, 1, false]);
+  assert.deepStrictEqual(a.said, ['2 dine in', '1 to go']);
+  const [b] = lib.dinnerPeople(dinner([reply('Eve Hall', '5550103004', '2 dine in'), reply('Eve Hall', '5550103004', 'Actually just 1 to go')])).people;
+  assert.strictEqual(b.sure, true);
+});
+
+t('a number set in Responses is the whole, and the to-go plates stay within it', () => {
+  const r = reply('Fay Lim', '5550103005', '6 dine in 1 to go');
+  const d = dinner([{ ...r, rsvp_count: 4 }]);
+  const [a] = lib.dinnerPeople(d).people;
+  assert.deepStrictEqual([a.plates, a.dineIn, a.toGo], [4, 3, 1]);
+});
+
+const ts = await import(pathToFileURL(path.join(PILLAR, 'supabase/functions/_shared/rsvp.ts')).href);
+t('the server (the "Reservation received" text) reads every reply exactly as Pillar does', () => {
+  for (const text of [...SAID.map(x => x[0]), '3', '2 please', '4 plates, 2 to go', 'I am gonna be 15 minutes late. I\'ll be there at 5:30.',
+    'We would love to go!', 'Please add 1 more to go plate', 'Can one of those be to go?', 'Loved “Dinner is Wednesday at 6”',
+    'Bruce and Joanne', '0', 'Yes']) {
+    assert.deepStrictEqual(ts.parseHeadcount(text), rsvp.parseHeadcount(text), text);
+  }
+});
+
 console.log(`\n${ok} dinner-sheet checks passed`);

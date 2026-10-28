@@ -6,7 +6,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import {
   fetchDinners, reservations, fetchPrepaid, memberFor, fetchCheckins, checkIn, undoCheckIn,
   walkIns, walkInKey, splitName, last10, tonight, paidLine, money, whole, cents, platesWord, METHODS, AMOUNTS,
-  dueFor, dinnerDay,
+  dueFor, dinnerDay, toGoLine,
 } from '../../lib/dinnerCheckin';
 import './CheckIn.css';
 
@@ -249,7 +249,7 @@ export default function CheckInPage() {
                 <span className="ci-person-text">
                   <span className="ci-person-name">{p.first && <span>{p.first} </span>}<b>{p.last || p.name}</b></span>
                   <span className={`ci-person-sub${row ? ' here' : bal > 0 ? ' prepaid' : ''}`}>
-                    {row ? `${p.walkIn ? 'Walk-in' : 'Here'} · ${paidLine(row)}` : bal > 0 ? `${money(bal)} on account` : p.plates == null ? 'Didn’t say how many' : `${p.plates} ${platesWord(p.plates)} reserved${p.toGo ? ', to go' : ''}`}
+                    {row ? `${p.walkIn ? 'Walk-in' : 'Here'} · ${paidLine(row)}` : bal > 0 ? `${money(bal)} on account` : p.plates == null ? 'Didn’t say how many' : `${p.plates} ${platesWord(p.plates)} reserved${toGoLine(p)}`}
                   </span>
                 </span>
                 <span className="ci-person-plates">{row ? row.plates : p.plates ?? '?'}</span>
@@ -323,8 +323,10 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const [ownKey] = useState(walkInKey);
   const reserved = walkIn ? 1 : person.plates ?? 1;
   const [plates, setPlates] = useState(reserved);
-  const [go, setGo] = useState(!walkIn && person.toGo ? reserved : 0);
-  const [toGoOpen, setToGoOpen] = useState(!walkIn && !!person.toGo);
+  /* As many to go as they asked for — "6 dine-in, 1 to-go" opens on 1, not 7 — or all of them when
+     they asked without a number. */
+  const [go, setGo] = useState(!walkIn && person.askedToGo ? Math.min(person.toGo ?? reserved, reserved) : 0);
+  const [toGoOpen, setToGoOpen] = useState(!walkIn && !!person.askedToGo);
   const [amounts, setAmounts] = useState({ cash: null, card: null, check: null });   // what each way took
   const [usePrepaid, setUsePrepaid] = useState(false);
   const [changeFor, setChangeFor] = useState(null);   // the amount over that goes back as change, not credit
@@ -521,6 +523,10 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
           </div>
           {!walkIn && (person.plates == null || plates !== person.plates) && (
             <span className="ci-texted">{person.plates == null ? 'Didn’t say how many' : `Texted for ${person.plates}`}</span>
+          )}
+          {/* What they texted, when it asked for any to go or couldn't be read for certain. */}
+          {!walkIn && (person.askedToGo || person.sure === false) && person.said?.length > 0 && (
+            <q className="ci-said">{person.said.slice(-2).join(' · ')}</q>
           )}
         </div>
 
