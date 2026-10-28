@@ -11,6 +11,30 @@ const ENTRY_RE = /\/assets\/index-[^"']+\.js/;
 const TRIED = 'pillar.updateReload';   // the build this tab last reloaded for
 let running = null;   // the bundle we booted with
 
+/*
+ * Dinner check-in, and the kitchen's to-go screen, stay open all evening on the church iPads, so
+ * they take a new build too (user, 2026-10-28: "System is still reflecting old results") — but
+ * only between people: never with someone's card or a question open, nor mid-typing. A reload
+ * asks for the PIN; one made here while check-in was open comes back open, once, within a
+ * minute (AuthContext, through resumeCheckin). A locked check-in stays locked.
+ */
+const CHECKIN = /^\/checkin(\/kitchen)?\/?$/i;
+const RESUME = 'pillar.checkinResume';
+const RESUME_MS = 60_000;
+let isUnlocked = () => false;
+export function watchUnlocked(fn) { isUnlocked = fn; }
+
+const busyAtCheckin = () => !!document.querySelector('.ci-overlay, .dlg-overlay')
+  || !!document.activeElement?.matches?.('input, textarea, select');
+
+/* True, once, when this page is the check-in this tab just reloaded for a new build. */
+export function resumeCheckin() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(RESUME) || 'null'); sessionStorage.removeItem(RESUME); } catch { /* private mode */ }
+  return !!saved && CHECKIN.test(window.location.pathname) && saved.path === window.location.pathname
+    && Date.now() - Number(saved.at) < RESUME_MS;
+}
+
 function entryFrom(html) {
   const m = html.match(ENTRY_RE);
   return m ? m[0] : null;
@@ -18,8 +42,8 @@ function entryFrom(html) {
 
 async function check() {
   if (!running) return;                 // dev, or we couldn't detect our own bundle
-  // Not during dinner check-in on the church iPads (the line's, and the kitchen's to-go screen): a reload would ask for the PIN mid-dinner. It updates once the page is left.
-  if (/^\/checkin(\/kitchen)?\/?$/i.test(window.location.pathname)) return;
+  const atCheckin = CHECKIN.test(window.location.pathname);
+  if (atCheckin && busyAtCheckin()) return;
   try {
     const res = await fetch('/index.html?ts=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) return;
@@ -32,6 +56,10 @@ async function check() {
     try { tried = sessionStorage.getItem(TRIED) || ''; } catch { /* private mode */ }
     if (tried === latest) return;
     try { sessionStorage.setItem(TRIED, latest); } catch { /* private mode */ }
+    if (atCheckin && busyAtCheckin()) return;   // someone came up while it was asking
+    if (atCheckin && isUnlocked()) {
+      try { sessionStorage.setItem(RESUME, JSON.stringify({ at: Date.now(), path: window.location.pathname })); } catch { /* private mode */ }
+    }
     window.location.reload();
   } catch { /* offline or blocked — try again next tick */ }
 }

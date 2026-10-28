@@ -1,7 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { resumeCheckin, watchUnlocked } from '../lib/autoUpdate';
 
 const AuthContext = createContext({});
+
+/* Check-in reloaded by itself for a new build, open when it went: it opens again (lib/autoUpdate). Read once, as the app loads. */
+let resumed = resumeCheckin();
 
 export function AuthProvider({ children }) {
   const [user, setUser]           = useState(null);
@@ -9,11 +13,17 @@ export function AuthProvider({ children }) {
   const [pinVerified, setPinVerified] = useState(false);
   const [loading, setLoading]     = useState(true);
   const userId = useRef(null);
+  const unlocked = useRef(false);
+
+  useEffect(() => { unlocked.current = pinVerified; }, [pinVerified]);
+  useEffect(() => { watchUnlocked(() => unlocked.current); }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       userId.current = session?.user?.id ?? userId.current;
       setUser(session?.user ?? null);
+      if (session?.user && resumed) setPinVerified(true);
+      resumed = false;
       if (session?.user) fetchProfile(session.user.id);
       else setLoading(false);
     });
