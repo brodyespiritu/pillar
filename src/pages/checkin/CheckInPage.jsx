@@ -325,8 +325,10 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const [plates, setPlates] = useState(reserved);
   /* As many to go as they asked for — "6 dine-in, 1 to-go" opens on 1, not 7 — or all of them when
      they asked without a number. */
-  const [go, setGo] = useState(!walkIn && person.askedToGo ? Math.min(person.toGo ?? reserved, reserved) : 0);
+  const reservedGo = !walkIn && person.askedToGo ? Math.min(person.toGo ?? reserved, reserved) : 0;
+  const [go, setGo] = useState(reservedGo);
   const [toGoOpen, setToGoOpen] = useState(!walkIn && !!person.askedToGo);
+  const goAsReserved = toGoOpen && reservedGo > 0 && go === reservedGo;   // still what they reserved
   const [amounts, setAmounts] = useState({ cash: null, card: null, check: null });   // what each way took
   const [usePrepaid, setUsePrepaid] = useState(false);
   const [changeFor, setChangeFor] = useState(null);   // the amount over that goes back as change, not credit
@@ -610,12 +612,15 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
 
         <Expand open={!!error}><p className="ci-error" role="alert">{error}</p></Expand>
         <div className="ci-foot ci-in" style={{ '--n': walkIn ? 4 : 3 }}>
-          {/* To Go: a pill that, tapped, turns into how many to go with − and + */}
-          <div className={`ci-togo${toGoOpen ? ' on' : ''}`}>
+          {/* To Go: a pill that, tapped, turns into how many to go with − and +. Green with a tick
+              while it holds what they reserved: nothing more to do with it (user, 2026-10-28:
+              "signify that to go has already been entered and that they dont need to do anything
+              else with to-go"). */}
+          <div className={`ci-togo${toGoOpen ? ' on' : ''}${goAsReserved ? ' reserved' : ''}`}>
             <button type="button" className="ci-togo-btn" onClick={toggleToGo} aria-hidden={toGoOpen || undefined} tabIndex={toGoOpen ? -1 : undefined}>To Go</button>
             <div className="ci-togo-step" role="group" aria-label="Plates to go" aria-hidden={!toGoOpen || undefined}>
               <button type="button" className="ci-step" onClick={lessToGo} tabIndex={toGoOpen ? undefined : -1} aria-label="One fewer to go">−</button>
-              <span className="ci-togo-n"><b key={go}>{go}</b><small>to go</small></span>
+              <span className="ci-togo-n"><b key={go}>{go}</b><small>{goAsReserved && <Icon d={P.check} size={14} />}to go</small></span>
               <button type="button" className="ci-step" onClick={() => setGo(g => Math.min(plates, g + 1))} disabled={go >= plates}
                 tabIndex={toGoOpen ? undefined : -1} aria-label="One more to go">+</button>
             </div>

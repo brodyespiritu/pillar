@@ -331,9 +331,13 @@
 .ci-togo {
   --open-w: 204px;
   flex: none; display: grid; grid-template-columns: minmax(0, 1fr); width: 132px; height: 68px; overflow: hidden;
-  border-radius: 999px; background: #F1F5FB; color: var(--text); transition: width 0.42s var(--ease);
+  border-radius: 999px; background: #F1F5FB; color: var(--text); transition: width 0.42s var(--ease), background-color 0.3s var(--ease);
 }
 .ci-togo.on { width: var(--open-w); }
+/* Filled in from what they reserved: done, in the green of someone checked in, with a tick. */
+.ci-togo.reserved { background: #D4F1E4; }
+.ci-togo.reserved .ci-togo-n b { color: #065F46; }
+.ci-togo.reserved .ci-togo-n small { display: inline-flex; align-items: center; gap: 2px; color: #0F7A55; }
 .ci-togo-btn, .ci-togo-step { grid-area: 1 / 1; transition: opacity 0.2s ease, scale 0.38s var(--ease), filter 0.25s ease; }
 .ci-togo-btn {
   border: none; border-radius: 999px; background: none; color: inherit; font-size: 19px; font-weight: 600; transition-delay: 0.1s;
