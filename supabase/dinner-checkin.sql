@@ -126,18 +126,32 @@ end $$;
 alter table dinner_checkins add column if not exists due    numeric(10,2) not null default 0;
 alter table dinner_checkins add column if not exists credit numeric(10,2) not null default 0;
 
+-- No-charge plates (user, 2026-10-29: "a button ... for, 'No charge' plates. It counts the number
+-- of plates they are not charged for ... Its just for accounting purposes"): how many of their
+-- plates were given free. They are still plates served; only the rest are charged for.
+alter table dinner_checkins add column if not exists no_charge int not null default 0;
+do $$ begin
+  alter table dinner_checkins add constraint dinner_checkins_no_charge_check check (no_charge >= 0 and no_charge <= plates);
+exception when duplicate_object then null; end $$;
+
 create or replace function public.dinner_due(p_plates int) returns numeric
 language sql immutable as $$ select least(greatest(coalesce(p_plates, 0), 0) * 5, 20)::numeric $$;
 
--- Check someone in. What is due comes from the plates. Whatever they pay from
--- prepaid money comes off their balance, and whatever they pay over what is
--- due goes on it as credit — in the same step, logged beside it. Prepaid
--- money past what is due, or past what they have, is refused, never quietly
--- capped; so is credit for someone with no Directory record to hold it.
+-- Check someone in. What is due comes from the plates they are charged for —
+-- all of them less any given free. Whatever they pay from prepaid money comes
+-- off their balance, and whatever they pay over what is due goes on it as
+-- credit — in the same step, logged beside it. Prepaid money past what is
+-- due, or past what they have, is refused, never quietly capped; so is credit
+-- for someone with no Directory record to hold it.
+--
+-- p_no_charge came later, with a default, so an iPad still on the version
+-- before it checks people in as before. The version without it is dropped
+-- first: two of them would leave every call ambiguous.
+drop function if exists public.dinner_check_in(date, timestamptz, text, text, text, int, int, int, jsonb, uuid);
 create or replace function public.dinner_check_in(
   p_night date, p_dinner_sent_at timestamptz, p_dinner_label text,
   p_person text, p_name text, p_reserved int, p_plates int, p_to_go int,
-  p_payments jsonb, p_member uuid
+  p_payments jsonb, p_member uuid, p_no_charge int default 0
 ) returns dinner_checkins language plpgsql security definer set search_path = public as $$
 declare
   x jsonb; amt numeric; want numeric := 0; paid numeric := 0; v_due numeric; extra numeric;
@@ -146,6 +160,7 @@ begin
   if not public.is_active_staff() then raise exception 'Only staff can check people in'; end if;
   if coalesce(trim(p_person), '') = '' then raise exception 'Who is this?'; end if;
   if p_plates is null or p_plates < 1 or p_plates > 99 then raise exception 'Check the plates'; end if;
+  if coalesce(p_no_charge, 0) < 0 or coalesce(p_no_charge, 0) > p_plates then raise exception 'Check the no-charge plates'; end if;
   if jsonb_typeof(coalesce(p_payments, '[]')) <> 'array' then raise exception 'Payments must be a list'; end if;
   for x in select * from jsonb_array_elements(coalesce(p_payments, '[]')) loop
     if jsonb_typeof(x) <> 'object' or coalesce(x->>'method', '') not in ('prepaid', 'cash', 'card', 'check') then
@@ -159,7 +174,7 @@ begin
   end loop;
 
   if want is null or paid is null then raise exception 'Check the amount'; end if;
-  v_due := public.dinner_due(p_plates);
+  v_due := public.dinner_due(p_plates - coalesce(p_no_charge, 0));
   extra := greatest(paid - v_due, 0);
   if want > v_due then raise exception 'Prepaid money can only pay what is due ($%)', to_char(v_due, 'FM999990.00'); end if;
   if (want > 0 or extra > 0) and p_member is null then
@@ -167,9 +182,9 @@ begin
     raise exception 'They aren''t in the Directory, so there is no account for the $% extra', to_char(extra, 'FM999990.00');
   end if;
 
-  insert into dinner_checkins (night, dinner_sent_at, dinner_label, person_key, name, reserved, plates, to_go, payments, member_id, due, credit)
+  insert into dinner_checkins (night, dinner_sent_at, dinner_label, person_key, name, reserved, plates, to_go, payments, member_id, due, credit, no_charge)
   values (p_night, p_dinner_sent_at, left(coalesce(p_dinner_label, ''), 200), trim(p_person), left(coalesce(p_name, ''), 200),
-          p_reserved, p_plates, coalesce(p_to_go, 0), coalesce(p_payments, '[]'), p_member, v_due, extra)
+          p_reserved, p_plates, coalesce(p_to_go, 0), coalesce(p_payments, '[]'), p_member, v_due, extra, coalesce(p_no_charge, 0))
   returning * into r;
 
   if want > 0 or extra > 0 then
@@ -224,10 +239,10 @@ returns setof timestamptz language sql stable set search_path = public as $$
 $$;
 
 revoke all on function public.dinner_prepaid_change(uuid, numeric, text) from public, anon;
-revoke all on function public.dinner_check_in(date, timestamptz, text, text, text, int, int, int, jsonb, uuid) from public, anon;
+revoke all on function public.dinner_check_in(date, timestamptz, text, text, text, int, int, int, jsonb, uuid, int) from public, anon;
 revoke all on function public.dinner_undo_check_in(uuid) from public, anon;
 grant execute on function public.dinner_prepaid_change(uuid, numeric, text) to authenticated;
-grant execute on function public.dinner_check_in(date, timestamptz, text, text, text, int, int, int, jsonb, uuid) to authenticated;
+grant execute on function public.dinner_check_in(date, timestamptz, text, text, text, int, int, int, jsonb, uuid, int) to authenticated;
 grant execute on function public.dinner_undo_check_in(uuid) to authenticated;
 revoke all on function public.dinner_tracked_sends() from public, anon;
 grant execute on function public.dinner_due(int) to authenticated;

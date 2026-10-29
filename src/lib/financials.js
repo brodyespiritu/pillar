@@ -216,10 +216,11 @@ export function unpaidOf(r) {
 export function dinnerNights(checkins = []) {
   const nights = new Map();
   for (const r of checkins) {
-    const n = nights.get(r.night) || { night: r.night, people: 0, plates: 0, toGo: 0, walkIns: 0, prepaid: 0, cash: 0, card: 0, check: 0, due: 0, credit: 0, unpaid: 0, label: r.dinner_label || '' };
+    const n = nights.get(r.night) || { night: r.night, people: 0, plates: 0, toGo: 0, noCharge: 0, walkIns: 0, prepaid: 0, cash: 0, card: 0, check: 0, due: 0, credit: 0, unpaid: 0, label: r.dinner_label || '' };
     n.people += 1;
     n.plates += r.plates || 0;
     n.toGo += r.to_go || 0;
+    n.noCharge += r.no_charge || 0;
     if (r.reserved == null) n.walkIns += 1;
     for (const p of r.payments || []) {
       if (n[p.method] !== undefined) n[p.method] = cents(n[p.method] + Number(p.amount || 0));
@@ -242,11 +243,13 @@ export async function reopenDinnerUnpaid(id) {
   return { error };
 }
 
-/* Fix a check-in made on the iPad — the name, plates, plates to go and what was paid; what is due,
-   prepaid money and credit follow (dinner-edit-check-in.sql). Admins only. Gives back the check-in. */
-export async function editDinnerCheckin({ id, name, plates, toGo, payments }) {
+/* Fix a check-in made on the iPad — the name, plates, plates to go, plates given free and what was
+   paid; what is due, prepaid money and credit follow (dinner-edit-check-in.sql). Admins only. Gives
+   back the check-in. `noCharge` left out keeps what it had. */
+export async function editDinnerCheckin({ id, name, plates, toGo, payments, noCharge }) {
   const { data, error } = await supabase.rpc('dinner_edit_check_in', {
     p_id: id, p_name: name, p_plates: plates, p_to_go: toGo, p_payments: payments,
+    ...(noCharge != null ? { p_no_charge: noCharge } : {}),
   });
   return { row: Array.isArray(data) ? data[0] ?? null : data ?? null, error };
 }

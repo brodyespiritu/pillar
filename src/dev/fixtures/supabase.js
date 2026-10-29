@@ -372,13 +372,15 @@ function dinnerRpc(name, a) {
   if (name === 'dinner_check_in') {
     if (ins.some(r => r.night === a.p_night && r.person_key === a.p_person)) return bad('duplicate key value violates unique constraint "dinner_checkins_night_person_key_key"', '23505');
     if (!(a.p_plates >= 1 && a.p_plates <= 99)) return bad('Check the plates');
+    const free = a.p_no_charge || 0;
+    if (!(free >= 0 && free <= a.p_plates)) return bad('Check the no-charge plates');
     const pays = a.p_payments || [];
     for (const p of pays) {
       if (!p || typeof p !== 'object' || !['prepaid', 'cash', 'card', 'check'].includes(p.method)) return bad(`Unknown way to pay: ${p?.method}`);
       if (typeof p.amount !== 'number' || p.amount < 0 || p.amount > 1000 || p.amount !== cents(p.amount)) return bad('Check the amount');
     }
-    /* $5 a plate, $20 at most a family; paying over it goes on their account. */
-    const due = Math.min(a.p_plates * 5, 20);
+    /* $5 a plate charged for, $20 at most a family; paying over it goes on their account. */
+    const due = Math.min((a.p_plates - free) * 5, 20);
     const paid = cents(pays.reduce((n, p) => n + Number(p.amount), 0));
     const want = cents(pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0));
     const extra = cents(Math.max(paid - due, 0));
@@ -388,7 +390,7 @@ function dinnerRpc(name, a) {
     if (want > 0 && want > Number(m.dinner_prepaid || 0)) return bad(`They only have $${Number(m.dinner_prepaid || 0).toFixed(2)} prepaid`);
     const row = { id: newId(), night: a.p_night, dinner_sent_at: a.p_dinner_sent_at, dinner_label: a.p_dinner_label || '', person_key: a.p_person,
       name: a.p_name || '', reserved: a.p_reserved, plates: a.p_plates, to_go: a.p_to_go || 0, payments: clone(pays), member_id: a.p_member || null,
-      prepaid_used: want, due, credit: extra, checked_in_by: session.user.id, created_at: nowIso() };
+      prepaid_used: want, due, credit: extra, no_charge: free, checked_in_by: session.user.id, created_at: nowIso() };
     ins.push(row);
     const day = new Date(`${a.p_night}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     if (want > 0 || extra > 0) m.dinner_prepaid = cents(Number(m.dinner_prepaid || 0) - want + extra);
@@ -424,12 +426,14 @@ function dinnerRpc(name, a) {
     if (!r) return bad('That check-in is no longer there');
     if (!(a.p_plates >= 1 && a.p_plates <= 99)) return bad('Check the plates');
     if (!(a.p_to_go >= 0 && a.p_to_go <= a.p_plates)) return bad('Check the plates to go');
+    const free = a.p_no_charge ?? r.no_charge ?? 0;
+    if (!(free >= 0 && free <= a.p_plates)) return bad('Check the no-charge plates');
     const pays = a.p_payments || [];
     for (const p of pays) {
       if (!p || !['prepaid', 'cash', 'card', 'check'].includes(p.method)) return bad(`Unknown way to pay: ${p?.method}`);
       if (typeof p.amount !== 'number' || p.amount < 0 || p.amount > 1000 || p.amount !== cents(p.amount)) return bad('Check the amount');
     }
-    const due = Math.min(a.p_plates * 5, 20);
+    const due = Math.min((a.p_plates - free) * 5, 20);
     const paid = cents(pays.reduce((n, p) => n + Number(p.amount), 0));
     const want = cents(pays.filter(p => p.method === 'prepaid').reduce((n, p) => n + Number(p.amount), 0));
     const extra = cents(Math.max(paid - due, 0));
@@ -443,7 +447,7 @@ function dinnerRpc(name, a) {
     }
     const stillShort = paid < due;
     Object.assign(r, {
-      name: String(a.p_name || '').trim() || r.name, plates: a.p_plates, to_go: a.p_to_go, payments: clone(pays),
+      name: String(a.p_name || '').trim() || r.name, plates: a.p_plates, to_go: a.p_to_go, no_charge: free, payments: clone(pays),
       due, credit: extra, prepaid_used: want, to_go_done_at: a.p_to_go > 0 ? r.to_go_done_at || null : null,
       ...(stillShort ? {} : { unpaid_resolved_at: null, unpaid_resolved_by: null, unpaid_resolved_name: null, unpaid_resolved_note: null }),
       edited_at: nowIso(), edited_by: session.user.id, edited_by_name: 'Preview Admin',

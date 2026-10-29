@@ -290,7 +290,8 @@ export default function CheckInPage() {
  * is; how many plates, large; what is due, one large number; three large ways
  * to pay, and Use Prepay in green with what they have when they have some;
  * then To Go, a pill that turns into − 1 + (under the plates it read as the
- * number's label), beside Check in. Nothing small, nothing hidden.
+ * number's label), and No charge the same, either side of Check in. Nothing
+ * small, nothing hidden.
  *
  * Paying (user, 2026-10-22: "Simplify the cash, card, and check feature. Make
  * the 'Due: $20' adaptive to the users action … the due amount should turn a
@@ -333,6 +334,12 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const [go, setGo] = useState(reservedGo);
   const [toGoOpen, setToGoOpen] = useState(!walkIn && !!person.askedToGo);
   const goAsReserved = toGoOpen && reservedGo > 0 && go === reservedGo;   // still what they reserved
+  /* No charge (user, 2026-10-29: "The button acts just like to-go but is for, 'No charge' plates.
+     It counts the number of plates they are not charged for. If clicked, it does not go to to-go
+     screen. Its just for accounting purposes"): plates given free, kept on the check-in and taken
+     off what is due. Nothing of it reaches the kitchen. */
+  const [free, setFree] = useState(0);
+  const [freeOpen, setFreeOpen] = useState(false);
   const [amounts, setAmounts] = useState({ cash: null, card: null, check: null });   // what each way took
   const [usePrepaid, setUsePrepaid] = useState(false);
   const [changeFor, setChangeFor] = useState(null);   // the amount over that goes back as change, not credit
@@ -384,8 +391,9 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const hereMatches = showMatches ? hereNow.filter(r => !r.member_id && (r.name || '').toLowerCase().includes(q)).slice(0, 3) : [];   // Directory people show below, greyed
   const matching = listMatches.length + dirMatches.length + hereMatches.length > 0;
 
-  /* The money. Prepaid covers whatever the other ways leave, as far as it goes. */
-  const due = dueFor(plates);
+  /* The money: the plates charged for, less any given free. Prepaid covers whatever the other ways
+     leave, as far as it goes. */
+  const due = dueFor(plates - free);
   const balance = payer ? balanceOf(payer) : 0;
   const handPaid = cents(HOLDS.reduce((n, m) => n + (amounts[m] || 0), 0));
   const prepaidAmt = usePrepaid ? cents(Math.min(balance, Math.max(0, due - handPaid))) : 0;
@@ -414,7 +422,8 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const payments = [...HOLDS.filter(m => kept[m] > 0).map(m => ({ method: m, amount: kept[m] })), ...fromPrepaid];
   const tone = paid === 0 ? '' : left > 0 ? 'owed' : 'covered';
   const shownLeft = useCountUp(left, 500);
-  const ready = payments.length > 0 && !noAccount && (!walkIn || typed.length > 0);
+  /* Something paid — or nothing due, every plate given free. */
+  const ready = (payments.length > 0 || due === 0) && !noAccount && (!walkIn || typed.length > 0);
 
   function setAmount(m, a) { setAmounts(x => ({ ...x, [m]: a })); setChangeFor(null); setError(''); }
   function tapWay(m) {
@@ -450,10 +459,12 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   function startOver() {
     setAmounts({ cash: null, card: null, check: null }); setUsePrepaid(false); setChangeFor(null); setOpen(null); setTyping({}); setError('');
   }
-  function fewer() { setPlates(n => Math.max(1, n - 1)); setGo(g => Math.min(g, plates - 1)); }
+  function fewer() { setPlates(n => Math.max(1, n - 1)); setGo(g => Math.min(g, plates - 1)); setFree(f => Math.min(f, plates - 1)); }
   function more() { setPlates(n => Math.min(MAX_PLATES, n + 1)); }
   function toggleToGo() { if (toGoOpen) setGo(0); else if (go === 0) setGo(1); setToGoOpen(!toGoOpen); }
   function lessToGo() { if (go <= 1) { setGo(0); setToGoOpen(false); } else setGo(go - 1); }   // none to go closes it
+  function toggleFree() { if (freeOpen) setFree(0); else if (free === 0) setFree(1); setFreeOpen(!freeOpen); }
+  function lessFree() { if (free <= 1) { setFree(0); setFreeOpen(false); } else setFree(free - 1); }   // none free closes it
   function choose(m) {
     /* Their household's reservation is on tonight's list under their number:
        when it's theirs (their name, or nobody else shares the number), open it. */
@@ -468,7 +479,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
     if (!ready || busy) return;
     setBusy(true); setError('');
     onWriting();
-    const { data, error: err } = await checkIn({ night: tonight(), dinner, person: who, plates, toGo: go, payments, member: payer });
+    const { data, error: err } = await checkIn({ night: tonight(), dinner, person: who, plates, toGo: go, payments, member: payer, noCharge: free });
     setBusy(false);
     if (err?.already) return leave(() => onAlready(who.name));
     if (err?.short) { onShort(); return setError(`${err.message}. Pay the rest another way.`); }
@@ -632,6 +643,16 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
           <button type="button" className="ci-go" onClick={submit} disabled={!ready || busy}>
             {busy ? 'Checking in…' : walkIn ? (typed ? `Check in ${firstName}` : 'Check in') : `Check in ${person.first || person.name}`}
           </button>
+          {/* No charge: the same pill on the other side, for plates given free. */}
+          <div className={`ci-togo ci-free${freeOpen ? ' on' : ''}`}>
+            <button type="button" className="ci-togo-btn" onClick={toggleFree} aria-hidden={freeOpen || undefined} tabIndex={freeOpen ? -1 : undefined}>No charge</button>
+            <div className="ci-togo-step" role="group" aria-label="Plates given free" aria-hidden={!freeOpen || undefined}>
+              <button type="button" className="ci-step" onClick={lessFree} tabIndex={freeOpen ? undefined : -1} aria-label="One fewer given free">−</button>
+              <span className="ci-togo-n"><b key={free}>{free}</b><small>no charge</small></span>
+              <button type="button" className="ci-step" onClick={() => setFree(f => Math.min(plates, f + 1))} disabled={free >= plates}
+                tabIndex={freeOpen ? undefined : -1} aria-label="One more given free">+</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

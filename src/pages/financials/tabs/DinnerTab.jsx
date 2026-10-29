@@ -58,17 +58,18 @@ function checkinMoney(c) {
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
 
 /* ── The printed year: the nights table, as the Dinner sheets print ── */
-function buildPrint({ year, nights, totals, showCredit, showUnpaid, prepaidBought }) {
+function buildPrint({ year, nights, totals, showCredit, showUnpaid, showFree, prepaidBought }) {
   const cell = `padding:7px 8px;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:9pt;color:${C.ink};vertical-align:top;`;
   const num = `${cell}text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;`;
   const head = `${cell}background:${C.gray};font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1px solid ${C.rule};`;
   const foot = `border-top:2px solid #111;font-weight:700;`;
-  const heads = [['Night'], ['People', 1], ['Plates', 1], ['Walk-ins', 1], ['Cash', 1], ['Card', 1], ['Check', 1], ['From prepaid', 1], ['Taken', 1],
+  const heads = [['Night'], ['People', 1], ['Plates', 1], ...(showFree ? [['No charge', 1]] : []), ['Walk-ins', 1], ['Cash', 1], ['Card', 1], ['Check', 1], ['From prepaid', 1], ['Taken', 1],
     ...(showCredit ? [['Credit', 1]] : []), ...(showUnpaid ? [['Unpaid', 1]] : [])];
   const plates = (p, g) => `${p}${g ? `<span style="color:${C.mute};font-weight:400;"> · ${g} to go</span>` : ''}`;
   const row = (n, style = '') => [
     `<td style="${num}${style}">${n.people}</td>`,
     `<td style="${num}${style}">${plates(n.plates, n.toGo)}</td>`,
+    showFree ? `<td style="${num}${style}">${n.noCharge || 0}</td>` : '',
     `<td style="${num}${style}">${n.walkIns}</td>`,
     `<td style="${num}${style}">${money(n.cash)}</td>`,
     `<td style="${num}${style}">${money(n.card)}</td>`,
@@ -145,7 +146,7 @@ export default function DinnerTab({ year }) {
     const nights = [...(data.nights || [])].sort((a, b) => String(b.night).localeCompare(String(a.night)));
     const add = f => cents(nights.reduce((n, x) => n + Number(x[f] || 0), 0));
     const totals = {
-      people: add('people'), plates: add('plates'), toGo: add('toGo'), walkIns: add('walkIns'),
+      people: add('people'), plates: add('plates'), toGo: add('toGo'), noCharge: add('noCharge'), walkIns: add('walkIns'),
       cash: add('cash'), card: add('card'), check: add('check'), prepaid: add('prepaid'),
       taken: add('taken'), credit: add('credit'), unpaid: add('unpaid'),
     };
@@ -225,6 +226,7 @@ export default function DinnerTab({ year }) {
           <span className="fn-tile-value">{Math.round(platesShown).toLocaleString('en-US')}</span>
           <span className="fn-tile-sub">
             {nights.length} {nights.length === 1 ? 'night' : 'nights'}{totals.toGo > 0 ? ` · ${totals.toGo} to go` : ''}
+            {totals.noCharge > 0 ? ` · ${totals.noCharge} no charge` : ''}
           </span>
         </div>
         <div className="fn-tile green" style={{ '--i': 2 }}>
@@ -260,6 +262,7 @@ export default function DinnerTab({ year }) {
             <span className="fd-charge-value">{money(cardTotal)}</span>
             <span className="fd-charge-sub">
               {withCard} of {people.length} {peopleWord(people.length)} · {night.plates} {platesWord(night.plates)}
+              {night.noCharge > 0 && ` · ${night.noCharge} no charge`}
               {night.unpaid > 0 && <span className="fd-charge-owed"> · {money(night.unpaid)} unpaid</span>}
             </span>
           </div>
@@ -279,7 +282,7 @@ export default function DinnerTab({ year }) {
                       <span className="fd-who">
                         <b>{c.name || 'No name'}</b>
                         <span className="fd-sub">
-                          {c.plates} {platesWord(c.plates)}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved == null ? ' · Walk-in' : ''}
+                          {c.plates} {platesWord(c.plates)}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.no_charge > 0 ? ` · ${c.no_charge} no charge` : ''}{c.reserved == null ? ' · Walk-in' : ''}
                           {rest ? ` · ${rest}` : ''}
                           {credit > 0 ? ` · ${money(credit)} credit` : ''}
                           {resolved ? ' · Unpaid resolved' : ''}
@@ -335,7 +338,7 @@ export default function DinnerTab({ year }) {
 
       {printing === 'year' && (
         <DocPreviewModal
-          docs={[{ html: buildPrint({ year, nights, totals, showCredit, showUnpaid, prepaidBought }) }]}
+          docs={[{ html: buildPrint({ year, nights, totals, showCredit, showUnpaid, showFree: totals.noCharge > 0, prepaidBought }) }]}
           filename={`dinner-money-${year}`}
           title={`Dinner money — ${year}`}
           onClose={() => setPrinting(null)}
@@ -362,7 +365,7 @@ const dueFor = plates => Math.min(Math.max(plates || 0, 0) * 5, 20);
 /* A check-in as the edit form holds it: each way to pay once, its amounts added up. */
 function formOf(c) {
   const by = m => cents((c.payments || []).filter(p => p.method === m).reduce((n, p) => n + Number(p.amount || 0), 0));
-  const form = { name: c.name || '', plates: String(c.plates || 1), toGo: String(c.to_go || 0) };
+  const form = { name: c.name || '', plates: String(c.plates || 1), toGo: String(c.to_go || 0), free: String(c.no_charge || 0) };
   for (const m of PAY_ORDER) form[m] = by(m) ? by(m).toFixed(2) : '';
   return form;
 }
@@ -398,7 +401,8 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
   const draft = useMemo(() => {
     if (!form) return null;
     const plates = Number(form.plates);
-    const due = dueFor(Number.isInteger(plates) ? plates : 0);
+    const free = Number(form.free) || 0;
+    const due = dueFor(Number.isInteger(plates) ? plates - free : 0);
     const paid = cents(PAY_ORDER.reduce((n, m) => n + (parseMoney(form[m]) || 0), 0));
     return { due, paid, unpaid: cents(Math.max(due - paid, 0)), credit: cents(Math.max(paid - due, 0)) };
   }, [form]);
@@ -410,6 +414,8 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
     const toGo = form.toGo.trim() === '' ? 0 : Number(form.toGo);
     if (!Number.isInteger(plates) || plates < 1 || plates > 99) return setError('Enter the plates, from 1 to 99.');
     if (!Number.isInteger(toGo) || toGo < 0 || toGo > plates) return setError(`Plates to go can be 0 to ${plates}.`);
+    const free = form.free.trim() === '' ? 0 : Number(form.free);
+    if (!Number.isInteger(free) || free < 0 || free > plates) return setError(`No-charge plates can be 0 to ${plates}.`);
     const payments = [];
     for (const m of PAY_ORDER) {
       if (!form[m].trim()) continue;
@@ -418,10 +424,12 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
       if (amount > 0) payments.push({ amount, method: m });
     }
     setSaving(true); setError('');
-    const res = await editDinnerCheckin({ id: c.id, name: form.name.trim(), plates, toGo, payments }).catch(err => ({ error: err }));
+    /* Sent only when there are some, or were: a database without no-charge plates yet still saves the rest. */
+    const noCharge = free > 0 || c.no_charge > 0 ? free : undefined;
+    const res = await editDinnerCheckin({ id: c.id, name: form.name.trim(), plates, toGo, payments, noCharge }).catch(err => ({ error: err }));
     setSaving(false);
     if (res.error) return setError(res.error.message || String(res.error));
-    onChanged(res.row || { ...c, name: form.name.trim() || c.name, plates, to_go: toGo, payments });
+    onChanged(res.row || { ...c, name: form.name.trim() || c.name, plates, to_go: toGo, no_charge: free, payments });
     setForm(null);
     flashSaved('Saved');
   }
@@ -481,6 +489,10 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
                 <span>To go</span>
                 <input type="number" min={0} max={99} inputMode="numeric" value={form.toGo} onChange={e => set('toGo', e.target.value)} />
               </label>
+              <label className="field-group">
+                <span>No charge</span>
+                <input type="number" min={0} max={99} inputMode="numeric" value={form.free} onChange={e => set('free', e.target.value)} />
+              </label>
             </div>
             <div className="fd-pay-grid">
               {PAY_ORDER.filter(m => m !== 'prepaid' || hasPrepaid).map(m => (
@@ -506,7 +518,7 @@ function PersonSheet({ checkin: c, onClose, onChanged }) {
             </button>
           </div>
           <dl className="fd-facts">
-            <div><dt>Plates</dt><dd>{c.plates}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.reserved != null && c.reserved !== c.plates ? ` · reserved ${c.reserved}` : ''}</dd></div>
+            <div><dt>Plates</dt><dd>{c.plates}{c.to_go > 0 ? ` · ${c.to_go} to go` : ''}{c.no_charge > 0 ? ` · ${c.no_charge} no charge` : ''}{c.reserved != null && c.reserved !== c.plates ? ` · reserved ${c.reserved}` : ''}</dd></div>
             <div><dt>Due</dt><dd>{money(c.due)}</dd></div>
             <div>
               <dt>Paid</dt>

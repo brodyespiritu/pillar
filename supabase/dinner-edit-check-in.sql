@@ -12,11 +12,14 @@
 -- longer to go is no longer marked ready. Who changed it last, and when, is
 -- kept on the check-in.
 --
---   dinner_edit_check_in(id, name, plates, to_go, payments)   admins only
+--   dinner_edit_check_in(id, name, plates, to_go, payments, no_charge)   admins only
+--
+-- No-charge plates (dinner-checkin.sql) can be fixed too; left out, they stay as they were.
 --
 -- Run after dinner-checkin.sql. Safe to run twice.
 -- ════════════════════════════════════════════════════════════
 
+alter table dinner_checkins add column if not exists no_charge      int not null default 0;
 alter table dinner_checkins add column if not exists edited_at      timestamptz;
 alter table dinner_checkins add column if not exists edited_by      uuid references auth.users(id) on delete set null;
 alter table dinner_checkins add column if not exists edited_by_name text;
@@ -27,18 +30,22 @@ alter table dinner_checkins add column if not exists unpaid_resolved_by   uuid r
 alter table dinner_checkins add column if not exists unpaid_resolved_name text;
 alter table dinner_checkins add column if not exists unpaid_resolved_note text;
 
+-- The version before no-charge plates goes first: two of them would leave every call ambiguous.
+drop function if exists public.dinner_edit_check_in(uuid, text, int, int, jsonb);
 create or replace function public.dinner_edit_check_in(
-  p_id uuid, p_name text, p_plates int, p_to_go int, p_payments jsonb
+  p_id uuid, p_name text, p_plates int, p_to_go int, p_payments jsonb, p_no_charge int default null
 ) returns dinner_checkins language plpgsql security definer set search_path = public as $$
 declare
   r dinner_checkins; x jsonb; amt numeric; want numeric := 0; paid numeric := 0; v_due numeric; extra numeric;
-  bal numeric; who text; kept numeric; after numeric; day text;
+  bal numeric; who text; kept numeric; after numeric; day text; free int;
 begin
   if not public.is_admin() then raise exception 'Only an admin can change a check-in'; end if;
   select * into r from dinner_checkins where id = p_id for update;
   if not found then raise exception 'That check-in is no longer there'; end if;
   if p_plates is null or p_plates < 1 or p_plates > 99 then raise exception 'Check the plates'; end if;
   if p_to_go is null or p_to_go < 0 or p_to_go > p_plates then raise exception 'Check the plates to go'; end if;
+  free := coalesce(p_no_charge, r.no_charge, 0);
+  if free < 0 or free > p_plates then raise exception 'Check the no-charge plates'; end if;
   if jsonb_typeof(coalesce(p_payments, '[]')) <> 'array' then raise exception 'Payments must be a list'; end if;
   for x in select * from jsonb_array_elements(coalesce(p_payments, '[]')) loop
     if jsonb_typeof(x) <> 'object' or coalesce(x->>'method', '') not in ('prepaid', 'cash', 'card', 'check') then
@@ -51,7 +58,7 @@ begin
     if x->>'method' = 'prepaid' then want := want + amt; end if;
   end loop;
 
-  v_due := public.dinner_due(p_plates);
+  v_due := public.dinner_due(p_plates - free);
   extra := greatest(paid - v_due, 0);
   if want > v_due then raise exception 'Prepaid money can only pay what is due ($%)', to_char(v_due, 'FM999990.00'); end if;
   if (want > 0 or extra > 0) and r.member_id is null then
@@ -88,7 +95,7 @@ begin
 
   update dinner_checkins set
     name = left(coalesce(nullif(btrim(p_name), ''), r.name), 200),
-    plates = p_plates, to_go = p_to_go, payments = coalesce(p_payments, '[]'),
+    plates = p_plates, to_go = p_to_go, payments = coalesce(p_payments, '[]'), no_charge = free,
     due = v_due, credit = extra, prepaid_used = want,
     to_go_done_at = case when p_to_go > 0 then r.to_go_done_at end,
     unpaid_resolved_at   = case when paid < v_due then r.unpaid_resolved_at end,
@@ -102,5 +109,5 @@ begin
   return r;
 end $$;
 
-revoke all on function public.dinner_edit_check_in(uuid, text, int, int, jsonb) from public, anon;
-grant execute on function public.dinner_edit_check_in(uuid, text, int, int, jsonb) to authenticated;
+revoke all on function public.dinner_edit_check_in(uuid, text, int, int, jsonb, int) from public, anon;
+grant execute on function public.dinner_edit_check_in(uuid, text, int, int, jsonb, int) to authenticated;

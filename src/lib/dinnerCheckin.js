@@ -221,7 +221,9 @@ export function watchCheckins(onChange) {
   return () => { supabase.removeChannel(ch); };
 }
 
-export async function checkIn({ night = tonight(), dinner, person, plates, toGo, payments, member }) {
+/* `noCharge`: plates given free (supabase/dinner-checkin.sql). Sent only when there are some, so an
+   iPad on this version still checks people in against a database that hasn't had it yet. */
+export async function checkIn({ night = tonight(), dinner, person, plates, toGo, payments, member, noCharge = 0 }) {
   const { data, error } = await supabase.rpc('dinner_check_in', {
     p_night: night,
     p_dinner_sent_at: dinner?.sentAt || null,
@@ -233,6 +235,7 @@ export async function checkIn({ night = tonight(), dinner, person, plates, toGo,
     p_to_go: toGo,
     p_payments: payments.map(p => ({ amount: cents(p.amount), method: p.method })),
     p_member: member?.id || null,
+    ...(noCharge > 0 ? { p_no_charge: noCharge } : {}),
   });
   if (error && (error.code === '23505' || /duplicate key/i.test(error.message || ''))) {
     return { data: null, error: { ...error, message: `${person.name} is already checked in.`, already: true } };
@@ -269,6 +272,7 @@ export function paidLine(row) {
   if (Number(row.due) > paid && !row.unpaid_resolved_at) bits.push(`${whole(cents(Number(row.due) - paid))} unpaid`);
   if (row.reserved != null && row.plates !== row.reserved) bits.push(`${row.plates} of ${row.reserved}`);
   if (row.to_go) bits.push(`${row.to_go} to go`);
+  if (row.no_charge) bits.push(`${row.no_charge} no charge`);
   return bits.join(' · ');
 }
 

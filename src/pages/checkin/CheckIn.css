@@ -319,8 +319,8 @@
 .ci-amt.typed input::placeholder { color: rgba(255, 255, 255, 0.45); }
 
 /* Check in stays in reach however tall the card grows: it sits at the card's
-   foot, over a strip of white, while the rest scrolls behind it. To Go sits
-   beside it. */
+   foot, over a strip of white, while the rest scrolls behind it, between To Go
+   and No charge. */
 .ci-foot {
   position: sticky; bottom: -28px; margin: 0 -32px -28px; padding: 6px 32px 28px;
   display: flex; align-items: center; gap: 10px;
@@ -348,7 +348,15 @@
 }
 .ci-togo.on .ci-togo-btn { opacity: 0; scale: 0.7; filter: blur(4px); pointer-events: none; transition-delay: 0s; }
 .ci-togo.on .ci-togo-step { opacity: 1; scale: 1; pointer-events: auto; transition-delay: 0.1s; }
-.ci-togo .ci-step { width: 52px; height: 52px; background: #fff; }
+.ci-togo .ci-step { width: 48px; height: 48px; background: #fff; }
+/* Two of them open either side of Check in still leave it room for a name. */
+.ci-foot .ci-togo { --open-w: 184px; }
+/* No charge: the To Go pill again, its words a size down to fit, amber while it holds a count. */
+.ci-free .ci-togo-btn { font-size: 17px; }
+.ci-free.on { background: #FFF4DE; }
+.ci-free.on .ci-togo-n b { color: #8A5A00; }
+.ci-free.on .ci-togo-n small { color: #8A5A00; }
+.ci-free .ci-togo-n small { white-space: nowrap; }
 .ci-togo-n { display: flex; flex-direction: column; align-items: center; line-height: 1; }
 .ci-togo-n b { font-family: 'Inter Tight', Inter, sans-serif; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; animation: ciIn 0.25s var(--ease); }
 .ci-togo-n small { margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text-2); }
@@ -439,6 +447,11 @@
   .ci-amt.other { font-size: 15px; }
   .ci-togo { --open-w: 172px; width: 104px; }
   .ci-togo .ci-step { width: 46px; height: 46px; }
+  /* A phone: To Go and No charge share a row, Check in the whole row under them. */
+  .ci-foot { flex-wrap: wrap; }
+  .ci-foot .ci-togo, .ci-foot .ci-togo.on { flex: 1 1 0; width: auto; --open-w: 100%; }
+  .ci-foot .ci-go { order: 3; flex: 1 1 100%; }
+  .ci-free .ci-togo-n small { font-size: 11px; }
   .ci-due b { font-size: 46px; }
   .ci-kitchen { padding: 0 10px 0 16px; font-size: 15px; }
   .kt-orders { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

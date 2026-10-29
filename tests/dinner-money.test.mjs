@@ -35,11 +35,11 @@ t('a night counts its money the same, and only what is still unpaid', () => {
     checkin('Martha Greene', 20, [{ amount: 5, method: 'cash' }], { unpaid_resolved_at: '2026-10-29T14:00:00Z' }),
     checkin('Cora Adams', 10, [], { to_go: 2 }),
     checkin('Zach Adams', 10, [{ amount: 10, method: 'card' }]),
-    checkin('Amy Zimmer', 15, [{ amount: 15, method: 'prepaid' }], { reserved: null }),
+    checkin('Amy Zimmer', 15, [{ amount: 15, method: 'prepaid' }], { reserved: null, no_charge: 1 }),
   ]);
   assert.strictEqual(nights.length, 1);
   const n = nights[0];
-  assert.deepStrictEqual([n.people, n.plates, n.toGo, n.walkIns], [4, 16, 2, 1]);
+  assert.deepStrictEqual([n.people, n.plates, n.toGo, n.walkIns, n.noCharge], [4, 16, 2, 1, 1]);
   assert.deepStrictEqual([n.cash, n.card, n.prepaid, n.taken], [5, 10, 15, 15]);
   assert.strictEqual(n.unpaid, 10, 'Cora still owes $10; Martha’s $15 was resolved');
 });
