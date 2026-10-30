@@ -108,9 +108,19 @@ update care_email_settings set sent_through = coalesce(
   now()
 ) where id = 1;
 
+-- And as each update happens, to the people on Care Team listed here (user, 2026-10-30, of Mike
+-- Patton: "Let him get every care email immediately"), as well as at 8:00 and 4:00. Addresses, read
+-- against Care Team's own, so one that isn't on Care Team gets nothing. right_away_through is where
+-- the last of these stopped; each moves it on, and with nobody listed or the emails switched off it
+-- keeps up with now, so nobody is sent a backlog. It starts now.
+alter table care_email_settings add column if not exists right_away text[] not null default '{}';
+alter table care_email_settings add column if not exists right_away_through timestamptz;
+update care_email_settings set right_away_through = coalesce(right_away_through, now()) where id = 1;
+
 -- The 8 AM email and the reminders: kind 'morning' with the day as ref, kind 'reminder' with
 -- member:day:minutes. The function claims the row before it sends, so a run that fires twice
--- can't send twice; nothing goes until this table exists.
+-- can't send twice; nothing goes until this table exists. Kind 'update' is each email sent as it
+-- happens, with the end of what it covered as ref.
 create table if not exists care_email_notices (
   kind        text not null check (kind in ('morning', 'reminder')),
   ref         text not null,
@@ -119,6 +129,9 @@ create table if not exists care_email_notices (
   note        text,
   primary key (kind, ref)
 );
+alter table care_email_notices drop constraint if exists care_email_notices_kind_check;
+alter table care_email_notices add constraint care_email_notices_kind_check
+  check (kind in ('morning', 'reminder', 'update'));
 
 alter table care_email_notices enable row level security;
 drop policy if exists "staff read care email notices" on care_email_notices;

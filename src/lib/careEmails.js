@@ -18,10 +18,12 @@ export const CARE_EMAILS_FROM = 'cares@bethesdaupdates.org';
    absolutely CANNOT. It goes to a separate care team"). The database and the function hold to it too. */
 export const CARE_TEAM = 'Care Team';
 
+/* `rightAway`: the addresses on Care Team who also get each update as it happens (care-emails.sql). Every
+   column is read, so this still works before that column is added. */
 export async function fetchCareEmails() {
-  const { data, error } = await supabase.from('care_email_settings').select('enabled, group_name').eq('id', 1).maybeSingle();
-  if (error) return { on: false, group: '', missing: /relation|does not exist|schema cache/i.test(error.message || ''), error };
-  return { on: !!data?.enabled, group: data?.group_name || '', missing: !data };
+  const { data, error } = await supabase.from('care_email_settings').select('*').eq('id', 1).maybeSingle();
+  if (error) return { on: false, group: '', rightAway: [], missing: /relation|does not exist|schema cache/i.test(error.message || ''), error };
+  return { on: !!data?.enabled, group: data?.group_name || '', rightAway: data?.right_away || [], missing: !data };
 }
 
 export async function saveCareEmails({ on }, userId) {

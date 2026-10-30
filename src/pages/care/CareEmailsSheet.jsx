@@ -25,7 +25,8 @@ import './CareEmailsSheet.css';
  * kept on the Groups page. The database and the function hold to
  * Care Team as well.
  *
- * What goes out, and when: supabase/functions/care-emails.
+ * What goes out, and when: supabase/functions/care-emails. Who also gets
+ * each update as it happens is listed under Care Team (care_email_settings.right_away).
  */
 export default function CareEmailsSheet({ onClose }) {
   const { user } = useAuth();
@@ -52,6 +53,10 @@ export default function CareEmailsSheet({ onClose }) {
   const withEmail = (team || []).filter(r => /\S+@\S+\.\S+/.test(r.email || ''));
   const count = withEmail.length;
   const on = !!state?.on;
+  /* Who on Care Team also gets each update as it happens (user, 2026-10-30, of Mike Patton: "Let him
+     get every care email immediately"), matched as the function matches them. */
+  const listed = new Set((state?.rightAway || []).map(a => String(a).trim().toLowerCase()));
+  const rightAway = withEmail.filter(r => listed.has(r.email.trim().toLowerCase())).map(r => r.name || r.email);
 
   async function save(next) {
     setSaving(true); setError('');
@@ -69,7 +74,8 @@ export default function CareEmailsSheet({ onClose }) {
       title: `Email care updates to ${CARE_TEAM}?`,
       message: `${count} ${count === 1 ? 'person' : 'people'} on ${CARE_TEAM} will get every care update in full at 8 AM and 4 PM: `
         + 'who was added to care, visit and call notes, changes and who is in hospital, and at 8 AM today’s surgeries '
-        + 'and appointments. And a reminder 30 minutes before each surgery and appointment.',
+        + 'and appointments. And a reminder 30 minutes before each surgery and appointment.'
+        + (rightAway.length ? ` ${rightAway.join(', ')} also ${rightAway.length === 1 ? 'gets' : 'get'} each update as it happens.` : ''),
       confirmLabel: 'Send them care emails',
     }))) return;
     save({ on: !on });
@@ -107,6 +113,7 @@ export default function CareEmailsSheet({ onClose }) {
             <div className="ce-team">
               <b>{CARE_TEAM}</b>
               <span>{count} {count === 1 ? 'person' : 'people'}{count ? `: ${withEmail.map(r => r.name || r.email).join(', ')}` : ''}</span>
+              {rightAway.length > 0 && <span>As each update happens: {rightAway.join(', ')}</span>}
             </div>
             {!count && <p className="sf-note">Nobody on {CARE_TEAM} has an email address yet. Add them on the Groups page.</p>}
 

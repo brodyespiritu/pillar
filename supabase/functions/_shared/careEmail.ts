@@ -28,6 +28,20 @@ export const CARE_TEAM = 'Care Team';
 export const CARE_EMAIL_SLOTS = [8 * 60, 16 * 60];
 export const MORNING = CARE_EMAIL_SLOTS[0];
 
+/*
+ * And as each update happens, for the people on Care Team in care_email_settings.right_away (user,
+ * 2026-10-30, of Mike Patton: "Let him get every care email immediately"). Read against Care
+ * Team's own addresses, so an address that isn't on Care Team gets nothing. Each goes GATHER_MS
+ * after the first change in it, with everything up to then, as they went on 2026-10-26: a person
+ * added and a visit logged a minute apart go as one email.
+ */
+export const GATHER_MS = 3 * 60 * 1000;
+export function rightAwayAddresses(team: string[], rightAway: unknown) {
+  const want = new Set((Array.isArray(rightAway) ? rightAway : [])
+    .map(a => String(a ?? '').trim().toLowerCase()).filter(Boolean));
+  return team.filter(a => want.has(a.trim().toLowerCase()));
+}
+
 const clean = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));

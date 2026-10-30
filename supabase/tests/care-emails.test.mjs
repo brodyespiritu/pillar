@@ -106,6 +106,32 @@ await t('the 8 AM email and each reminder are claimed once, by the function alon
   assert.strictEqual((await as('authenticated', people.plain, `select * from care_email_notices`)).rows.length, 2);
 });
 
+await t('as it happens: nobody listed to start with, starting now, and running it again keeps both', async () => {
+  const read = async () => (await db.query(`select right_away, right_away_through from care_email_settings`)).rows[0];
+  const first = await read();
+  assert.deepStrictEqual(first.right_away, []);
+  assert.ok(Math.abs(new Date(first.right_away_through) - Date.now()) < 60e3);
+  await db.query(`update care_email_settings set right_away = array['sample.care1@example.org'], right_away_through = '2026-10-30T14:00:00Z'`);
+  await db.exec(SQL);
+  const again = await read();
+  assert.deepStrictEqual(again.right_away, ['sample.care1@example.org']);
+  assert.strictEqual(new Date(again.right_away_through).toISOString(), '2026-10-30T14:00:00.000Z');
+});
+
+await t('who gets them as it happens is changed only by those who may switch the emails', async () => {
+  const set = k => as('authenticated', people[k],
+    `update care_email_settings set right_away = array['sample.care2@example.org'] where id = 1 returning id`);
+  for (const k of ['plain', 'gone', 'memberLogin']) assert.strictEqual((await set(k)).rows?.length ?? 0, 0, k);
+  assert.strictEqual((await set('sender')).rows.length, 1);
+});
+
+await t('each email sent as it happens is logged once, by the function alone', async () => {
+  const log = ref => as('service_role', {}, `insert into care_email_notices (kind, ref, recipients) values ('update', $1, 1)`, [ref]);
+  assert.ok(!(await log('2026-10-30T14:03:30.000Z')).error);
+  assert.match((await log('2026-10-30T14:03:30.000Z')).error || '', /duplicate|unique/);
+  assert.ok((await as('authenticated', people.admin, `insert into care_email_notices (kind, ref) values ('update', 'z')`)).error);
+});
+
 console.log('\n── care-emails-schedule.sql ──');
 
 /* pg_cron isn't in PGlite: a stand-in with its job table and the two calls the file makes. */
@@ -156,6 +182,15 @@ await t('nothing changed, nothing to send', async () => {
   assert.strictEqual(mail.careEmail({ at }), null);
 });
 
+await t('as it happens goes only to those listed who are on Care Team, each once, however it is typed', async () => {
+  const team = ['sample.care1@example.org', 'Sample.Care2@example.org', 'sample.care3@example.org'];
+  assert.deepStrictEqual(mail.rightAwayAddresses(team, [' SAMPLE.CARE2@example.org ', 'not.on.team@example.org']),
+    ['Sample.Care2@example.org']);
+  assert.deepStrictEqual(mail.rightAwayAddresses(team, []), []);
+  assert.deepStrictEqual(mail.rightAwayAddresses(team, null), []);
+  assert.deepStrictEqual(mail.rightAwayAddresses([], ['sample.care1@example.org']), []);
+});
+
 await t('what just changed, in the words the care texts use: added, updates, edited; confidential to the group', async () => {
   const m = mail.careEmail({ ...sample, at, group: 'Care Team' });
   assert.strictEqual(m.text, [
@@ -181,10 +216,10 @@ const surgery = { kind: 'Surgery', label: 'Hip replacement', time: { label: '7:3
   member: { full_name: 'Mary Smith', category: 'Hospitalized', hospital_name: 'Piedmont Columbus', room_number: '412', surgeon_name: 'Dr. Lee' } };
 const morningAt = new Date(2026, 9, 26, 8, 0);
 
-await t('8 AM and 4 PM, as the care texts go', async () => {
+await t('8 AM and 4 PM, as the care texts go; as it happens, 3 minutes after the first change, for those listed', async () => {
   assert.deepStrictEqual(mail.CARE_EMAIL_SLOTS, [480, 960]);
   assert.strictEqual(mail.MORNING, 480);
-  assert.strictEqual(mail.GATHER_MS, undefined);
+  assert.strictEqual(mail.GATHER_MS, 3 * 60 * 1000);
   assert.strictEqual(mail.careMorningEmail, undefined);
 });
 

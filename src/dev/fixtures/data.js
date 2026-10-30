@@ -400,6 +400,8 @@ export function tableSeed() {
         name: `Sample Care ${n}`, created_at: stamp(-30) })),
       { id: uid(9, 21), group_name: 'Prayer List', email: 'sample.prayer@example.org', name: 'Sample Prayer', created_at: stamp(-30) },
     ],
-    care_email_settings: [{ id: 1, enabled: false, group_name: null, updated_by: null, updated_at: stamp(-30) }],
+    // …and one of them also gets each update as it happens (right_away)
+    care_email_settings: [{ id: 1, enabled: false, group_name: null, updated_by: null, updated_at: stamp(-30),
+      right_away: ['sample.care2@example.org'], right_away_through: stamp(0) }],
   };
 }

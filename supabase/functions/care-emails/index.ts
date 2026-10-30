@@ -21,6 +21,13 @@
  * reminder (user, 2026-10-26: "Make sure that Care emails go out with surgery
  * and appointment reminders"), claimed in care_email_notices so each goes once.
  *
+ * And as each update happens, to the people on Care Team listed in care_email_settings.right_away
+ * (user, 2026-10-30, of Mike Patton: "Let him get every care email immediately"), as well as at 8
+ * and 4: what changed since the last of these, GATHER_MS after the first change in it. Where the
+ * last one stopped is right_away_through; a run claims the next stretch by moving it on, only if it
+ * is still where the run found it, and a send nobody received moves it back. With nobody listed or
+ * the emails switched off it keeps up with now, so nobody is sent a backlog.
+ *
  * EACH PERSON THEIR OWN COPY (user, 2026-10-26: "Do their own copy for the
  * emails"), as the prayer list goes: one email with all 33 on it sat
  * undelivered at every Gmail address, while one each gets through. Nobody sees
@@ -44,7 +51,9 @@ import { systemCaller } from '../_shared/callers.ts';
 import { wallClock, isoDay, currentSlot, windowFor } from '../_shared/churchClock.ts';
 import { wherePlace } from '../_shared/careDigest.ts';
 import { upcomingCareEvents } from '../_shared/careEvents.ts';
-import { CARE_TEAM, CARE_EMAIL_SLOTS, MORNING, careEmail, careReminderEmail } from '../_shared/careEmail.ts';
+import {
+  CARE_TEAM, CARE_EMAIL_SLOTS, MORNING, GATHER_MS, careEmail, careReminderEmail, rightAwayAddresses,
+} from '../_shared/careEmail.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -61,6 +70,8 @@ const FROM         = Deno.env.get('CARE_EMAILS_FROM')
 const SLOT_RETRY_MIN = 120;           // as the care texts: a slot stays open two hours
 const REMIND_MIN = 30;                // a reminder this long before (less, if it was written down later)
 const NOTE_FRESH_DAYS = 2;            // as cares-recap: how old a note may be and still say "today"
+const COMMIT_MS = 30 * 1000;          // as it happens: up to half a minute ago, as a change saved now may not read yet
+const RIGHT_AWAY_MAX_MS = 2 * 3600e3; // and never older than this: that was in the 8 AM or 4 PM email
 const PER_BATCH = 100;        // Resend's most emails in one batch call
 const GAP_MS = 600;           // and two calls a second
 
@@ -175,6 +186,111 @@ async function logSend(supabase: any, subject: string, delivered: string[]) {
   });
 }
 
+/* What changed from s up to e, found as the staff's care texts find it (cares-recap): who was added,
+   visits and calls logged, records edited; `named` is everyone in those, `times` when each was. */
+async function changesBetween(supabase: any, s: string, e: string) {
+  // 1. Added to care.
+  const { data: addedRows, error: addErr } = await supabase.from('care_members')
+    .select('id, full_name, category, priority, care_notes, hospital_name, room_number, floor, admission_date, surgery_date, surgery_type, surgeon_name, created_at')
+    .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
+  if (addErr) throw new Error(`care_members: ${addErr.message}`);
+  const added = addedRows || [];
+  const addedIds = new Set(added.map((a: any) => a.id));
+
+  // 2. Visits and calls logged.
+  const { data: logRows, error: logErr } = await supabase.from('contact_logs')
+    .select('notes, created_at, member_id, type, logged_by_name, care_members(full_name, category, hospital_name, room_number, floor)')
+    .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
+  if (logErr) throw new Error(`contact_logs: ${logErr.message}`);
+  const logs = (logRows || []).filter((l: any) => String(l.notes || '').trim());
+  const updates = logs.map((l: any) => {
+    const cm = l.care_members || {};
+    return { name: cm.full_name || 'Unknown', notes: l.notes, id: l.member_id, where: cm.category === 'Hospitalized' ? wherePlace(cm) : '' };
+  });
+  const loggedIds = new Set(updates.map((u: any) => u.id));
+
+  /* 3. Records edited, and not already named as added or logged. What each edit was comes from
+     change_log's field-level diff, matched by name; a missing row falls back to where the record
+     stands now (careDigest.renderEdit). */
+  const { data: changedRows, error: chErr } = await supabase.from('care_members')
+    .select('id, full_name, status, category, hospital_name, room_number, floor, care_notes, updated_at')
+    .neq('status', 'Inactive').gte('updated_at', s).lt('updated_at', e);
+  if (chErr) throw new Error(`care_members: ${chErr.message}`);
+  const editedRows = (changedRows || []).filter((m: any) => !addedIds.has(m.id) && !loggedIds.has(m.id));
+  const detailFor = new Map<string, string[]>();
+  if (editedRows.length) {
+    const { data: changes } = await supabase.from('change_log')
+      .select('member_name, details, created_at').eq('action', 'Updated')
+      .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
+    for (const c of changes || []) {
+      const k = String(c.member_name || '').trim().toLowerCase();
+      if (!k || !String(c.details || '').trim()) continue;
+      if (!detailFor.has(k)) detailFor.set(k, []);
+      detailFor.get(k)!.push(String(c.details).trim());
+    }
+  }
+  const edited = editedRows.map((m: any) => ({
+    name: m.full_name,
+    details: (detailFor.get(String(m.full_name || '').trim().toLowerCase()) || []).join('; '),
+    category: m.category, hospital_name: m.hospital_name, room_number: m.room_number, floor: m.floor, care_notes: m.care_notes,
+  }));
+
+  const named = new Set([...addedIds, ...loggedIds, ...editedRows.map((m: any) => m.id)]);
+  const times = [...added.map((a: any) => a.created_at), ...logs.map((l: any) => l.created_at), ...editedRows.map((m: any) => m.updated_at)]
+    .map(x => new Date(x).getTime()).filter(Number.isFinite);
+  return { added, updates, edited, named, times };
+}
+
+/*
+ * As each update happens, to the people on Care Team in right_away. Runs on its own: whatever goes
+ * wrong here is reported, and the 8 AM and 4 PM email still goes.
+ */
+async function sendAsItHappens(supabase: any, settings: any, team: string[], dryRun: boolean) {
+  if (!settings || !('right_away_through' in settings)) return { skipped: 'care-emails.sql has not run since' };
+  const to = rightAwayAddresses(team, settings.right_away);
+  const was: string | null = settings.right_away_through ?? null;
+  const e = new Date(Date.now() - COMMIT_MS).toISOString();
+  /* Moves right_away_through on to `next`, only if it is still `from`: the claim two runs can't both win. */
+  const advance = async (from: string | null, next: string) => {
+    let q = supabase.from('care_email_settings').update({ right_away_through: next }).eq('id', 1);
+    q = from === null ? q.is('right_away_through', null) : q.eq('right_away_through', from);
+    const { data } = await q.select('id');
+    return !!data?.length;
+  };
+
+  /* Nobody listed, or never started: start from now, so nobody added later is sent what's old. */
+  if (!to.length || !was) {
+    if (!dryRun) await advance(was, e);
+    return { skipped: to.length ? 'starting from now' : 'nobody listed' };
+  }
+  const oldest = new Date(Date.now() - RIGHT_AWAY_MAX_MS);
+  const s = (new Date(was) < oldest ? oldest : new Date(was)).toISOString();
+  if (new Date(e) <= new Date(s)) return { skipped: 'nothing yet' };
+
+  const { added, updates, edited, times } = await changesBetween(supabase, s, e);
+  const mail = careEmail({ added, updates, edited, at: wallClock(), group: CARE_TEAM });
+  if (!mail) {
+    if (!dryRun) await advance(was, e);
+    return { skipped: 'nothing new' };
+  }
+  if (dryRun) return { dryRun: true, window: { start: s, end: e }, recipients: to.length, subject: mail.subject, people: mail.people };
+  if (times.length && Date.now() - Math.min(...times) < GATHER_MS) return { skipped: 'gathering changes for 3 minutes' };
+  if (!RESEND_KEY) return { error: 'RESEND_API_KEY is not set.' };
+
+  /* Claim the stretch first: a run that finds it moved on stops. */
+  if (!(await advance(was, e))) return { skipped: 'another run sent it' };
+  const sent = await deliver(to, mail, `care-now-${e}`);
+  if (!sent.delivered.length) {
+    /* Nobody got it: hand the stretch back so the next run tries again. */
+    await advance(e, was);
+    return { sent: 0, error: sent.errors.join('; ') };
+  }
+  await supabase.from('care_email_notices')
+    .insert({ kind: 'update', ref: e, recipients: sent.delivered.length, note: sent.errors.join('; ') || null });
+  await logSend(supabase, mail.subject, sent.delivered);
+  return { sent: sent.delivered.length, people: mail.people };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
@@ -189,10 +305,17 @@ Deno.serve(async (req) => {
   try {
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
 
+    /* Every column, so a run before care-emails.sql adds right_away still sends at 8 and 4. */
     const { data: settings, error: sErr } = await supabase.from('care_email_settings')
-      .select('enabled, group_name, sent_through').eq('id', 1).maybeSingle();
+      .select('*').eq('id', 1).maybeSingle();
     if (sErr) throw new Error(`settings: ${sErr.message}`);
-    if (!dryRun && !settings?.enabled) return json({ skipped: 'switched off' });
+    if (!dryRun && !settings?.enabled) {
+      /* Switched off: the as-it-happens emails keep up with now, so switching on sends no backlog. */
+      if (settings && 'right_away_through' in settings) {
+        await supabase.from('care_email_settings').update({ right_away_through: new Date(Date.now() - COMMIT_MS).toISOString() }).eq('id', 1);
+      }
+      return json({ skipped: 'switched off' });
+    }
     /* Care Team and nothing else, ever — never the Prayer List (user, 2026-10-26: "It absolutely
        CANNOT. It goes to a separate care team"). The database refuses any other group too; this is
        the second lock, and the addresses below are read for Care Team alone. */
@@ -206,7 +329,10 @@ Deno.serve(async (req) => {
 
     /* The reminders first, on every run: an appointment at 2:15 is no use in the 4 PM email. */
     const reminders = await sendReminders(supabase, recipients, today, now, dryRun);
-    const reply = (body: Record<string, unknown>, status = 200) => json({ ...body, reminders }, status);
+    /* Then the updates as they happen, for those who get them then. */
+    const asItHappens = await sendAsItHappens(supabase, settings, recipients, dryRun)
+      .catch((err: unknown) => ({ error: String((err as Error)?.message || err) }));
+    const reply = (body: Record<string, unknown>, status = 200) => json({ ...body, reminders, asItHappens }, status);
 
     /* ── The 8 AM or 4 PM email ── */
     const slot = dryRun && CARE_EMAIL_SLOTS.includes(Number(b?.slot))
@@ -228,59 +354,10 @@ Deno.serve(async (req) => {
     const s = (floor && floor > w.start && floor < w.end ? floor : w.start).toISOString();
     const e = w.end.toISOString();
 
-    /* ── What changed, found as the staff's care texts find it (cares-recap) ── */
-
-    // 1. Added to care.
-    const { data: addedRows, error: addErr } = await supabase.from('care_members')
-      .select('id, full_name, category, priority, care_notes, hospital_name, room_number, floor, admission_date, surgery_date, surgery_type, surgeon_name, created_at')
-      .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
-    if (addErr) throw new Error(`care_members: ${addErr.message}`);
-    const added = addedRows || [];
-    const addedIds = new Set(added.map(a => a.id));
-
-    // 2. Visits and calls logged.
-    const { data: logs, error: logErr } = await supabase.from('contact_logs')
-      .select('notes, created_at, member_id, type, logged_by_name, care_members(full_name, category, hospital_name, room_number, floor)')
-      .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
-    if (logErr) throw new Error(`contact_logs: ${logErr.message}`);
-    const updates = (logs || [])
-      .filter(l => String(l.notes || '').trim())
-      .map(l => {
-        const cm = (l as any).care_members || {};
-        return { name: cm.full_name || 'Unknown', notes: l.notes, id: l.member_id, where: cm.category === 'Hospitalized' ? wherePlace(cm) : '' };
-      });
-    const loggedIds = new Set(updates.map(u => u.id));
-
-    /* 3. Records edited, and not already named as added or logged. What each edit was comes from
-       change_log's field-level diff, matched by name; a missing row falls back to where the record
-       stands now (careDigest.renderEdit). */
-    const { data: changedRows, error: chErr } = await supabase.from('care_members')
-      .select('id, full_name, status, category, hospital_name, room_number, floor, care_notes, updated_at')
-      .neq('status', 'Inactive').gte('updated_at', s).lt('updated_at', e);
-    if (chErr) throw new Error(`care_members: ${chErr.message}`);
-    const editedRows = (changedRows || []).filter(m => !addedIds.has(m.id) && !loggedIds.has(m.id));
-    const detailFor = new Map<string, string[]>();
-    if (editedRows.length) {
-      const { data: changes } = await supabase.from('change_log')
-        .select('member_name, details, created_at').eq('action', 'Updated')
-        .gte('created_at', s).lt('created_at', e).order('created_at', { ascending: true });
-      for (const c of changes || []) {
-        const k = String(c.member_name || '').trim().toLowerCase();
-        if (!k || !String(c.details || '').trim()) continue;
-        if (!detailFor.has(k)) detailFor.set(k, []);
-        detailFor.get(k)!.push(String(c.details).trim());
-      }
-    }
-    const edited = editedRows.map(m => ({
-      name: m.full_name,
-      details: (detailFor.get(String(m.full_name || '').trim().toLowerCase()) || []).join('; '),
-      category: m.category, hospital_name: m.hospital_name, room_number: m.room_number, floor: m.floor, care_notes: m.care_notes,
-    }));
-    const editedIds = new Set(editedRows.map(m => m.id));
+    const { added, updates, edited, named } = await changesBetween(supabase, s, e);
 
     /* 4. Still in a hospital bed and not named above, as the texts' Ongoing; 5. at 8 AM, today. */
-    const ongoing = members.filter((m: any) => m.category === 'Hospitalized' && m.status !== 'Resolved'
-      && !addedIds.has(m.id) && !loggedIds.has(m.id) && !editedIds.has(m.id));
+    const ongoing = members.filter((m: any) => m.category === 'Hospitalized' && m.status !== 'Resolved' && !named.has(m.id));
     const events = slot === MORNING ? today : [];
 
     const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(slot / 60), slot % 60);
