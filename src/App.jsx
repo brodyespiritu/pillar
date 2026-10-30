@@ -28,6 +28,7 @@ import MaintenancePage from './pages/timecard/MaintenancePage';
 import CheckInPage from './pages/checkin/CheckInPage';
 import KitchenPage from './pages/checkin/KitchenPage';
 import FinancialsPage from './pages/financials/FinancialsPage';
+import PayPage from './pages/pay/PayPage';
 import ServicePlanner from './pages/services/ServicePlanner';
 import OnboardingWizard from './pages/onboarding/OnboardingWizard';
 import AppHomePage from './pages/app/HomePage';
@@ -140,7 +141,8 @@ export default function App() {
     <SettingsProvider>
       <ControlProvider>
       {/* Phones get a bottom tab bar; it hides itself above 767px. Not on dinner check-in, which stands alone. */}
-      {!onCheckin && <MobileNav />}
+      {/* Check-in and Payments are screens of their own, with their own way out. */}
+      {!onCheckin && !matchPath('/pay', pathname) && <MobileNav />}
       <Routes>
         <Route path="/"       element={isRsvpHost ? <RsvpHome /> : <HomePage />} />
         <Route path="/cares"  element={<CaresPage />} />
@@ -172,6 +174,8 @@ export default function App() {
         <Route path="/checkin/kitchen" element={<KitchenPage />} />
         {/* Financials: giving, funds, dinner money, expenses, budget, deposits, statements — admins only (user, 2026-10-22). */}
         <Route path="/financials" element={isAdmin ? <FinancialsPage /> : <Navigate to="/" replace />} />
+        {/* Payments: tap to pay, for Stripe later (user, 2026-10-29) — admins only while nothing is connected. */}
+        <Route path="/pay" element={isAdmin ? <PayPage /> : <Navigate to="/" replace />} />
         <Route path="/services" element={<ServicePlanner />} />
 
         {/* Bethesda App admin — gated to admins only */}
