@@ -6,7 +6,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import {
   fetchDinners, reservations, fetchPrepaid, memberFor, fetchCheckins, checkIn, undoCheckIn,
   walkIns, walkInKey, splitName, last10, tonight, paidLine, money, whole, cents, platesWord, METHODS, AMOUNTS,
-  dueFor, dinnerDay, toGoLine,
+  dueFor, dinnerDay, toGoLine, HOLDS, splitPay,
 } from '../../lib/dinnerCheckin';
 import './CheckIn.css';
 
@@ -303,7 +303,8 @@ export default function CheckInPage() {
  * what is left, orange while something is, green once nothing is. Card works
  * the same — tap Card, then the amount (user, 2026-10-22: "Change it where the
  * user has to hit 'Card' then a dollar amount instead of automatically
- * deducting"). Paying more than is due puts the rest on their account as credit,
+ * deducting"). Use Prepay pays first, and the other ways pay what it leaves.
+ * Paying more than is due puts the rest on their account as credit,
  * or — the × on the credit — gives it back to them as change.
  * Paying two ways is tapping two of them, and each one paid shows by Due with
  * an × to take it off.
@@ -311,7 +312,6 @@ export default function CheckInPage() {
  * $5 a plate, $20 at most a family (dueFor; the database works it out the same).
  */
 const LEAVE_MS = 200;
-const HOLDS = ['cash', 'card', 'check'];   // ways to pay that take an amount
 
 /* A part that opens and closes in height, smoothly, and stays in the page while closed. */
 function Expand({ open, className = '', children }) {
@@ -391,35 +391,15 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
   const hereMatches = showMatches ? hereNow.filter(r => !r.member_id && (r.name || '').toLowerCase().includes(q)).slice(0, 3) : [];   // Directory people show below, greyed
   const matching = listMatches.length + dirMatches.length + hereMatches.length > 0;
 
-  /* The money: the plates charged for, less any given free. Prepaid covers whatever the other ways
-     leave, as far as it goes. */
+  /* The money: the plates charged for, less any given free (splitPay). Use Prepay pays first, as
+     far as it goes, and what they hand over pays the rest. Paying over puts the rest on their
+     account as credit — unless the × on the credit gives it back as change instead (user,
+     2026-10-22: "Just in case the person wants change back instead of crediting their account").
+     That holds for this much over; paying differently, or a plate more or fewer, asks again. */
   const due = dueFor(plates - free);
   const balance = payer ? balanceOf(payer) : 0;
-  const handPaid = cents(HOLDS.reduce((n, m) => n + (amounts[m] || 0), 0));
-  const prepaidAmt = usePrepaid ? cents(Math.min(balance, Math.max(0, due - handPaid))) : 0;
-  const paid = cents(handPaid + prepaidAmt);
-  const left = cents(Math.max(0, due - paid));
-  const over = cents(Math.max(0, paid - due));
-  /* Paying over puts the rest on their account as credit — unless the × on
-     the credit gives it back as change instead (user, 2026-10-22: "Just in
-     case the person wants change back instead of crediting their account").
-     That holds for this much over; paying differently, or a plate more or
-     fewer, asks again. */
-  const change = changeFor === over ? over : 0;
-  const extra = cents(over - change);                     // goes on their account as credit
+  const { prepaid: prepaidAmt, paid, left, over, change, extra, handed, payments } = splitPay({ due, balance, amounts, usePrepaid, changeFor });
   const noAccount = extra > 0 && !payer;
-  /* Change comes out of the cash first, then a check, then a card: what is
-     recorded is what the church keeps; by Due, what they handed over. */
-  const kept = {};
-  let back = change;
-  for (const m of ['cash', 'check', 'card']) {
-    const off = Math.min(amounts[m] || 0, back);
-    kept[m] = cents((amounts[m] || 0) - off);
-    back = cents(back - off);
-  }
-  const fromPrepaid = prepaidAmt > 0 ? [{ method: 'prepaid', amount: prepaidAmt }] : [];
-  const handed = [...HOLDS.filter(m => amounts[m] > 0).map(m => ({ method: m, amount: amounts[m] })), ...fromPrepaid];
-  const payments = [...HOLDS.filter(m => kept[m] > 0).map(m => ({ method: m, amount: kept[m] })), ...fromPrepaid];
   const tone = paid === 0 ? '' : left > 0 ? 'owed' : 'covered';
   const shownLeft = useCountUp(left, 500);
   /* Something paid — or nothing due, every plate given free. */
@@ -592,7 +572,7 @@ function CheckInCard({ person, walkIn, member, prepaid, onList, hereNow = [], di
               {balance > 0 && (
                 <button type="button" className={`ci-way prepay${usePrepaid ? ' on' : ''}`} onClick={() => tapWay('prepaid')} aria-pressed={usePrepaid}>
                   <span>Use Prepay</span>
-                  <small>{usePrepaid ? `${money(cents(balance - prepaidAmt))} left after` : `${money(balance)} prepaid`}</small>
+                  <small>{usePrepaid ? `${money(cents(balance - prepaidAmt + extra))} left after` : `${money(balance)} prepaid`}</small>
                 </button>
               )}
             </div>

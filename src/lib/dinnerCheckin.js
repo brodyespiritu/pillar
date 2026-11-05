@@ -32,6 +32,39 @@ export const last10 = p => String(p || '').replace(/\D/g, '').slice(-10);
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const lower = s => clean(s).toLowerCase();
 export const cents = n => Math.round(Number(n || 0) * 100) / 100;
+
+export const HOLDS = ['cash', 'card', 'check'];   // ways to pay that take an amount
+
+/*
+ * What a check-in card's payments come to. Use Prepay pays first, as far as their prepaid goes;
+ * what they hand over pays what it leaves, and the rest goes on their account as credit
+ * (user, 2026-11-05: "when someone adds a check and they have a balance, make sure the check
+ * pays for that plate then credits the rest") — or back to them as change, when `changeFor` is
+ * that much. Change comes out of the cash first, then a check, then a card: `payments` is what
+ * the church keeps, `handed` what they gave.
+ */
+export function splitPay({ due, balance = 0, amounts = {}, usePrepaid = false, changeFor = null }) {
+  const handPaid = cents(HOLDS.reduce((n, m) => n + (amounts[m] || 0), 0));
+  const prepaid = usePrepaid ? cents(Math.min(Math.max(0, balance), due)) : 0;
+  const paid = cents(handPaid + prepaid);
+  const over = cents(Math.max(0, paid - due));
+  const change = changeFor === over ? over : 0;
+  const kept = {};
+  let back = change;
+  for (const m of ['cash', 'check', 'card']) {
+    const off = Math.min(amounts[m] || 0, back);
+    kept[m] = cents((amounts[m] || 0) - off);
+    back = cents(back - off);
+  }
+  const fromPrepaid = prepaid > 0 ? [{ method: 'prepaid', amount: prepaid }] : [];
+  return {
+    prepaid, paid, over, change,
+    left: cents(Math.max(0, due - paid)),
+    extra: cents(over - change),
+    handed: [...fromPrepaid, ...HOLDS.filter(m => amounts[m] > 0).map(m => ({ method: m, amount: amounts[m] }))],
+    payments: [...fromPrepaid, ...HOLDS.filter(m => kept[m] > 0).map(m => ({ method: m, amount: kept[m] }))],
+  };
+}
 export const money = n => `$${Number(n || 0).toFixed(2)}`;
 export const whole = n => `$${Number.isInteger(Number(n)) ? Number(n) : Number(n || 0).toFixed(2)}`;
 export const platesWord = n => (n === 1 ? 'plate' : 'plates');
