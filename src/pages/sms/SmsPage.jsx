@@ -35,9 +35,11 @@ import Workflows from './Workflows';
 import { countWaiting } from '../../lib/workflows';
 import { SmsMeterBox, SmsCostLine } from './SmsMeter';
 import { meterText, money } from '../../lib/smsMeter';
-import { useWeekBudget, confirmBudget, budgetLabel } from '../../lib/smsBudget';
+import { useWeekBudget, confirmBudget } from '../../lib/smsBudget';
 import { canSeeDeaconMessages } from '../../lib/deaconMessages';
-import PillMenu from './PillMenu';
+import AudienceLine from './AudienceLine';
+import ComposeMenu from './ComposeMenu';
+import { DIRECTORY_COLUMNS, directoryByPhone, narrowAudience, audienceLabel } from '../../lib/smsAudience';
 import { splitByHours, windowOpen, WINDOW_LABEL } from '../../lib/quietHours';
 import { REPEATS, repeatSummary } from '../../lib/recurrence';
 import { NEW_GROUP, DISCLOSURE_DEFAULT, STOP_LINE, withStopLine, clearApproved } from '../../lib/consent';
@@ -112,6 +114,9 @@ export default function SmsPage() {
      directory's deacons, which a Deacons-group text is limited to. */
   const [landlines, setLandlines] = useState(() => remembered(owner, 'landlines', new Set()));
   const [deacons, setDeacons] = useState(() => remembered(owner, 'deacons', null));
+  /* The member directory's gender, birthday, marital status and family role,
+     which a text can be narrowed by (lib/smsAudience). */
+  const [directory, setDirectory] = useState(() => remembered(owner, 'directory', []));
   const [pollAnswers, setPollAnswers] = useState(() => remembered(owner, 'pollAnswers', []));
   /* The sends made this session, shown as a conversation on Broadcast, and
      which past send the history has open ('new' for none). Kept here rather
@@ -137,6 +142,7 @@ export default function SmsPage() {
       fetchThreads().then(keep('threads', th => { setThreads(th); setThreadsReady(true); })),
       fetchLandlines().then(keep('landlines', setLandlines)),
       fetchDeaconDirectory().then(keep('deacons', setDeacons)),
+      fetchChurchMembers(DIRECTORY_COLUMNS).then(r => r.rows).then(keep('directory', setDirectory)),
       fetchPollAnswers().then(keep('pollAnswers', setPollAnswers)),
     ]);
   }
@@ -275,7 +281,7 @@ export default function SmsPage() {
             ) : tab === 'broadcast' ? (
               <Broadcast key={draft.n} owner={user?.id} initialBody={draft.body}
                          contacts={contacts.rows} groups={groups.rows} members={members}
-                         landlines={landlines} deacons={deacons} reload={load}
+                         landlines={landlines} deacons={deacons} directory={directory} reload={load}
                          threads={threads.rows} threadsReady={threadsReady} history={history} view={view} setView={setView}
                          thread={chat} setThread={setChat} onOpen={setTab} week={week} />
             ) : (
@@ -296,20 +302,6 @@ export default function SmsPage() {
         </div>
       </main>
     </div>
-  );
-}
-
-/*
- * What this week's texts have cost against the budget (lib/smsBudget), last in
- * the list under the box. Amber from four-fifths of the way, red past it.
- */
-function WeekBudget({ week }) {
-  const state = week.total > week.budget ? 'over' : week.total >= week.budget * 0.8 ? 'near' : '';
-  return (
-    <span className={`sms-opt sms-budget ${state}`}
-      title={`${money(week.spent)} sent since Sunday 7:00 AM${week.queued ? `, ${money(week.queued)} scheduled` : ''}`}>
-      <Icon d={P.money} size={18} />This week<em>{money(week.total)} of {budgetLabel(week.budget)}</em>
-    </span>
   );
 }
 
@@ -391,11 +383,14 @@ function TypingBubble({ names }) {
   );
 }
 
-function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, reload,
+function Broadcast({ owner, initialBody = '', contacts, groups, members, landlines, deacons, directory = [], reload,
   threads = [], threadsReady = true, history = [], view = 'new', setView, thread = [], setThread, onOpen, week = null }) {
   /* view: 'new' is this session's conversation; anything else is the key of a
      past send picked from the history in the sidebar. */
   const [target, setTarget] = useState('all');   // 'all' | groupId
+  /* Who on that list, by the directory: [{ field, value }], every one of them
+     true of the same person (AudienceLine, lib/smsAudience). */
+  const [rules, setRules] = useState([]);
   const [body, setBody] = useState(initialBody);
   const [sending, setSending] = useState(false);
   const [scheduling, setScheduling] = useState(false);   // modal open
@@ -457,10 +452,19 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
    * the New group), no landlines, one text per phone, and for the Deacons group
    * only numbers belonging to a deacon in the member directory.
    */
-  const { list: recipients } = useMemo(
-    () => planRecipients({ target, contacts, groups, members, landlines, deacons }),
-    [target, contacts, groups, members, landlines, deacons],
-  );
+  const plan = t => planRecipients({ target: t, contacts, groups, members, landlines, deacons }).list;
+  const listed = useMemo(() => plan(target),
+    [target, contacts, groups, members, landlines, deacons]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* Then only those the filters describe. Every one of them is still on the
+     list, so the server's own check of the group is unchanged. */
+  const byPhone = useMemo(() => directoryByPhone(directory), [directory]);
+  const recipients = useMemo(() => narrowAudience(listed, rules, byPhone), [listed, rules, byPhone]);
+  /* Each list the sentence offers, with how many it would reach as filtered. */
+  const lists = useMemo(() => [
+    { key: 'all', word: 'everyone', label: 'Everyone' },
+    ...groups.map(g => ({ key: g.id, word: g.name, label: g.name })),
+  ].map(l => ({ ...l, count: narrowAudience(plan(l.key), rules, byPhone).length })),
+  [contacts, groups, members, landlines, deacons, rules, byPhone]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /*
    * Reminding who has not answered the latest dinner invitation — offered
@@ -480,9 +484,11 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     [lastDinner, threads],
   );
 
-  const targetLabel = target === 'all'
+  /* The name a send is filed under: "All congregation · Female". */
+  const targetLabel = audienceLabel(target === 'all'
     ? 'All congregation'
-    : (groups.find(g => g.id === target)?.name || 'Group');
+    : (groups.find(g => g.id === target)?.name || 'Group'), rules);
+  const wholeChurch = target === 'all' && !rules.length;
 
   /* The price as it is typed: segments, people, and where the next one starts. */
   /* A reply goes to one person, a reminder to those who have not answered. */
@@ -500,11 +506,10 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
   }, [body, thread.length, replyTo]);
 
   const picked = view === 'new' ? null : history.find(h => h.key === view) || null;
-  /* The dinner Export prints: the one open in the feed, or else — writing a
-     dinner — the latest one sent (user, 2026-10-21: "For dinner texts, add an
-     option under the typing bar that says, 'Export'"). */
-  const exportDinner = picked ? (picked.type === 'Dinner' || picked.showTally ? picked : null)
-    : msgType === 'Dinner' ? lastDinner : null;
+  /* The dinner the + menu's Dinner works on: the one open in the feed, or else
+     the latest one sent — whatever kind of message is being written (user,
+     2026-11-10: "somewhere else where we can access everything"). */
+  const menuDinner = picked && (picked.type === 'Dinner' || picked.showTally) ? picked : lastDinner;
 
   /* Who has not answered the dinner open in the feed, for its Remind button. */
   const pickedWaiting = useMemo(
@@ -688,7 +693,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     if (sending || paused || !body.trim() || !recipients.length) return;
     const n = recipients.length;
     if (!(await confirmDialog({ message: `Send this message to ${peopleWord(n)}?` }))) return;
-    if (!(await confirmBudget({ week, meter, allChurch: target === 'all' }))) return;
+    if (!(await confirmBudget({ week, meter, allChurch: wholeChurch }))) return;
 
     /* Everything the send needs, taken now: the box clears straight away, and
        a change of audience mid-send must not change who this one goes to. */
@@ -728,7 +733,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
        through: the box is locked during maintenance, but the sheet is not in it. */
     if (paused) { setScheduling(false); return; }
     /* Priced against the week it will go out in; going back leaves the sheet open. */
-    if (!(await confirmBudget({ week: week?.at(sendAt), meter, allChurch: target === 'all', verb: 'Schedule' }))) return;
+    if (!(await confirmBudget({ week: week?.at(sendAt), meter, allChurch: wholeChurch, verb: 'Schedule' }))) return;
     const text = body.trim();
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const turn = { id, body: text, label: targetLabel, people: recipients.length, cost: price };
@@ -737,8 +742,10 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
       message_type: msgType,
       repeat_rule: repeat,
       /* Recorded so a repeating send rebuilds its list each time instead of
-         texting the congregation as it stood the day it was scheduled. */
-      target_key: target,
+         texting the congregation as it stood the day it was scheduled. Not
+         for a filtered one: send-scheduled-sms rebuilds a whole group, which
+         would text all of it — those keep the people chosen here. */
+      target_key: rules.length ? null : target,
     });
     setScheduling(false);
     setView('new');
@@ -761,6 +768,35 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
       ? !sending && !paused && !!body.trim() && remindPlan.who.length > 0
       : !sending && !paused && !!body.trim() && recipients.length > 0;
   const sendTo = replyTo ? replyTo.who : peopleWord(people);
+
+  /* The box's + menu (ComposeMenu): what used to be listed under the box. */
+  const plusMenu = (
+    <ComposeMenu
+      disabled={!!paused}
+      onLibrary={() => onOpen?.('library')}
+      types={['General', 'Dinner', 'Poll'].map(k => MESSAGE_TYPES.find(mt => mt.key === k))}
+      type={msgType}
+      onType={setMsgType}
+      schedule={{
+        disabled: sending || !!replyTo || !!remindPlan || !body.trim() || !recipients.length,
+        title: body.trim() ? 'Pick a day and time' : 'Write the message first',
+        onClick: () => setScheduling(true),
+      }}
+      dinner={menuDinner && {
+        label: menuDinner.label,
+        remind: menuDinner.type === 'Dinner' ? {
+          waiting: !threadsReady ? null : menuDinner === picked ? pickedWaiting : waiting,
+          busy: reminder.checking,
+          blocked: paused ? maintenanceLabel(paused)
+            : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}` : '',
+          start: () => startRemind(menuDinner),
+        } : null,
+        onExport: () => setSheets(buildDinnerSheets(menuDinner)),
+        checkin: !!lastDinner && menuDinner.key === lastDinner.key,
+      }}
+      week={week}
+    />
+  );
 
   const composer = (
     <div className={`sms-chat-box ${paused ? 'paused' : ''} ${replyTo || remindPlan ? 'replying' : ''}`}>
@@ -793,15 +829,12 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
           if (e.key !== 'Escape') return;
           if (replyTo) { e.preventDefault(); setReplyTo(null); } else if (remindPlan) { e.preventDefault(); endRemind(); }
         }}>
-      <button type="button" className="sms-chat-icon" onClick={() => onOpen?.('library')}
-        disabled={!!paused} aria-label="Use a saved message" title="Use a saved message">
-        <Icon d={P.plus} size={22} />
-      </button>
+      {plusMenu}
       <div className="sms-chat-field" ref={field}>
         <SmsMeterBox meter={meter} className="sms-chat-input" rows={1} value={body}
           onChange={setBody}
           disabled={!!paused}
-          placeholder={paused ? '' : replyTo ? `Reply to ${replyTo.who}` : remindPlan ? 'The reminder' : `Text ${target === 'all' ? 'the congregation' : targetLabel}`}
+          placeholder={paused ? '' : replyTo ? `Reply to ${replyTo.who}` : remindPlan ? 'The reminder' : 'Write your message'}
           ariaLabel="Message" />
         {paused && <p className="sms-chat-paused" role="status">{maintenanceLabel(paused)}</p>}
       </div>
@@ -820,70 +853,10 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
     </div>
   );
 
-  /* The choices, listed under the box the way a chat app lists its
-     suggestions: an icon and a line of grey text each, the menus opening from
-     them. inert locks them all at once during maintenance. */
-  const options = (
-    <div className="sms-opts" inert={paused ? true : undefined}>
-      <PillMenu
-        ariaLabel="Who to send to"
-        className="sms-opt"
-        icon={P.users}
-        prefix="Send to"
-        chevron={false}
-        formatBadge={peopleWord}
-        value={target}
-        onChange={setTarget}
-        options={[
-          /* The number each option would actually text, not the size of the list. */
-          { key: 'all', label: 'All congregation',
-            badge: planRecipients({ target: 'all', contacts, groups, members, landlines, deacons }).list.length },
-          ...groups.map(g => ({
-            key: g.id, label: g.name,
-            badge: planRecipients({ target: g.id, contacts, groups, members, landlines, deacons }).list.length,
-          })),
-        ]}
-      />
-      <PillMenu
-        ariaLabel="Message type"
-        className="sms-opt"
-        icon={msgType === 'Dinner' ? P.meal : msgType === 'Poll' ? P.check : P.sms}
-        chevron={false}
-        value={msgType}
-        onChange={setMsgType}
-        options={MESSAGE_TYPES.map(mt => ({ key: mt.key, label: mt.label }))}
-      />
-      {msgType === 'Dinner' && lastDinner && (
-        <button type="button" className="pill sms-opt"
-          onClick={() => startRemind()}
-          disabled={!!paused || !reminder.canRemind || reminder.checking}
-          title={paused ? maintenanceLabel(paused)
-            : !reminder.canRemind ? `Texts can only go out between ${WINDOW_LABEL}`
-            : `Text everyone who hasn't answered "${lastDinner.label}"`}>
-          <Icon d={P.announce} size={18} />
-          {reminder.checking ? 'Checking…' : 'Remind who hasn’t answered'}
-          <em>{waiting === 1 ? '1 person' : `${waiting} people`}</em>
-        </button>
-      )}
-      {exportDinner && (
-        <button type="button" className="pill sms-opt" onClick={() => setSheets(buildDinnerSheets(exportDinner))}
-          title={`Print everyone coming to "${exportDinner.label}", and the plates to go`}>
-          <Icon d={P.print} size={18} />Export
-        </button>
-      )}
-      {/* The church iPad's check-in reads the latest dinner (pages/checkin). */}
-      {exportDinner && lastDinner && exportDinner.key === lastDinner.key && (
-        <Link to="/checkin" className="pill sms-opt" title="Check people in on the iPad as they come through the line">
-          <Icon d={P.check} size={18} />Check-in
-        </Link>
-      )}
-      <button type="button" className="pill sms-opt" onClick={() => setScheduling(true)}
-        disabled={sending || !body.trim() || !recipients.length}
-        title={body.trim() ? 'Pick a day and time' : 'Write the message first'}>
-        <Icon d={P.clock} size={18} />Schedule for later
-      </button>
-      {week && <WeekBudget week={week} />}
-    </div>
+  /* Who it goes to, as a sentence over the box (AudienceLine). */
+  const audience = (
+    <AudienceLine target={target} onTarget={setTarget} lists={lists}
+      rules={rules} onRules={setRules} base={listed} byPhone={byPhone} paused={paused} />
   );
 
   const extras = (
@@ -957,7 +930,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
         </div>
         <div className="sms-chat-dock">
           <div className="sms-chat-col">
-            {replyTo || remindPlan ? <SmsCostLine meter={meter} people={people} warningsOnly /> : extras}
+            {replyTo || remindPlan ? <SmsCostLine meter={meter} people={people} warningsOnly /> : <>{extras}{audience}</>}
             {composer}
             {replyTo ? (
               <p className="sms-chat-note">
@@ -976,7 +949,7 @@ function Broadcast({ owner, initialBody = '', contacts, groups, members, landlin
                 {remindPlan.who.length > 0 && remindPlan.held.length > 0 && ` ${remindPlan.held.length} outside ${WINDOW_LABEL} where they live.`}
                 {' '}Anyone who replied, including a no, or texted STOP is left out.
               </p>
-            ) : options}
+            ) : null}
           </div>
         </div>
 

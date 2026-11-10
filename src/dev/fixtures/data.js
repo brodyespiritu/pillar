@@ -337,6 +337,37 @@ const slides = () => Array.from({ length: 8 }, (_, i) => ({
   updated_at: stamp(-1),
 }));
 
+/* Texting (Pillar → Texting): a small list in two groups, most of it in the directory with a gender,
+   birthday, marital status and family role, for the "Text everyone whose gender is female" line over the
+   box (lib/smsAudience). Members 17 and 18 share a household phone; 21–24 are not in the directory. */
+const textPhone = (n) => `20255501${String(n).padStart(2, '0')}`;
+function texting() {
+  const people = Array.from({ length: 24 }, (_, i) => i + 1);
+  const directory = people.filter((n) => n <= 20).map((n) => ({
+    id: uid(10, n), name: `Test Member ${n}`, phone: textPhone(n === 18 ? 17 : n),
+    gender: n % 4 === 0 ? 'Male' : 'Female',
+    birthday: `${1950 + n}-${String(((n * 5) % 12) + 1).padStart(2, '0')}-15`,
+    marital_status: n % 3 === 0 ? 'Single' : 'Married',
+    family_position: ['Head', 'Spouse', 'Child'][n % 3],
+    tags: null, created_at: stamp(-300),
+  }));
+  const contacts = people.filter((n) => n !== 18).map((n) => ({
+    id: uid(11, n), owner: FIXTURE_USER.id, name: `Test Member ${n}`, phone: textPhone(n),
+    opted_out: false, created_at: stamp(-200),
+  }));
+  const groups = [{ id: uid(12, 1), name: 'Choir (sample)', created_at: stamp(-200) },
+    { id: uid(12, 2), name: 'Silverliners (sample)', created_at: stamp(-200) }];
+  const members = [
+    ...people.filter((n) => n <= 10 && n !== 18).map((n) => ({ group_id: groups[0].id, contact_id: uid(11, n) })),
+    ...people.filter((n) => n >= 8 && n !== 18).map((n) => ({ group_id: groups[1].id, contact_id: uid(11, n) })),
+  ];
+  // one dinner already sent, so the + menu's Dinner (Remind, Export, Check-in list) has something to act on
+  const library = [{ id: uid(13, 1), owner: FIXTURE_USER.id, title: 'Wednesday dinner (sample)',
+    body: 'Sample dinner Wednesday at 5:30 PM. Reply with how many plates.', target_label: 'All congregation',
+    recipient_count: contacts.length, message_type: 'Dinner', last_sent_at: stamp(-1), created_at: stamp(-1) }];
+  return { church_members: directory, sms_contacts: contacts, sms_groups: groups, sms_group_members: members, sms_library: library };
+}
+
 /** Every table the harness knows, fresh. Tables not listed here start empty. */
 export function tableSeed() {
   const s = sermons();
@@ -354,6 +385,7 @@ export function tableSeed() {
   if (empty) return { staff, app_refresh: [{ part: 'home', changed_at: stamp(0) }] };
   return {
     staff,
+    ...texting(),
     app_home_cards: homeCards(),
     app_home_tiles: [
       { slot: 'post', title: null, subtitle: 'Photos from Sunday’s picnic', image_url: pic('tile-post'), updated_at: stamp(-4) },
