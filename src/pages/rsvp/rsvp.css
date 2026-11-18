@@ -276,3 +276,15 @@
 @media (prefers-reduced-motion: reduce) {
   .rsvp-choice:hover { transform: none; }
 }
+
+/* ── Choices and dates on a built form ── */
+.rsvp-group { margin: 28px 4px 12px; font-size: 19px; font-weight: 700; color: var(--text); text-align: left; }
+.rsvp-picks { display: flex; flex-wrap: wrap; gap: 10px; }
+.rsvp-pick {
+  flex: 1 1 calc(50% - 5px); min-width: 0; box-sizing: border-box; min-height: 58px; padding: 0 18px;
+  border: none; border-radius: 18px; background: #F1F4F7; box-shadow: inset 0 0 0 1.5px #E3E8EE;
+  font-size: 17px; font-weight: 600; color: var(--text); cursor: pointer;
+}
+.rsvp-pick:hover { background: #E8ECF1; }
+.rsvp-pick.on { background: var(--text); box-shadow: none; color: #fff; }
+.rsvp-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -9,7 +9,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import {
   fetchForms, createForm, updateForm, deleteForm, fetchResponseCounts, fetchResponses,
   fetchNotifyPeople, fetchPublicListing, responsesCsv, formLink, RSVP_SITE,
-  PRESETS, FIELD_TYPES, cleanFields, randomToken,
+  PRESETS, FIELD_TYPES, cleanFields, randomToken, showAnswer,
 } from '../../lib/rsvpForms';
 import '../care/Modal.css';
 import '../guests/Guests.css';
@@ -31,7 +31,10 @@ import './RsvpFormsPage.css';
 const SITE = RSVP_SITE.replace(/^https?:\/\//, '');
 
 /* A new form starts with the two questions nearly every sign-up asks. */
-const newDraft = () => ({ title: '', description: '', fields: PRESETS.slice(0, 2).map(p => ({ ...p, id: randomToken(8) })) });
+const newDraft = () => ({ title: '', description: '', look: 'plain', fields: PRESETS.slice(0, 2).map(p => ({ ...p, id: randomToken(8) })) });
+
+/* The public page's two looks: the white card, or the red Christmas envelope. */
+const LOOK_CHOICES = [['plain', 'Plain'], ['christmas', 'Christmas']];
 
 const when = iso => {
   if (!iso) return '';
@@ -54,7 +57,7 @@ export default function RsvpFormsPage() {
   const [counts, setCounts] = useState({ counts: {}, latest: {} });
   const [people, setPeople] = useState([]);
   const [listing, setListing] = useState(null);
-  const [editing, setEditing] = useState(null);   // a draft: { id?, title, description, fields }
+  const [editing, setEditing] = useState(null);   // a draft: { id?, title, description, fields, look }
   const [linking, setLinking] = useState(null);   // the form choosing who is texted
   const [viewing, setViewing] = useState(null);   // the form whose responses are open
   const [made, setMade] = useState(null);         // a form just created: its link, front and centre
@@ -85,7 +88,9 @@ export default function RsvpFormsPage() {
   }, [listing]);
 
   async function save(draft) {
-    const payload = { title: draft.title, description: draft.description, fields: draft.fields };
+    const payload = { title: draft.title, description: draft.description, fields: draft.fields,
+      /* Sent once the form has a look column to keep it in (supabase/rsvp-forms-look.sql). */
+      ...(draft.look !== 'plain' || draft.hadLook ? { look: draft.look } : {}) };
     const { data, error } = draft.id ? await updateForm(draft.id, payload) : await createForm(user?.id, payload);
     if (error) return error.message;
     setEditing(null);
@@ -172,7 +177,7 @@ export default function RsvpFormsPage() {
             <div className="rf-grid">
               {rows.map((f, i) => (
                 <FormCard key={f.id} f={f} i={i} n={counts.counts[f.id] || 0} latest={counts.latest[f.id]} personFor={personFor}
-                  onEdit={() => setEditing({ id: f.id, title: f.title, description: f.description || '', fields: cleanFields(f.fields) })}
+                  onEdit={() => setEditing({ id: f.id, title: f.title, description: f.description || '', fields: cleanFields(f.fields), look: f.look || 'plain', hadLook: 'look' in f })}
                   onStatus={status => setStatus(f, status)} onRemove={() => remove(f)}
                   onLink={() => setLinking(f)} onView={() => setViewing(f)} />
               ))}
@@ -263,6 +268,7 @@ function FormBuilder({ draft, onClose, onSave }) {
   const [title, setTitle] = useState(draft.title || '');
   const [description, setDescription] = useState(draft.description || '');
   const [fields, setFields] = useState(draft.fields || []);
+  const [look, setLook] = useState(draft.look || 'plain');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -289,9 +295,10 @@ function FormBuilder({ draft, onClose, onSave }) {
     if (!title.trim()) { setStep(0); return setError('Give the form a name.'); }
     if (!fields.length) return setError('Add at least one question.');
     if (fields.some(f => !f.label.trim())) return setError('Every question needs wording.');
+    if (fields.some(f => f.type === 'choice' && !(f.options || []).length)) return setError('Every choice needs something to choose.');
     setSaving(true);
     setError('');
-    const problem = await onSave({ id: draft.id, title, description, fields });
+    const problem = await onSave({ id: draft.id, title, description, fields, look, hadLook: draft.hadLook });
     setSaving(false);
     if (problem) setError(problem);
   }
@@ -333,6 +340,15 @@ function FormBuilder({ draft, onClose, onSave }) {
                 placeholder="Saturday at 8:00 AM in the fellowship hall. Breakfast is provided."
                 onChange={e => setDescription(e.target.value)} />
             </label>
+            <p className="gf-q">How should it look?</p>
+            <div className="rf-looks" role="group" aria-label="Look">
+              {LOOK_CHOICES.map(([id, label]) => (
+                <button key={id} type="button" className={`rf-look rf-look-${id}${look === id ? ' on' : ''}`} aria-pressed={look === id}
+                  onClick={() => setLook(id)}>
+                  <span className="rf-look-swatch" aria-hidden="true" />{label}
+                </button>
+              ))}
+            </div>
           </>) : (<>
             <p className="gf-q">What should we ask?</p>
             <div className="rf-presets" role="group" aria-label="Add a question">
@@ -367,6 +383,11 @@ function FormBuilder({ draft, onClose, onSave }) {
                   <button type="button" className="rf-remove" onClick={() => remove(f.id)} aria-label={`Remove ${f.label || 'question'}`}>
                     <Icon d={P.close} size={16} />
                   </button>
+                  {f.type === 'choice' && !f.key && (
+                    <input className="rf-row-input rf-options" value={f.optionsText ?? (f.options || []).join(', ')} maxLength={400}
+                      placeholder="Yes, No" aria-label="Choices, separated by commas"
+                      onChange={e => { patch(f.id, { optionsText: e.target.value, options: e.target.value.split(',').map(o => o.trim()).filter(Boolean) }); setError(''); }} />
+                  )}
                 </li>
               ))}
             </ol>
@@ -569,7 +590,7 @@ function ResponsesSheet({ form, onClose }) {
                   {rows.map(r => (
                     <tr key={r.id}>
                       <td className="rf-when">{new Date(r.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
-                      {fields.map(f => <td key={f.id}>{r.answers?.[f.id] || <span className="rf-blank">—</span>}</td>)}
+                      {fields.map(f => <td key={f.id}>{r.answers?.[f.id] ? showAnswer(f, r.answers[f.id]) : <span className="rf-blank">—</span>}</td>)}
                     </tr>
                   ))}
                 </tbody>

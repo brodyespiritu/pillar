@@ -1,0 +1,261 @@
+/*
+ * The Christmas look for a sign-up form (rsvp_forms.look = 'christmas'), after
+ * First Baptist New Orleans' "Plan Your Visit" (user, 2026-11-18): Bethesda's
+ * logo and the form's name at the top, one cream card a page in the middle on
+ * Christmas red, the last answer above it to change, and how far along at the
+ * foot. Nothing on it moves.
+ */
+
+.xm-wrap {
+  --xm-red: #9E2A1C;
+  --xm-red-deep: #6E160D;
+  --xm-cream: #FEFAEE;
+  --xm-ink: #2B0D08;
+  --xm-wine: #7E1A10;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);   /* never wider than the screen, whatever a card holds */
+  /* The retro living room, softly blurred (public/christmas/room-blur.jpg), and nothing over it,
+     framed on the tree. It stays put while the page scrolls. */
+  background: url(/christmas/room-blur.jpg) 66% center / cover no-repeat;
+  background-color: var(--xm-red);
+  color: var(--xm-cream);
+  font-family: 'Inter', sans-serif;
+}
+
+/* ── Top: back, the logo, the form's name ── */
+.xm-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 34px 72px 0;
+}
+.xm-back {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(254, 250, 238, 0.14);
+  color: var(--xm-cream);
+  cursor: pointer;
+}
+.xm-back:hover { background: rgba(254, 250, 238, 0.24); }
+.xm-logo { display: block; height: 38px; width: auto; }
+.xm-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #FEFAEE;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ── Middle: the last answer, then this page's card with the Christmas logo at its top ── */
+.xm-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+/* "Christmas at Bethesda" in Bethesda red, at the top of every card (public/christmas/christmas-logo.svg,
+   from the vector the user exported). */
+.xm-xmas { display: block; width: min(280px, 86%); height: auto; margin: 0 auto 26px; }
+.xm-stack {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.xm-said {
+  max-width: min(360px, 100%);
+  min-height: 50px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 22px;
+  border-radius: 35px;
+  background: rgba(254, 250, 238, 0.9);
+}
+.xm-said-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--xm-wine);
+}
+.xm-change {
+  flex: none;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  font: 500 14px 'Inter', sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--xm-red);
+  cursor: pointer;
+}
+.xm-change:hover { background: rgba(158, 42, 28, 0.08); }
+
+.xm-card {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 34px 22px 22px;
+  border-radius: 35px;
+  background: var(--xm-cream);
+  color: var(--xm-ink);
+  box-shadow: 0 24px 60px rgba(40, 4, 0, 0.28);
+}
+
+.xm-intro {
+  margin: 0 8px 26px;
+  font-size: 17px;
+  line-height: 1.45;
+  color: #3A120C;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.xm-q {
+  display: block;
+  margin: 0 12px 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--xm-ink);
+}
+.xm-optional { font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(43, 13, 8, 0.5); }
+
+.xm-inputs { display: grid; gap: 14px 12px; align-items: end; }
+.xm-inputs.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+.xm-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 2px solid rgba(126, 26, 16, 0.12);
+  border-radius: 0;
+  background: transparent;
+  font: 300 24px 'Inter', sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--xm-wine);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.xm-input::placeholder { color: rgba(126, 26, 16, 0.32); }
+.xm-input:focus { outline: none; border-bottom-color: var(--xm-red); }
+.xm-input.bad { border-bottom-color: var(--xm-red); }
+.xm-textarea { height: auto; min-height: 120px; padding: 10px 12px; line-height: 1.4; resize: vertical; }
+
+/* A choice, or a few Sundays: one pill each, the chosen one filled. */
+.xm-picks { display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 0 2px; }
+.xm-pick {
+  flex: 1 1 calc(50% - 5px);
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 27px;
+  background: rgba(158, 42, 28, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(158, 42, 28, 0.22);
+  font: 500 18px 'Inter', sans-serif;
+  letter-spacing: -0.01em;
+  color: var(--xm-wine);
+  cursor: pointer;
+}
+.xm-pick:hover { background: rgba(158, 42, 28, 0.14); }
+.xm-pick.on { background: var(--xm-red); box-shadow: none; color: var(--xm-cream); }
+.xm-pick:focus-visible { outline: 3px solid var(--xm-red); outline-offset: 2px; }
+
+/* A page of several questions: each with its own small label. */
+.xm-sub-label {
+  display: block;
+  margin: 0 12px 2px;
+  font-size: 15px;
+  font-weight: 500;
+  color: rgba(43, 13, 8, 0.7);
+}
+
+.xm-err {
+  margin: 10px 12px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--xm-red);
+}
+
+.xm-go,
+.xm-again {
+  display: block;
+  width: 100%;
+  height: 60px;
+  margin-top: 26px;
+  border: none;
+  border-radius: 30px;
+  font: 600 20px 'Inter', sans-serif;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.xm-go { background: var(--xm-red); color: var(--xm-cream); }
+.xm-go:hover { background: #8A2216; }
+.xm-go:disabled { opacity: 0.7; cursor: default; }
+.xm-again { background: transparent; color: var(--xm-red); box-shadow: inset 0 0 0 2px var(--xm-red); }
+.xm-again:hover { background: rgba(158, 42, 28, 0.06); }
+.xm-back:focus-visible { outline: 3px solid var(--xm-cream); outline-offset: 3px; }
+.xm-change:focus-visible,
+.xm-go:focus-visible,
+.xm-again:focus-visible { outline: 3px solid var(--xm-red); outline-offset: 3px; }
+
+/* Sent. */
+.xm-done { text-align: center; }
+.xm-thanks {
+  margin: 0 0 10px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--xm-ink);
+}
+.xm-done .xm-intro { margin-bottom: 0; }
+
+/* ── Foot: how far along ── */
+.xm-foot { display: flex; justify-content: center; padding: 0 32px 40px; }
+.xm-progress {
+  width: 100%;
+  max-width: 345px;
+  height: 20px;
+  border-radius: 10px;
+  background: rgba(254, 250, 238, 0.22);
+  overflow: hidden;
+}
+.xm-progress span {
+  display: block;
+  height: 100%;
+  min-width: 40px;
+  border-radius: 10px;
+  background: var(--xm-cream);
+}

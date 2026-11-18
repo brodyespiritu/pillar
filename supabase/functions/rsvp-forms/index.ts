@@ -14,7 +14,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { activeDinner } from '../_shared/dinnerAck.ts';
-import { cleanFields, validateAnswers, summarize, noticeText } from '../_shared/rsvpForms.ts';
+import { cleanFields, cleanLook, validateAnswers, summarize, noticeText } from '../_shared/rsvpForms.ts';
 import { splitMessage } from '../_shared/smsParts.ts';
 import { last10 } from '../_shared/phone.ts';
 
@@ -48,6 +48,7 @@ async function sha256(text: string) {
 /* Only what the page needs to draw the form. */
 const publicForm = (f: any) => ({
   slug: f.slug, title: f.title, description: f.description || '', fields: cleanFields(f.fields),
+  look: cleanLook(f.look),
 });
 
 /* Text the people this form is linked to about one response. */
@@ -105,14 +106,14 @@ Deno.serve(async (req) => {
       const slug = cleanSlug(new URL(req.url).searchParams.get('slug'));
       if (slug) {
         const { data } = await supabase.from('rsvp_forms')
-          .select('slug, title, description, fields, status').eq('slug', slug).maybeSingle();
+          .select('*').eq('slug', slug).maybeSingle();
         if (!data) return json({ error: 'This sign-up link is not valid.' }, 404);
         if (data.status !== 'open') return json({ error: 'This sign-up is closed.' }, 410);
         return json({ form: publicForm(data) });
       }
 
       const [{ data: forms }, dinner] = await Promise.all([
-        supabase.from('rsvp_forms').select('slug, title, description, fields')
+        supabase.from('rsvp_forms').select('*')
           .eq('status', 'open').order('created_at', { ascending: true }).limit(24),
         activeDinner(supabase, Date.now()),
       ]);

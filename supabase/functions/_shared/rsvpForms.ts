@@ -9,11 +9,18 @@
  * Pure functions only.
  */
 
-export type FieldType = 'text' | 'email' | 'phone' | 'number' | 'textarea';
-export type FieldKey = 'first_name' | 'last_name' | 'email' | 'phone' | 'count';
-export type FormField = { id: string; type: FieldType; label: string; required: boolean; key?: FieldKey };
+export type FieldType = 'text' | 'email' | 'phone' | 'number' | 'textarea' | 'choice' | 'date';
+export type FieldKey = 'first_name' | 'last_name' | 'email' | 'phone' | 'count' | 'address' | 'birthday';
+export type FormField = {
+  id: string; type: FieldType; label: string; required: boolean; key?: FieldKey;
+  options?: string[];                      // choice: what can be picked
+  when?: 'future' | 'past';                // date: only dates to come, or only ones gone by (a birthday)
+  days?: number[];                         // date: only these weekdays, 0 being Sunday
+  showIf?: { field: string; is: string };  // asked only when an earlier choice was answered this way
+  group?: string;                          // questions sharing a group are asked together, under it
+};
 
-export const LIMITS = { fields: 20, label: 80, title: 120, description: 600 };
+export const LIMITS = { fields: 20, label: 80, title: 120, description: 600, options: 12, option: 60 };
 
 export const FIELD_TYPES: Record<FieldType, { name: string; max: number }> = {
   text:     { name: 'Short answer', max: 200 },
@@ -21,6 +28,8 @@ export const FIELD_TYPES: Record<FieldType, { name: string; max: number }> = {
   email:    { name: 'Email',        max: 254 },
   phone:    { name: 'Phone',        max: 20 },
   number:   { name: 'Number',       max: 3 },
+  choice:   { name: 'Choice',       max: 60 },
+  date:     { name: 'Date',         max: 10 },
 };
 
 /* The fields most sign-ups start with, one tap each on the staff page. */
@@ -30,10 +39,17 @@ export const PRESETS: Array<Omit<FormField, 'id'>> = [
   { key: 'email',      type: 'email',  label: 'Email',               required: false },
   { key: 'phone',      type: 'phone',  label: 'Phone number',        required: false },
   { key: 'count',      type: 'number', label: 'How many are coming', required: false },
+  { key: 'address',    type: 'text',   label: 'Address',             required: false },
+  { key: 'birthday',   type: 'date',   label: 'Birthday',            required: false, when: 'past' },
 ];
 
+/* How the public page draws a form: the plain card, or the red Christmas envelope. */
+export const LOOKS = ['plain', 'christmas'] as const;
+export type Look = typeof LOOKS[number];
+export const cleanLook = (v: unknown): Look => (LOOKS as readonly string[]).includes(v as string) ? v as Look : 'plain';
+
 const TYPES = new Set(Object.keys(FIELD_TYPES));
-const KEYS = new Set(['first_name', 'last_name', 'email', 'phone', 'count']);
+const KEYS = new Set(['first_name', 'last_name', 'email', 'phone', 'count', 'address', 'birthday']);
 
 /* Short random ids and link tokens. Browsers and Deno both have crypto. */
 export function randomToken(length = 10) {
@@ -60,10 +76,64 @@ export function cleanFields(raw: unknown): FormField[] {
     while (seen.has(id)) id = randomToken(8);
     seen.add(id);
     const key = KEYS.has(f?.key) ? f.key as FieldKey : undefined;
-    out.push({ id, type, label, required: f?.required === true, ...(key ? { key } : {}) });
+    const field: FormField = { id, type, label, required: f?.required === true, ...(key ? { key } : {}) };
+    if (type === 'choice') {
+      field.options = [...new Set((Array.isArray(f?.options) ? f.options : [])
+        .map((o: unknown) => oneLine(o).slice(0, LIMITS.option)).filter(Boolean))].slice(0, LIMITS.options);
+    }
+    if (type === 'date') {
+      if (f?.when === 'future' || f?.when === 'past') field.when = f.when;
+      const days = [...new Set((Array.isArray(f?.days) ? f.days : []).map(Number))]
+        .filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+      if (days.length) field.days = days;
+    }
+    const group = oneLine(f?.group).slice(0, LIMITS.label);
+    if (group) field.group = group;
+    /* Only on a choice asked before it, so the form can always be answered top to bottom. */
+    const on = String(f?.showIf?.field ?? ''), is = oneLine(f?.showIf?.is);
+    if (on && is && out.some(x => x.id === on && x.type === 'choice')) field.showIf = { field: on, is };
+    out.push(field);
     if (out.length >= LIMITS.fields) break;
   }
   return out;
+}
+
+/* The questions asked, given the answers so far: one whose earlier choice went the other way is left out. */
+export function visibleFields(fields: FormField[], raw: unknown): FormField[] {
+  const input = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {};
+  const asked = new Set<string>();
+  return fields.filter(f => {
+    const shown = !f.showIf || (asked.has(f.showIf.field) && oneLine(input[f.showIf.field]) === f.showIf.is);
+    if (shown) asked.add(f.id);
+    return shown;
+  });
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/* "2026-11-22", or a typed "11/22/2026", as a day; null when it is not one. */
+export function parseDay(raw: unknown): string | null {
+  const s = oneLine(raw);
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  let y: number, mo: number, d: number;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s))) { mo = +m[1]; d = +m[2]; y = +m[3]; }
+  else return null;
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || y < 1900) return null;
+  return t.toISOString().slice(0, 10);
+}
+const dayOffset = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+/* An answer as people read it: dates written out, everything else as given. */
+export function showAnswer(f: FormField, v: unknown): string {
+  const s = String(v ?? '');
+  if (f.type === 'phone') return formatPhone(s);
+  if (f.type !== 'date' || !parseDay(s)) return s;
+  const t = new Date(`${parseDay(s)}T12:00:00Z`);
+  return t.toLocaleDateString('en-US', f.when === 'past'
+    ? { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }
+    : { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
 export const phoneDigits = (s: unknown) => {
@@ -87,7 +157,8 @@ export function validateAnswers(fields: FormField[], raw: unknown) {
   const values: Record<string, string> = {};
   const errors: Record<string, string> = {};
 
-  for (const f of fields) {
+  /* Only the questions this person was asked: an answer to one they were not is dropped. */
+  for (const f of visibleFields(fields, input)) {
     const given = input[f.id];
     const max = FIELD_TYPES[f.type].max;
     let v = f.type === 'textarea'
@@ -95,7 +166,11 @@ export function validateAnswers(fields: FormField[], raw: unknown) {
       : oneLine(given);
 
     if (!v) {
-      if (f.required) errors[f.id] = `Please fill in ${f.label.toLowerCase()}.`;
+      if (f.required) {
+        errors[f.id] = f.type === 'choice' ? 'Please choose one.'
+          : f.type === 'date' ? 'Please give a date.'
+          : `Please fill in ${f.label.toLowerCase()}.`;
+      }
       continue;
     }
 
@@ -108,6 +183,21 @@ export function validateAnswers(fields: FormField[], raw: unknown) {
     } else if (f.type === 'number') {
       if (!/^\d{1,3}$/.test(v)) { errors[f.id] = 'Please enter a whole number.'; continue; }
       v = String(Number(v));
+    } else if (f.type === 'choice') {
+      const pick = (f.options || []).find(o => o.toLowerCase() === v.toLowerCase());
+      if (!pick) { errors[f.id] = 'Please choose one.'; continue; }
+      v = pick;
+    } else if (f.type === 'date') {
+      const day = parseDay(v);
+      if (!day) { errors[f.id] = 'Please enter the date as MM/DD/YYYY.'; continue; }
+      const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+      if (f.days?.length && !f.days.includes(weekday)) {
+        errors[f.id] = `Please pick a ${f.days.map(d => WEEKDAYS[d]).join(' or ')}.`; continue;
+      }
+      /* A day's leeway either way: the browser and the server need not agree on the date. */
+      if (f.when === 'future' && day < dayOffset(-1)) { errors[f.id] = 'Please pick a date that has not passed.'; continue; }
+      if (f.when === 'past' && day > dayOffset(1)) { errors[f.id] = 'Please enter a date that has passed.'; continue; }
+      v = day;
     } else if (v.length > max) {
       errors[f.id] = `Please keep this under ${max} characters.`;
       continue;
@@ -148,7 +238,7 @@ export function noticeText(title: string, fields: FormField[], values: Record<st
     if (!v) continue;
     if (f.key === 'first_name' || f.key === 'last_name') continue;
     if (v === who.phone || v === who.email) continue;
-    lines.push(`${f.label}: ${v.replace(/\s+/g, ' ')}`);
+    lines.push(`${f.label}: ${showAnswer(f, v).replace(/\s+/g, ' ')}`);
   }
   if (!lines.length) lines.push('(no answers given)');
   return { header: `New RSVP - ${oneLine(title)}`, lines };

@@ -2,10 +2,10 @@ import { supabase } from './supabase';
 import { RSVP_SITE } from './broadcast';
 /* The same field rules the public page and the rsvp-forms function use. */
 import {
-  PRESETS, FIELD_TYPES, LIMITS, cleanFields, randomToken, formatPhone,
+  PRESETS, FIELD_TYPES, LIMITS, cleanFields, cleanLook, randomToken, formatPhone, showAnswer,
 } from '../../supabase/functions/_shared/rsvpForms.ts';
 
-export { PRESETS, FIELD_TYPES, LIMITS, cleanFields, randomToken, formatPhone, RSVP_SITE };
+export { PRESETS, FIELD_TYPES, LIMITS, cleanFields, randomToken, formatPhone, showAnswer, RSVP_SITE };
 
 /* The link that opens one form directly, past the chooser. */
 export const formLink = slug => `${RSVP_SITE}/form/${slug}`;
@@ -40,7 +40,7 @@ export async function fetchForms() {
   return { rows: data || [], missing: false };
 }
 
-export async function createForm(owner, { title, description, fields, notify = [] }) {
+export async function createForm(owner, { title, description, fields, notify = [], look = 'plain' }) {
   const row = {
     owner: owner || null,
     title: String(title || '').trim().slice(0, LIMITS.title),
@@ -48,6 +48,8 @@ export async function createForm(owner, { title, description, fields, notify = [
     fields: cleanFields(fields),
     notify,
     status: 'open',
+    /* Left off when plain, so forms still save where the look column has not been added. */
+    ...(cleanLook(look) !== 'plain' ? { look: cleanLook(look) } : {}),
   };
   /* Its name as the link; a name already taken gets a short code after it. */
   const base = slugFrom(row.title);
@@ -61,6 +63,7 @@ export async function createForm(owner, { title, description, fields, notify = [
 export async function updateForm(id, patch) {
   const row = { ...patch, updated_at: new Date().toISOString() };
   if ('fields' in row) row.fields = cleanFields(row.fields);
+  if ('look' in row) row.look = cleanLook(row.look);
   if ('title' in row) row.title = String(row.title || '').trim().slice(0, LIMITS.title);
   if ('description' in row) row.description = String(row.description || '').trim().slice(0, LIMITS.description) || null;
   return supabase.from('rsvp_forms').update(row).eq('id', id).select().single();
@@ -143,7 +146,7 @@ export function responsesCsv(form, rows) {
   const head = ['Submitted', ...fields.map(f => f.label)];
   const lines = rows.map(r => [
     new Date(r.created_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
-    ...fields.map(f => r.answers?.[f.id] ?? ''),
+    ...fields.map(f => showAnswer(f, r.answers?.[f.id] ?? '')),
   ]);
   return [head, ...lines].map(l => l.map(csvCell).join(',')).join('\n');
 }
