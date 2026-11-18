@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { P, Icon } from '../../lib/icons';
-import { cleanFields, validateAnswers, summarize, visibleFields, showAnswer } from '../../../supabase/functions/_shared/rsvpForms.ts';
+import { cleanFields, validateAnswers, summarize, visibleFields, showAnswer, optionsFor } from '../../../supabase/functions/_shared/rsvpForms.ts';
 import './rsvp.css';
 import './christmas.css';
 
@@ -37,14 +37,18 @@ function inputProps(f) {
 /* What a question's box shows before anything is typed, where a hint helps. */
 const HINTS = { email: 'you@email.com', phone: '(000) 000-0000', address: 'Street, city, state, ZIP' };
 
-/* The next few days a date question allows (its Sundays, say), to pick from rather than type. */
-function upcoming(days, n = 8) {
+/* A date question limited to a few weekdays or days is picked from, not typed. */
+const pickedDay = f => f.type === 'date' && !!(f.days?.length || f.dates?.length);
+
+/* The next few days a date question allows (its Sundays, say), and any days it adds that are still to come (Christmas Eve). */
+function upcoming(f, n = 8) {
   const out = [], now = new Date();
-  for (let i = 0; out.length < n && i < 70; i++) {
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  for (let i = 0; f.days?.length && out.length < n && i < 70; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    if (days.includes(d.getDay())) out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    if (f.days.includes(d.getDay())) out.push(ymd(d));
   }
-  return out;
+  return [...new Set([...out, ...(f.dates || []).filter(d => d >= ymd(now))])].sort();
 }
 
 /* A typed date kept as MM/DD/YYYY: the slashes go in by themselves. */
@@ -57,11 +61,11 @@ const typedDate = s => {
  * One question's answer, in either look (`ns` is the look's class prefix): buttons for a
  * choice, and for a date limited to a few weekdays; a box for anything typed.
  */
-function Answer({ f, ns, value, err, last, onChange, onPick, ariaLabel, placeholder }) {
+function Answer({ f, ns, value, options, err, last, onChange, onPick, ariaLabel, placeholder }) {
   const id = `rf-${f.id}`;
   const described = err ? `${id}-err` : undefined;
-  const picks = f.type === 'choice' ? (f.options || []).map(o => [o, o])
-    : f.type === 'date' && f.days?.length ? upcoming(f.days).map(d => [d, showAnswer(f, d).replace(/, \d{4}$/, '')])
+  const picks = f.type === 'choice' ? (options || f.options || []).map(o => [o, o])
+    : pickedDay(f) ? upcoming(f).map(d => [d, showAnswer(f, d).replace(/, \d{4}$/, '')])
     : null;
   if (picks) {
     return (
@@ -153,9 +157,23 @@ export default function PublicForm({ form: given = null, onBack }) {
 
   const goTo = i => { moved.current = true; setStep(i); };
 
+  /*
+   * A choice whose options change with the day picked (Christmas Eve's one service) keeps up
+   * with it: an answer the new day doesn't offer goes, and a day with one option has it picked.
+   */
+  const settle = vs => {
+    for (const f of fields) {
+      if (!f.onDays) continue;
+      const opts = optionsFor(f, vs);
+      if (!opts.includes(vs[f.id])) vs[f.id] = opts.length === 1 ? opts[0] : '';
+    }
+    return vs;
+  };
+
   const set = (id, v) => {
-    setValues(vs => ({ ...vs, [id]: v }));
-    if (errors[id]) setErrors(es => { const n = { ...es }; delete n[id]; return n; });
+    setValues(vs => settle({ ...vs, [id]: v }));
+    const cleared = [id, ...fields.filter(f => f.onDays?.field === id).map(f => f.id)];
+    if (cleared.some(k => errors[k])) setErrors(es => { const n = { ...es }; cleared.forEach(k => delete n[k]); return n; });
   };
 
   /* A page that is a single choice moves on as soon as it is made, as the visit form does. */
@@ -286,11 +304,11 @@ export default function PublicForm({ form: given = null, onBack }) {
                   <div className={`xm-inputs${page.name ? ' two' : ''}`}>
                     {page.fields.map(f => (
                       <div className="xm-sub" key={f.id}>
-                        {page.group && f.type !== 'choice' && !(f.type === 'date' && f.days?.length)
+                        {page.group && f.type !== 'choice' && !pickedDay(f)
                           && <label className="xm-sub-label" htmlFor={`rf-${f.id}`}>{f.label}</label>}
-                        {page.group && (f.type === 'choice' || (f.type === 'date' && f.days?.length))
+                        {page.group && (f.type === 'choice' || pickedDay(f))
                           && <p className="xm-sub-label">{f.label}</p>}
-                        <Answer f={f} ns="xm" value={values[f.id]} err={errors[f.id]} last={last}
+                        <Answer f={f} ns="xm" value={values[f.id]} options={optionsFor(f, values)} err={errors[f.id]} last={last}
                           onChange={v => set(f.id, v)} onPick={v => pick(page, f, v)}
                           ariaLabel={page.name ? f.label : undefined}
                           placeholder={page.name ? f.label : HINTS[f.key] || HINTS[f.type]} />
@@ -361,7 +379,7 @@ export default function PublicForm({ form: given = null, onBack }) {
                 <label className="rsvp-label" htmlFor={id}>
                   {f.label}{!f.required && <span className="rsvp-optional"> (optional)</span>}
                 </label>
-                <Answer f={f} ns="rsvp" value={values[f.id]} err={err} onChange={v => set(f.id, v)} onPick={v => set(f.id, v)}
+                <Answer f={f} ns="rsvp" value={values[f.id]} options={optionsFor(f, values)} err={err} onChange={v => set(f.id, v)} onPick={v => set(f.id, v)}
                   placeholder={HINTS[f.key]} />
                 {err && <p className="rsvp-field-error" id={`${id}-err`}>{err}</p>}
               </div>

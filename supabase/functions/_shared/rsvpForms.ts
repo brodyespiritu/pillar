@@ -16,11 +16,13 @@ export type FormField = {
   options?: string[];                      // choice: what can be picked
   when?: 'future' | 'past';                // date: only dates to come, or only ones gone by (a birthday)
   days?: number[];                         // date: only these weekdays, 0 being Sunday
+  dates?: string[];                        // date: these days as well, whatever the weekday (Christmas Eve)
+  onDays?: { field: string; options: Record<string, string[]> };  // choice: other options on these days of an earlier date
   showIf?: { field: string; is: string };  // asked only when an earlier choice was answered this way
   group?: string;                          // questions sharing a group are asked together, under it
 };
 
-export const LIMITS = { fields: 20, label: 80, title: 120, description: 600, options: 12, option: 60 };
+export const LIMITS = { fields: 20, label: 80, title: 120, description: 600, options: 12, option: 60, dates: 12 };
 
 export const FIELD_TYPES: Record<FieldType, { name: string; max: number }> = {
   text:     { name: 'Short answer', max: 200 },
@@ -60,6 +62,8 @@ export function randomToken(length = 10) {
 }
 
 const oneLine = (s: unknown) => String(s ?? '').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
+const cleanOptions = (raw: unknown) => [...new Set((Array.isArray(raw) ? raw : [])
+  .map((o: unknown) => oneLine(o).slice(0, LIMITS.option)).filter(Boolean))].slice(0, LIMITS.options);
 
 /*
  * A form's fields as staff saved them, made safe to render and to check against:
@@ -78,14 +82,26 @@ export function cleanFields(raw: unknown): FormField[] {
     const key = KEYS.has(f?.key) ? f.key as FieldKey : undefined;
     const field: FormField = { id, type, label, required: f?.required === true, ...(key ? { key } : {}) };
     if (type === 'choice') {
-      field.options = [...new Set((Array.isArray(f?.options) ? f.options : [])
-        .map((o: unknown) => oneLine(o).slice(0, LIMITS.option)).filter(Boolean))].slice(0, LIMITS.options);
+      field.options = cleanOptions(f?.options);
+      /* Only on a date asked before it: Christmas Eve's one service in place of Sunday's two, say. */
+      const on = String(f?.onDays?.field ?? ''), by = f?.onDays?.options;
+      if (on && by && typeof by === 'object' && out.some(x => x.id === on && x.type === 'date')) {
+        const options: Record<string, string[]> = {};
+        for (const [d, list] of Object.entries(by).slice(0, LIMITS.dates)) {
+          const day = parseDay(d), opts = cleanOptions(list);
+          if (day && opts.length) options[day] = opts;
+        }
+        if (Object.keys(options).length) field.onDays = { field: on, options };
+      }
     }
     if (type === 'date') {
       if (f?.when === 'future' || f?.when === 'past') field.when = f.when;
       const days = [...new Set((Array.isArray(f?.days) ? f.days : []).map(Number))]
         .filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
       if (days.length) field.days = days;
+      const dates = [...new Set((Array.isArray(f?.dates) ? f.dates : []).map(parseDay).filter(Boolean) as string[])]
+        .sort().slice(0, LIMITS.dates);
+      if (dates.length) field.dates = dates;
     }
     const group = oneLine(f?.group).slice(0, LIMITS.label);
     if (group) field.group = group;
@@ -107,6 +123,13 @@ export function visibleFields(fields: FormField[], raw: unknown): FormField[] {
     if (shown) asked.add(f.id);
     return shown;
   });
+}
+
+/* What a choice offers, given the answers so far: its own options, or the ones for the day picked on its date. */
+export function optionsFor(f: FormField, raw: unknown): string[] {
+  const input = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {};
+  const day = f.onDays ? parseDay(input[f.onDays.field]) : null;
+  return (day && f.onDays?.options[day]) || f.options || [];
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -184,15 +207,18 @@ export function validateAnswers(fields: FormField[], raw: unknown) {
       if (!/^\d{1,3}$/.test(v)) { errors[f.id] = 'Please enter a whole number.'; continue; }
       v = String(Number(v));
     } else if (f.type === 'choice') {
-      const pick = (f.options || []).find(o => o.toLowerCase() === v.toLowerCase());
+      const pick = optionsFor(f, input).find(o => o.toLowerCase() === v.toLowerCase());
       if (!pick) { errors[f.id] = 'Please choose one.'; continue; }
       v = pick;
     } else if (f.type === 'date') {
       const day = parseDay(v);
       if (!day) { errors[f.id] = 'Please enter the date as MM/DD/YYYY.'; continue; }
       const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-      if (f.days?.length && !f.days.includes(weekday)) {
-        errors[f.id] = `Please pick a ${f.days.map(d => WEEKDAYS[d]).join(' or ')}.`; continue;
+      /* Limited to some weekdays, some days, or both: any one of them. */
+      if ((f.days?.length || f.dates?.length) && !f.days?.includes(weekday) && !f.dates?.includes(day)) {
+        errors[f.id] = f.dates?.length ? 'Please pick one of the days given.'
+          : `Please pick a ${f.days!.map(d => WEEKDAYS[d]).join(' or ')}.`;
+        continue;
       }
       /* A day's leeway either way: the browser and the server need not agree on the date. */
       if (f.when === 'future' && day < dayOffset(-1)) { errors[f.id] = 'Please pick a date that has not passed.'; continue; }

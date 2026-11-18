@@ -4,7 +4,8 @@
 -- The same questions as First Baptist New Orleans' "Plan Your Visit" (user,
 -- 2026-11-18), in the Christmas look, less gender ("Remove male or female
 -- gender"): name, email, phone, address and birthday; other adults coming (their
--- names); kids by age group; which Sunday and which service; from out of town,
+-- names); kids by age group; which day (a Sunday, or Christmas Eve at 5:00 PM;
+-- the 27th has the 10:30 only) and which service; from out of town,
 -- and where from; any questions.
 --
 -- Safe to run more than once: it adds the look column if it is missing, and a
@@ -131,10 +132,13 @@ values (
   {
     "id": "sd",
     "type": "date",
-    "label": "Which Sunday?",
+    "label": "Which day?",
     "required": true,
     "days": [
       0
+    ],
+    "dates": [
+      "2026-12-24"
     ],
     "when": "future",
     "group": "When do you plan to visit?"
@@ -148,6 +152,13 @@ values (
       "8:30 AM",
       "10:30 AM"
     ],
+    "onDays": {
+      "field": "sd",
+      "options": {
+        "2026-12-24": ["5:00 PM"],
+        "2026-12-27": ["10:30 AM"]
+      }
+    },
     "group": "When do you plan to visit?"
   },
   {
