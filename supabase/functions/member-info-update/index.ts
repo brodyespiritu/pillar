@@ -27,11 +27,16 @@
 // gets a question that looks the same and can't be passed, so the page never says who is in the directory. Three
 // wrong answers in a month pause the number (they're asked to call the church office), so with one question no one
 // can work through the choices.
+//
+// Speed (user, 2026-12-08: "when user hits send or submit, it takes a long time"): each database call from here is
+// about 0.15 s, so the calls that don't wait on each other go together (the on/off switch is read alongside each
+// step's first call), and the audit trail is written after the reply. Right answer: 5 rounds, not 8; Submit: 3, not 4.
 
 import { parseContact, type Contact } from '../_shared/memberContact.ts';
 import { macHex, randomToken, sha256Hex } from '../_shared/memberCrypto.ts';
 import {
-  adminClient, breakerOpen, clientIp, floor, json, loadConfig, logEvent, memberKeys, preflight, rateHit, type Admin, type AuthConfig,
+  adminClient, background, breakerOpen, clientIp, floor, json, loadConfig, logEvent, memberKeys, preflight, rateHit, type Admin,
+  type AuthConfig,
 } from '../_shared/memberAuthServer.ts';
 import { cleanValues, NOTE_MAX, photoOk } from '../_shared/infoUpdate.ts';
 import { answersMatch, fakeQuestions, forPage, nameChoices, nameLabels, questionsFor, type Facts } from '../_shared/infoQuestions.ts';
@@ -59,34 +64,37 @@ const wrongBuckets = (contactId: string) => [
   { bucket: 'info-wrong-contact-30d', key: contactId, limit: 3, window_seconds: 30 * DAY },
 ];
 
+type Ctx = { started: number; admin: Admin; cfgP: Promise<AuthConfig | null>; ipId: string };
+const isOn = (cfg: AuthConfig | null) => !!cfg && cfg.info_update_enabled === true;
+const unavailable = (started: number) => floor(started, REPLY_FLOOR_MS, json({ error_code: 'unavailable', error: MSG.off }, 503));
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return preflight();
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   const started = Date.now();
   const admin = adminClient();
-  const keys = await memberKeys();
-  const cfg = await loadConfig(admin);
-  const body = await req.json().catch(() => ({}));
+  /* read alongside each step's first database call rather than before it; every step checks it before answering */
+  const cfgP = loadConfig(admin);
+  const [keys, body] = await Promise.all([memberKeys(), req.json().catch(() => ({}))]);
   const action = String(body?.action || '');
-
   /* on only once member-info-update.sql has added the switch (it starts on) */
-  if (!cfg || !keys || cfg.info_update_enabled !== true) {
-    return floor(started, REPLY_FLOOR_MS, json({ error_code: 'unavailable', error: MSG.off }, 503));
-  }
-  const ipId = await macHex(keys.ip, clientIp(req));
+  if (!keys) { await cfgP; return unavailable(started); }
+  const ctx: Ctx = { started, admin, cfgP, ipId: await macHex(keys.ip, clientIp(req)) };
 
   try {
-    if (action === 'submit') return await submit(started, admin, ipId, body);
+    if (action === 'submit') return await submit(ctx, body);
     const contact = parseContact(body?.phone, 'phone');
-    if (!contact) {
-      return floor(started, REPLY_FLOOR_MS, json({ error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' }, 400));
+    if (!contact || !['start', 'questions', 'answer'].includes(action)) {
+      if (!isOn(await cfgP)) return unavailable(started);
+      return contact ? json({ error: 'Unknown action.' }, 400)
+        : floor(started, REPLY_FLOOR_MS, json({ error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' }, 400));
     }
-    if (action === 'start') return await start(started, admin, keys, contact, ipId);
-    if (action === 'questions') return await questions(started, admin, keys, contact, ipId, String(body?.name ?? ''));
-    if (action === 'answer') return await answer(started, admin, keys, cfg, contact, ipId, String(body?.name ?? ''), body?.answers);
-    return json({ error: 'Unknown action.' }, 400);
+    if (action === 'start') return await start(ctx, keys, contact);
+    if (action === 'questions') return await questions(ctx, keys, contact, String(body?.name ?? ''));
+    return await answer(ctx, keys, contact, String(body?.name ?? ''), body?.answers);
   } catch (e) {
-    await logEvent(admin, { event: 'info_error', ipId, outcome: (e as Error)?.message ?? 'error' });
+    if (!isOn(await cfgP)) return unavailable(started);
+    background(logEvent(admin, { event: 'info_error', ipId: ctx.ipId, outcome: (e as Error)?.message ?? 'error' }));
     return floor(started, FAIL_FLOOR_MS, busy());
   }
 });
@@ -120,71 +128,77 @@ async function questionsOf(keys: MemberKeys, contact: Contact, n: OnNumber, name
 }
 
 // ── 1. Their number → the first dropdown ──────────────────────────────────────
-async function start(started: number, admin: Admin, keys: MemberKeys, contact: Contact, ipId: string) {
+async function start({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, contact: Contact) {
   const contactId = await macHex(keys.contact, contact.key);
-  const refused = await rateHit(admin, [
+  /* the limits and the lookup go together; a refused lookup is thrown away */
+  const [cfg, refused, n] = await Promise.all([cfgP, rateHit(admin, [
     { bucket: 'info-start-contact-1h', key: contactId, limit: 20,  window_seconds: 3600 },
     { bucket: 'info-start-ip-10m',     key: ipId,      limit: 30,  window_seconds: 600 },
     { bucket: 'info-start-ip-1d',      key: ipId,      limit: 200, window_seconds: DAY },
     { bucket: 'info-start-all-1h',     key: 'all',     limit: 2000, window_seconds: 3600 },
-  ]);
+  ]), onNumber(admin, keys, contact)]);
+  if (!isOn(cfg)) return unavailable(started);
   if (refused) {
-    await logEvent(admin, { event: 'info_start_rate_limited', contactId, ipId, outcome: refused });
+    background(logEvent(admin, { event: 'info_start_rate_limited', contactId, ipId, outcome: refused }));
     return floor(started, REPLY_FLOOR_MS, json({ error_code: 'too_many_requests', error: MSG.network, retry_after: 600 }, 429));
   }
-  if (Math.random() < 0.05) { await admin.rpc('app_auth_purge'); await admin.rpc('app_info_update_purge'); }
-  const n = await onNumber(admin, keys, contact);
-  await logEvent(admin, { event: 'info_start', contactId, ipId });
+  if (Math.random() < 0.05) background(admin.rpc('app_auth_purge').then(() => admin.rpc('app_info_update_purge')));
+  background(logEvent(admin, { event: 'info_start', contactId, ipId }));
   return floor(started, REPLY_FLOOR_MS, json({ names: n.names }));
 }
 
-// ── 2. The questions for the name they picked ─────────────────────────────────
-async function questions(started: number, admin: Admin, keys: MemberKeys, contact: Contact, ipId: string, name: string) {
-  const refused = await rateHit(admin, [
+// ── 2. The question for the name they picked ──────────────────────────────────
+async function questions({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, contact: Contact, name: string) {
+  const [cfg, refused, n] = await Promise.all([cfgP, rateHit(admin, [
     { bucket: 'info-questions-ip-10m', key: ipId, limit: 60, window_seconds: 600 },
     { bucket: 'info-questions-ip-1d',  key: ipId, limit: 400, window_seconds: DAY },
-  ]);
+  ]), onNumber(admin, keys, contact)]);
+  if (!isOn(cfg)) return unavailable(started);
   if (refused) return floor(started, REPLY_FLOOR_MS, json({ error_code: 'too_many_requests', error: MSG.network, retry_after: 600 }, 429));
-  const n = await onNumber(admin, keys, contact);
   if (!n.names.some((x) => x.toLowerCase() === name.toLowerCase())) return floor(started, REPLY_FLOOR_MS, startOver());
   const { qs } = await questionsOf(keys, contact, n, name);
   return floor(started, REPLY_FLOOR_MS, json({ questions: forPage(qs) }));
 }
 
-// ── 3. Their answers ──────────────────────────────────────────────────────────
-async function answer(started: number, admin: Admin, keys: MemberKeys, cfg: AuthConfig, contact: Contact, ipId: string,
-  name: string, answers: unknown) {
-  if (breakerOpen(cfg)) return floor(started, FAIL_FLOOR_MS, busy());
-  const refused = await rateHit(admin, [
-    { bucket: 'info-answer-ip-10m', key: ipId, limit: 30,  window_seconds: 600 },
-    { bucket: 'info-answer-ip-1d',  key: ipId, limit: 100, window_seconds: DAY },
+// ── 3. Their answer ───────────────────────────────────────────────────────────
+async function answer({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, contact: Contact, name: string, answers: unknown) {
+  const contactId = await macHex(keys.contact, contact.key);
+  const wrong = wrongBuckets(contactId);
+  /* the switch, this network's limit, the number's wrong answers so far and who is on it, all at once */
+  const [cfg, refused, full, n] = await Promise.all([
+    cfgP,
+    rateHit(admin, [
+      { bucket: 'info-answer-ip-10m', key: ipId, limit: 30,  window_seconds: 600 },
+      { bucket: 'info-answer-ip-1d',  key: ipId, limit: 100, window_seconds: DAY },
+    ]),
+    admin.rpc('app_info_rate_check', { p_hits: wrong }).then(({ data, error }) => { if (error) throw new Error('rate check'); return data; }),
+    onNumber(admin, keys, contact),
   ]);
+  if (!isOn(cfg)) return unavailable(started);
+  if (breakerOpen(cfg!)) return floor(started, FAIL_FLOOR_MS, busy());
   if (refused) return floor(started, FAIL_FLOOR_MS, json({ error_code: 'too_many_attempts', error: MSG.network }, 429));
-
-  const n = await onNumber(admin, keys, contact);
-  const wrong = wrongBuckets(n.contactId);
-  const { data: full, error: lErr } = await admin.rpc('app_info_rate_check', { p_hits: wrong });
-  if (lErr) throw new Error('rate check');
   if (full) {
-    await logEvent(admin, { event: 'info_answer_locked', contactId: n.contactId, ipId, outcome: String(full) });
+    background(logEvent(admin, { event: 'info_answer_locked', contactId, ipId, outcome: String(full) }));
     return floor(started, FAIL_FLOOR_MS, locked());
   }
   if (!n.names.some((x) => x.toLowerCase() === name.toLowerCase())) return floor(started, FAIL_FLOOR_MS, startOver());
 
   const { person, qs } = await questionsOf(keys, contact, n, name);
-  if (person && answersMatch(qs, answers)) return await open(admin, person.memberId, n.contactId, ipId);
+  if (person && answersMatch(qs, answers)) return await open(admin, person.memberId, contactId, ipId);
 
   // wrong: counted for this number, and toward the breaker app sign-in shares
-  await rateHit(admin, wrong);
-  const tripped = await rateHit(admin, [
-    { bucket: 'verify-fail-1h', key: 'all', limit: cfg.breaker_fails_hour, window_seconds: 3600 },
-    { bucket: 'verify-fail-1d', key: 'all', limit: cfg.breaker_fails_day, window_seconds: DAY },
+  const [, tripped] = await Promise.all([
+    rateHit(admin, wrong),
+    rateHit(admin, [
+      { bucket: 'verify-fail-1h', key: 'all', limit: cfg!.breaker_fails_hour, window_seconds: 3600 },
+      { bucket: 'verify-fail-1d', key: 'all', limit: cfg!.breaker_fails_day, window_seconds: DAY },
+    ]),
   ]);
   if (tripped) {
     await admin.rpc('app_breaker_open', { p_minutes: 60 });
-    await logEvent(admin, { event: 'breaker_open', outcome: tripped });
+    background(logEvent(admin, { event: 'breaker_open', outcome: tripped }));
   }
-  await logEvent(admin, { event: 'info_answer_wrong', contactId: n.contactId, ipId });
+  background(logEvent(admin, { event: 'info_answer_wrong', contactId, ipId }));
   const { data: nowFull } = await admin.rpc('app_info_rate_check', { p_hits: wrong });
   return floor(started, FAIL_FLOOR_MS, nowFull ? locked() : json({ error_code: 'wrong_answer', error: MSG.wrong }, 400));
 }
@@ -199,19 +213,23 @@ async function open(admin: Admin, memberId: string, contactId: string, ipId: str
   if (error || made !== true) throw new Error('session');
   const { data: profile, error: pErr } = await admin.rpc('app_info_profile', { p_token_hash: hash });
   if (pErr || !profile) throw new Error('profile');
-  await logEvent(admin, { event: 'info_opened', contactId, ipId, memberId });
+  background(logEvent(admin, { event: 'info_opened', contactId, ipId, memberId }));
   return json({ status: 'ready', session, profile, expires_in: SESSION_TTL_SECONDS });
 }
 
 // ── 4. Their changes ──────────────────────────────────────────────────────────
-async function submit(started: number, admin: Admin, ipId: string, body: Record<string, unknown>) {
+async function submit({ started, admin, cfgP, ipId }: Ctx, body: Record<string, unknown>) {
   const session = String(body?.session ?? '');
-  if (session.length < 32 || session.length > 64) return floor(started, FAIL_FLOOR_MS, sessionExpired());
+  if (session.length < 32 || session.length > 64) {
+    if (!isOn(await cfgP)) return unavailable(started);
+    return floor(started, FAIL_FLOOR_MS, sessionExpired());
+  }
   const hash = await sha256Hex(session);
-  const refused = await rateHit(admin, [
+  const [cfg, refused] = await Promise.all([cfgP, rateHit(admin, [
     { bucket: 'info-submit-ip-10m',     key: ipId, limit: 30, window_seconds: 600 },
     { bucket: 'info-submit-session-1h', key: hash, limit: 10, window_seconds: 3600 },
-  ]);
+  ])]);
+  if (!isOn(cfg)) return unavailable(started);
   if (refused) return floor(started, FAIL_FLOOR_MS, json({ error_code: 'too_many_attempts', error: 'Too many tries. Please wait a few minutes.' }, 429));
 
   const { values, errors } = cleanValues(body?.values);
@@ -227,6 +245,6 @@ async function submit(started: number, admin: Admin, ipId: string, body: Record<
   if (error) throw new Error('submit');
   const status = (data as { status?: string } | null)?.status;
   if (status === 'session' || !status) return floor(started, FAIL_FLOOR_MS, sessionExpired());
-  await logEvent(admin, { event: `info_${status}`, ipId });
+  background(logEvent(admin, { event: `info_${status}`, ipId }));
   return json({ status });
 }

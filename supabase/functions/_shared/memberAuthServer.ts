@@ -43,7 +43,9 @@ const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-export const preflight = () => new Response('ok', { headers: cors });
+/* the browser asks this before every call; Max-Age lets it remember the answer (Chrome for 2 hours, Safari for 10
+   minutes), so it isn't an extra trip on each tap (user, 2026-12-08: "it takes a long time") */
+export const preflight = () => new Response('ok', { headers: { ...cors, 'Access-Control-Max-Age': '86400' } });
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,

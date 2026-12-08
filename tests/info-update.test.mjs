@@ -241,6 +241,11 @@ await t('the function texts nothing, keeps its choices apart from app sign-in, a
   assert.match(fn, /bucket: 'info-wrong-contact-30d', key: contactId, limit: 3,/, 'three wrong answers in a month, fewer than any dropdown’s wrong choices');
   assert.doesNotMatch(fn, /from\('church_members'\)/);
   assert.match(fn, /--no-verify-jwt/);
+  /* speed (user: "it takes a long time"): the audit trail is written after the reply, and the browser remembers its
+     pre-check instead of asking before every tap */
+  assert.doesNotMatch(fn, /await logEvent/);
+  assert.match(fn, /const cfgP = loadConfig\(admin\);/, 'the on/off switch is read alongside each step’s first call');
+  assert.match(read('supabase/functions/_shared/memberAuthServer.ts'), /preflight = \(\) => new Response\('ok', \{ headers: \{ \.\.\.cors, 'Access-Control-Max-Age': '86400' \} \}\)/);
   const sql = read('supabase/member-info-update.sql');
   assert.match(sql, /function public\.app_info_question_facts/);
   assert.doesNotMatch(sql.slice(sql.indexOf('function public.app_info_question_facts'), sql.indexOf('function public.app_info_rate_check')), /deacon/i);

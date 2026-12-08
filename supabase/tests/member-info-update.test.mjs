@@ -169,7 +169,9 @@ ok(!sInactive.json.names.includes('Tim'), 'an inactive record is never offered')
 ok(sMember.ms >= 590 && sStranger.ms >= 590, 'every reply takes at least the floor');
 r = await info({ action: 'start', phone: '706.312.0999' }, '198.51.100.4');
 ok(r.json.names.join() === sStranger.json.names.join(), 'asking again shows the same names');
+await settle();   // the audit trail is written after the reply
 const events = JSON.stringify((await db.query(`select * from member_auth_events`)).rows);
+ok(/info_start/.test(events), 'each look-up is in the audit trail');
 ok(!/7063120|alice|example\.com/i.test(events), 'the audit trail holds no numbers or names');
 
 // ── Before we begin ──────────────────────────────────────────────────────────
@@ -353,6 +355,10 @@ await db.query(`update member_update_sessions set expires_at = now() - interval 
 r = await info({ action: 'submit', session: john.session, values: { address: '5 Elm St' } });
 ok(r.status === 400 && r.json.error_code === 'session_expired', 'after an hour the visit is over');
 
+await settle();
+const kinds = (await db.query(`select event, count(*)::int n from member_auth_events where event like 'info_%' group by event order by event`)).rows;
+ok(['info_answer_wrong', 'info_opened', 'info_saved', 'info_start', 'info_withdrawn'].every((k) => kinds.some((x) => x.event === k)),
+  'every step still lands in the audit trail, after its reply', JSON.stringify(kinds));
 ok(sent.length === 0, 'nothing was ever texted', JSON.stringify(sent));
 
 console.log(`\n${pass} passed, ${fail} failed`);
