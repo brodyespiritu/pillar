@@ -9,6 +9,13 @@
  * birthday month (all twelve). Never their deacon. With one question, the function pauses a number after three
  * wrong answers in a month, so no one can work through the choices.
  *
+ * A number the church doesn't have (user, 2026-12-08: "If someone types in a phone number that we don't have, ask
+ * them their name ... ask questions about their family (if they have) (If not, then their account like DOB), to get
+ * them into their profile to set up a phone number"): they type their first and last name, then answer TWO
+ * questions, since a name is easier to know than a number: someone in their family and their birthday month or
+ * street, or, with no family on file, their birthday month and year. A name that isn't anyone's, or that two people
+ * share, gets questions that look the same and can't be passed.
+ *
  * Every list is built the same way every time for a number and a name (from a seed the function makes with an HMAC
  * of the number), so asking again shows the same choices and retrying teaches nothing. A number that isn't on file,
  * or a name that isn't the person's, gets a question that looks just the same and can't be passed. The wrong choices
@@ -23,13 +30,14 @@ export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', '
   'October', 'November', 'December'];
 
 export type Facts = { name: string | null; address: string | null; birthday: string | null; family: string[] | null };
-export type QuestionId = 'family' | 'street' | 'month';
+export type QuestionId = 'family' | 'street' | 'month' | 'year';
 export type Question = { id: QuestionId; label: string; options: string[]; answer: string | null };
 
 export const LABELS: Record<QuestionId, string> = {
   family: 'Which of these is someone in your family?',
   street: 'What street do you live on?',
   month: 'What month is your birthday?',
+  year: 'What year were you born?',
 };
 /** Choices in the family and street dropdowns: the right one and seven that look like it. */
 export const CHOICES = 8;
@@ -240,6 +248,15 @@ function monthQuestion(born: string | null): Question {
   return { id: 'month', label: LABELS.month, options: [...MONTHS], answer: born ? MONTHS[Number(born.slice(5, 7)) - 1] : null };
 }
 
+/** Eight years around theirs, the real one anywhere among them, so its place says nothing. */
+function yearQuestion(r: () => number, born: string | null): Question {
+  const year = born ? Number(born.slice(0, 4)) : 1935 + Math.floor(r() * 69);
+  const at = Math.floor(r() * CHOICES);
+  const step = 1 + Math.floor(r() * 2);
+  const options = Array.from({ length: CHOICES }, (_, i) => String(year + (i - at) * step));
+  return { id: 'year', label: LABELS.year, options, answer: born ? String(year) : null };
+}
+
 const KINDS: QuestionId[] = ['family', 'street', 'month'];
 
 /** A question that looks like anyone's and matches no one: a number not on file, a name that isn't theirs, or too little on file to ask. */
@@ -262,6 +279,55 @@ export function questionsFor(f: Facts | null, seed: string): Question[] {
   const id = pickOne(r, can);
   if (id === 'family') return [familyQuestion(r, pickOne(r, family), [own, ...family])];
   return [id === 'street' ? streetQuestion(r, street) : monthQuestion(born)];
+}
+
+// ── Found by name (a number the church doesn't have) ──────────────────────────
+const SUFFIXES_OF_NAMES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
+/** "o'neal", "smith", "jones" from "Mrs. Mary O'Neal Smith-Jones Jr.": lower case, no titles or Jr./Sr. */
+export function nameWords(name: unknown): string[] {
+  return squash(name).toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9]+/)
+    .filter((w) => w && !TITLES.test(w) && !SUFFIXES_OF_NAMES.has(w));
+}
+/** Whether a record's name is the one they typed: the same first name, and every word of the last name in it. */
+export function sameName(first: unknown, last: unknown, recordName: unknown): boolean {
+  const f = nameWords(first)[0];
+  const l = nameWords(last);
+  const rec = nameWords(recordName);
+  return !!f && l.length > 0 && rec[0] === f && l.every((w) => rec.slice(1).includes(w));
+}
+/** The name as one key ("mary smith jones"): the seed for its questions and the count of its wrong answers. */
+export const nameKey = (first: unknown, last: unknown) => [nameWords(first)[0] || '', ...nameWords(last)].join(' ').trim();
+
+type Pair = [QuestionId, QuestionId];
+const NAME_FAKE_PLANS: Pair[] = [['family', 'month'], ['family', 'street'], ['family', 'month'], ['month', 'year']];
+const build = (r: () => number, id: QuestionId, own: string, family: string[], street: Street | null, born: string | null) =>
+  id === 'family' ? familyQuestion(r, family.length ? pickOne(r, family) : null, family.length ? [own, ...family] : [])
+  : id === 'street' ? streetQuestion(r, street)
+  : id === 'month' ? monthQuestion(born)
+  : yearQuestion(r, born);
+
+/** Two questions that look like anyone's and match no one: a name that isn't anyone's, or that two people share. */
+export function fakeNameQuestions(seed: string): Question[] {
+  const r = rngFrom(`fake-name:${seed}`);
+  return pickOne(r, NAME_FAKE_PLANS).map((id) => build(r, id, '', [], null, null));
+}
+
+/** Two questions for someone found by name: their family and their birthday month or street, or with no family on
+    file, their birthday month and year. Too little on file → questions nothing passes (they call the office). */
+export function nameQuestionsFor(f: Facts | null, seed: string): Question[] {
+  if (!f) return fakeNameQuestions(seed);
+  const r = rngFrom(`name:${seed}`);
+  const own = firstName(f.name);
+  const family = [...new Set((f.family || []).map(firstName).filter((n) => n && low(n) !== low(own)))].sort();
+  const street = streetOf(f.address);
+  const born = birthdayIso(f.birthday);
+  let plan: Pair | null = null;
+  if (family.length) {
+    const second = (['month', 'street'] as QuestionId[]).filter((id) => id === 'month' ? !!born : !!street);
+    if (second.length) plan = ['family', pickOne(r, second)];
+  } else if (born) plan = ['month', 'year'];
+  if (!plan) return fakeNameQuestions(seed);
+  return plan.map((id) => build(r, id, own, family, street, born));
 }
 
 /** The first dropdown: the first names of the people on the number among lookalikes, in A–Z order. */

@@ -11,6 +11,8 @@ export const world = {
 };
 
 const sigCache = new Map();
+/** For tests that swap a function's version mid-run (as PostgREST reloads its schema cache). */
+export const forgetSignatures = () => sigCache.clear();
 async function signature(name) {
   if (sigCache.has(name)) return sigCache.get(name);
   const r = await world.db.query(

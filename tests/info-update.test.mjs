@@ -111,6 +111,13 @@ await t('the page: their number, "Before we begin" in dropdowns (their name, one
   assert.doesNotMatch(page, /<select/, 'not the phone’s own picker');
   assert.match(read('src/pages/rsvp/infoupdate.css'), /\.float-list\.iu-list \{[^}]*animation: none;/, 'the list opens without sliding');
   assert.doesNotMatch(page, /one-time-code|action: 'verify'|action: 'request'/, 'no texted code');
+  /* a number the church doesn't have: their name, then two questions, and the number goes in as their mobile */
+  assert.match(page, /if \(r\.ask_name\) \{/);
+  assert.match(page, /action: 'find', phone, first, last/);
+  assert.match(page, /action: 'confirm', phone, first, last, answers/);
+  assert.match(page, />My name isn't here</);
+  assert.match(page, /Let's find <em>you<\/em>/);
+  assert.match(page, /if \(r\.via === 'name' && typed && !sameValue\('phone', p\.phone, typed\)\) fromBefore\.phone = typed;/);
   const check = page.slice(page.indexOf("step === 'check'"), page.indexOf("step === 'done'"));
   assert.ok(check.length > 200 && /<Pick/.test(check), 'the check step is found');
   assert.doesNotMatch(check, /deacon/i, 'never asks about their deacon');
@@ -144,7 +151,7 @@ await t('one question: someone in their family, their street or their birthday m
     if (q.id === 'month') assert.ok(q.answer === 'March' && q.options.join() === qz.MONTHS.join());
   }
   assert.deepStrictEqual([...seen].sort(), ['family', 'month', 'street'], 'any of the three, whichever is on file');
-  assert.deepStrictEqual(Object.keys(qz.LABELS).sort(), ['family', 'month', 'street']);
+  assert.deepStrictEqual(Object.keys(qz.LABELS).sort(), ['family', 'month', 'street', 'year'], 'the year only when found by name');
   const month = qz.questionsFor({ ...ALICE, family: [], address: null }, 'x');
   assert.deepStrictEqual(month.map((q) => q.id), ['month'], 'with only a birthday: the month');
   const familyOnly = qz.questionsFor({ ...ALICE, address: null, birthday: null }, 'x');
@@ -178,6 +185,40 @@ await t('only the right answer opens a record; a made-up name or a thin record n
   assert.strictEqual(kinds.size, 3, 'made-up questions come in each kind, like real ones');
   const thin = qz.questionsFor({ name: 'Pat Thin', address: null, birthday: null, family: [] }, 'p');
   assert.ok(thin.length === 1 && thin[0].answer === null, 'nothing on file: a question that looks the same, that nothing passes');
+});
+
+await t('found by name: two questions, family first, or their birthday month and year; never their deacon', () => {
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const qs = qz.nameQuestionsFor(ALICE, `n${i}`);
+    assert.strictEqual(qs.length, 2);
+    assert.strictEqual(qs[0].id, 'family', 'their family when they have one');
+    assert.ok(['Al', 'Kit'].includes(qs[0].answer) && qs[0].options.length === 8);
+    seen.add(qs[1].id);
+    for (const q of qs) assert.ok(q.options.includes(q.answer) && !/deacon/i.test(q.label));
+  }
+  assert.deepStrictEqual([...seen].sort(), ['month', 'street'], 'then their birthday month or street');
+  const dob = qz.nameQuestionsFor({ ...ALICE, family: [] }, 'x');
+  assert.deepStrictEqual(dob.map((q) => [q.id, q.answer]), [['month', 'March'], ['year', '1960']], 'no family: their date of birth');
+  assert.strictEqual(dob[1].options.length, 8);
+  const thin = qz.nameQuestionsFor({ ...ALICE, family: [], birthday: null }, 'x');
+  assert.ok(thin.length === 2 && thin.every((q) => q.answer === null), 'too little on file: questions nothing passes');
+  for (const seed of ['a', 'b', 'c', 'd']) {
+    const fake = qz.fakeNameQuestions(seed);
+    assert.ok(fake.length === 2 && fake.every((q) => q.answer === null && q.options.length >= 8));
+    assert.ok(!qz.answersMatch(fake, Object.fromEntries(fake.map((q) => [q.id, q.options[0]]))));
+  }
+  assert.deepStrictEqual(qz.nameQuestionsFor(ALICE, 'k'), qz.nameQuestionsFor(ALICE, 'k'), 'the same every time');
+});
+
+await t('a typed name finds a record however it is written, and only that record', () => {
+  assert.ok(qz.sameName('alice', 'ADAMS', 'Mrs. Alice Adams'));
+  assert.ok(qz.sameName(' Mary ', 'Smith-Jones', 'Mary Ann Smith Jones'));
+  assert.ok(qz.sameName('Pat', "O'Neal", 'Pat ONeal Jr.'));
+  assert.ok(!qz.sameName('Al', 'Adams', 'Alice Adams'), 'a different first name');
+  assert.ok(!qz.sameName('Alice', 'Adam', 'Alice Adams'), 'part of a last name is not enough');
+  assert.ok(!qz.sameName('Test', 'Member 3', 'Test Member 13'));
+  assert.strictEqual(qz.nameKey('Alice', 'Adams Jr.'), qz.nameKey('ALICE', ' adams '));
 });
 
 await t('the first dropdown: their name among lookalikes, never from the directory', () => {
@@ -230,6 +271,8 @@ await t('Home shows what is waiting on desktop and phone; the card is the Cares 
   assert.match(card, />Approve</);
   assert.match(card, />Decline</);
   assert.match(read('src/lib/infoUpdate.js'), /\.eq\('status', 'pending'\)/);
+  assert.match(card, /Found by name/, 'staff see when someone came in by name');
+  assert.match(read('src/lib/infoUpdate.js'), /submitted_at,via,member/);
   assert.match(read('src/lib/infoUpdate.js'), /rpc\('member_update_review'/);
 });
 
@@ -278,9 +321,23 @@ await t('fixtures: a sample member can go from number to Submit, and staff can a
   assert.strictEqual(m.email, 'test.member3@example.org');
   r = await fn({ action: 'start', phone: '(202) 555-0117' });
   assert.ok(r.data.names.includes('Test Member 17') && r.data.names.includes('Test Member 18'), 'Test Members 17 and 18 share a number');
-  for (const month of ['May', 'June']) await fn({ action: 'answer', phone: '(202) 555-0199', name: (await fn({ action: 'start', phone: '(202) 555-0199' })).data.names[0], answers: { month } });
-  r = await fn({ action: 'answer', phone: '(202) 555-0199', name: (await fn({ action: 'start', phone: '(202) 555-0199' })).data.names[0], answers: {} });
+  for (const month of ['May', 'June']) await fn({ action: 'answer', phone: '(202) 555-0105', name: 'Test', answers: { month } });
+  r = await fn({ action: 'answer', phone: '(202) 555-0105', name: 'Test', answers: {} });
   assert.strictEqual((await r.error.context.json()).error_code, 'too_many_attempts', 'three misses pause the number');
+
+  /* a number no sample record has: their name instead, two questions, and the visit says it was found by name */
+  r = await fn({ action: 'start', phone: '(706) 312-4567' });
+  assert.deepStrictEqual(r.data, { ask_name: true });
+  r = await fn({ action: 'find', phone: '(706) 312-4567', first: 'Test', last: 'Member 3' });
+  assert.deepStrictEqual(r.data.questions.map((q) => q.id), ['month', 'year'], 'no family on file: their birthday month and year');
+  const wrongName = await fn({ action: 'confirm', phone: '(706) 312-4567', first: 'Test', last: 'Member 3', answers: { month: 'April', year: '1954' } });
+  assert.strictEqual((await wrongName.error.context.json()).error_code, 'wrong_answer');
+  r = await fn({ action: 'confirm', phone: '(706) 312-4567', first: 'test', last: 'member 3', answers: { month: 'April', year: '1953' } });
+  assert.ok(r.data.status === 'ready' && r.data.via === 'name' && r.data.profile.name === 'Test Member 3');
+  r = await fn({ action: 'submit', session: r.data.session, values: { phone: '(706) 312-4567' }, photo: null, note: '' });
+  assert.strictEqual(r.data.status, 'saved');
+  const { data: byName } = await supabase.from('member_update_requests').select('*').eq('status', 'pending');
+  assert.strictEqual(byName.find((x) => x.member?.name === 'Test Member 3').via, 'name', 'Home can say it was found by name');
 });
 
 /* A member who opens the page while a set is waiting gets it filled in, and Submit sends it again: the sample sets

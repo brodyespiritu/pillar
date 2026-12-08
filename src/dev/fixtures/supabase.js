@@ -17,7 +17,9 @@
 // Everything lives in memory: a reload starts again from src/dev/fixtures/data.js.
 import { FX, FIXTURE_USER, PILLAR_FIXTURES, clone, pic, tableSeed, wait } from './data.js';
 import { cleanValues, diff, labelOf } from '../../../supabase/functions/_shared/infoUpdate.ts';
-import { answersMatch, fakeQuestions, forPage, nameChoices, nameLabels, questionsFor } from '../../../supabase/functions/_shared/infoQuestions.ts';
+import {
+  answersMatch, fakeNameQuestions, fakeQuestions, forPage, nameChoices, nameKey, nameLabels, nameQuestionsFor, questionsFor, sameName,
+} from '../../../supabase/functions/_shared/infoQuestions.ts';
 
 export { PILLAR_FIXTURES };
 
@@ -567,10 +569,12 @@ function channel(topic) {
  * function would (one, as a dropdown), from the sample record (supabase/functions/_shared/infoQuestions.ts), seeded by the number instead
  * of an HMAC. Everyone on a number is in the first dropdown (Test Members 17 and 18 share (202) 555-0117); the real
  * function leaves children out. Three wrong answers pause the number. Submit saves a waiting set for Home, replacing
- * one already waiting, as the SQL does. Nothing is texted.
+ * one already waiting, as the SQL does. Nothing is texted. A number no sample record has asks their name instead
+ * (try (706) 312-4567, then Test / Member 3, then their birthday month and year), and the number goes in as theirs.
  */
-const infoSessions = new Map();   // token → member id
+const infoSessions = new Map();   // token → { id: member id, via: phone or name }
 const infoWrong = new Map();      // number → wrong answers
+const infoNameWrong = new Map();  // name → wrong answers, found by name
 const infoFail = (status, body) => ({ data: null, error: { name: 'FunctionsHttpError', message: body.error, context: { status, json: async () => body } } });
 function infoProfile(m) {
   const rows = rowsOf('church_members');
@@ -585,6 +589,11 @@ function infoProfile(m) {
     deacon: deacon?.name || null,
     pending: pending ? { submitted_at: pending.submitted_at, changes: clone(pending.changes), photo: pending.photo, note: pending.note } : null,
   };
+}
+function infoOpen(m, via) {
+  const token = `fx${newId()}${newId()}`.replace(/-/g, '').slice(0, 43);
+  infoSessions.set(token, { id: m.id, via });
+  return { data: { status: 'ready', session: token, profile: infoProfile(m), via, expires_in: 3600 }, error: null };
 }
 function fakeInfoUpdate(b) {
   const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
@@ -606,23 +615,40 @@ function fakeInfoUpdate(b) {
   if (b.action === 'start' || b.action === 'questions' || b.action === 'answer') {
     if (num.length !== 10) return infoFail(400, { error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' });
     const n = onNumber();
-    if (b.action === 'start') return { data: { names: n.names }, error: null };
+    if (b.action === 'start') return { data: n.byName.size ? { names: n.names } : { ask_name: true }, error: null };
     if (!n.names.some((x) => x.toLowerCase() === String(b.name).toLowerCase())) return infoFail(400, { error_code: 'start_over', error: 'Please start again.' });
     const { m, qs } = questionsOf(n, b.name);
     if (b.action === 'questions') return { data: { questions: forPage(qs) }, error: null };
     const paused = { error_code: 'too_many_attempts', error: "That didn't match a few times, so this number is paused for now. Please call the church office and we'll help." };
     if ((infoWrong.get(num) || 0) >= 3) return infoFail(429, paused);
     if (m && answersMatch(qs, b.answers)) {
-      const token = `fx${newId()}${newId()}`.replace(/-/g, '').slice(0, 43);
-      infoSessions.set(token, m.id);
-      return { data: { status: 'ready', session: token, profile: infoProfile(m), expires_in: 3600 }, error: null };
+      return infoOpen(m, 'phone');
     }
     infoWrong.set(num, (infoWrong.get(num) || 0) + 1);
     return infoWrong.get(num) >= 3 ? infoFail(429, paused)
       : infoFail(400, { error_code: 'wrong_answer', error: "That doesn't match what we have. Check your answer and try again." });
   }
+  if (b.action === 'find' || b.action === 'confirm') {
+    if (num.length !== 10) return infoFail(400, { error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' });
+    const key = nameKey(b.first, b.last);
+    if (key.split(' ').length < 2) return infoFail(400, { error_code: 'name_needed', error: 'Type your first and last name.' });
+    const found = rowsOf('church_members').filter((m) => sameName(b.first, b.last, m.name));
+    const m = found.length === 1 ? found[0] : null;
+    const rows = rowsOf('church_members');
+    const family = m?.family_id ? rows.filter((f) => f.id !== m.id && f.family_id === m.family_id).map((f) => f.name) : [];
+    const qs = m ? nameQuestionsFor({ name: m.name, address: m.address || null, birthday: m.birthday || null, family }, `fx-name:${key}`)
+      : fakeNameQuestions(`fx-name:${key}`);
+    if (b.action === 'find') return { data: { questions: forPage(qs) }, error: null };
+    const paused = { error_code: 'too_many_attempts', error: "That didn't match a few times, so this number is paused for now. Please call the church office and we'll help." };
+    if ((infoNameWrong.get(key) || 0) >= 3) return infoFail(429, paused);
+    if (m && answersMatch(qs, b.answers)) return infoOpen(m, 'name');
+    infoNameWrong.set(key, (infoNameWrong.get(key) || 0) + 1);
+    return infoNameWrong.get(key) >= 3 ? infoFail(429, paused)
+      : infoFail(400, { error_code: 'wrong_answer', error: "That doesn't match what we have. Check your answers and try again." });
+  }
   if (b.action === 'submit') {
-    const id = infoSessions.get(b.session);
+    const visit = infoSessions.get(b.session);
+    const id = visit?.id;
     const m = id && rowsOf('church_members').find((x) => x.id === id);
     if (!m) return infoFail(400, { error_code: 'session_expired', error: 'That took a little too long. Please start again.' });
     const { values, errors } = cleanValues(b.values);
@@ -634,7 +660,7 @@ function fakeInfoUpdate(b) {
     const had = list.filter((r) => r.member_id === m.id && r.status === 'pending');
     had.forEach((r) => { r.status = 'replaced'; r.reviewed_at = nowIso(); });
     if (!changes.length && !photo && !note) return { data: { status: had.length ? 'withdrawn' : 'nothing' }, error: null };
-    list.push({ id: newId(), member_id: m.id, changes, photo, note, submitted_at: nowIso(), status: 'pending', reviewed_by: null,
+    list.push({ id: newId(), member_id: m.id, changes, photo, note, via: visit.via, submitted_at: nowIso(), status: 'pending', reviewed_by: null,
       reviewed_at: null, member: { id: m.id, name: m.name, photo_url: m.photo_url || null } });
     return { data: { status: 'saved' }, error: null };
   }

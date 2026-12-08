@@ -12,6 +12,10 @@
 -- Submit. Nothing reaches church_members until staff Approve it on Pillar's
 -- home page. No text is sent.
 --
+-- A number the church doesn't have: they type their name instead and answer
+-- two questions (app_info_find_by_name below); the number they typed is filled
+-- in as their new mobile, and Pillar's home page marks the set "Found by name".
+--
 --   functions/member-info-update → app_login_candidates (member-app-auth.sql:
 --     who is on a number) and app_info_question_facts below for the questions,
 --     the same rate limits, then app_info_session_create, app_info_profile and
@@ -68,6 +72,11 @@ create table if not exists public.member_update_sessions (
   created_at      timestamptz not null default now(),
   expires_at      timestamptz not null
 );
+-- how they got in: 'phone' (their number on file) or 'name' (a number the church doesn't have: their name and
+-- two questions, user 2026-12-08); a set sent from a 'name' visit says so on Pillar's home page
+alter table public.member_update_sessions add column if not exists via text not null default 'phone';
+alter table public.member_update_sessions drop constraint if exists member_update_sessions_via_check;
+alter table public.member_update_sessions add constraint member_update_sessions_via_check check (via in ('phone', 'name'));
 alter table public.member_update_sessions enable row level security;   -- no policies: service role only
 revoke all on table public.member_update_sessions from anon, authenticated;
 
@@ -87,6 +96,9 @@ create table if not exists public.member_update_requests (
   reviewed_at  timestamptz,
   constraint member_update_requests_not_empty check (changes <> '[]'::jsonb or photo is not null or note is not null)
 );
+alter table public.member_update_requests add column if not exists via text not null default 'phone';
+alter table public.member_update_requests drop constraint if exists member_update_requests_via_check;
+alter table public.member_update_requests add constraint member_update_requests_via_check check (via in ('phone', 'name'));
 create unique index if not exists member_update_requests_one_pending
   on public.member_update_requests (member_id) where status = 'pending';
 create index if not exists member_update_requests_waiting
@@ -114,14 +126,16 @@ as $$
      and public.app_member_is_eligible(m)
 $$;
 
+drop function if exists public.app_info_session_create(text, uuid, timestamptz, int);
 create or replace function public.app_info_session_create(p_token_hash text, p_member_id uuid,
-  p_code_created_at timestamptz, p_ttl_seconds int)
+  p_code_created_at timestamptz, p_ttl_seconds int, p_via text default 'phone')
 returns boolean language plpgsql volatile security definer set search_path = ''
 as $$
 begin
-  insert into public.member_update_sessions (token_hash, member_id, code_created_at, expires_at)
+  insert into public.member_update_sessions (token_hash, member_id, code_created_at, expires_at, via)
   select p_token_hash, m.id, p_code_created_at,
-         now() + make_interval(secs => least(greatest(p_ttl_seconds, 60), 7200))
+         now() + make_interval(secs => least(greatest(p_ttl_seconds, 60), 7200)),
+         case when p_via = 'name' then 'name' else 'phone' end
     from public.church_members m
    where m.id = p_member_id
      and coalesce(m.app_not_before, '-infinity'::timestamptz) < p_code_created_at
@@ -286,8 +300,9 @@ begin
     return jsonb_build_object('status', case when found then 'withdrawn' else 'nothing' end);
   end if;
 
-  insert into public.member_update_requests (member_id, changes, photo, note)
-  values (v_id, v_changes, v_photo, v_note)
+  insert into public.member_update_requests (member_id, changes, photo, note, via)
+  values (v_id, v_changes, v_photo, v_note,
+          coalesce((select s.via from public.member_update_sessions s where s.token_hash = p_token_hash), 'phone'))
   returning id into v_req;
   return jsonb_build_object('status', 'saved', 'id', v_req, 'changes', jsonb_array_length(v_changes));
 end $$;
@@ -320,6 +335,20 @@ $$;
 
 -- A limit looked at without counting this visit: wrong answers count only when
 -- they are wrong (app_rate_hit_many counts every call).
+-- Found by name: the people who could be the name typed (any word of their name is the last word typed; the
+-- function checks the rest), adults the app would let sign in, never a child or an inactive record.
+create or replace function public.app_info_find_by_name(p_last text)
+returns table (member_id uuid, name text)
+language sql stable security definer set search_path = ''
+as $$
+  select m.id, m.name
+    from public.church_members m
+   where char_length(coalesce(p_last, '')) between 1 and 40
+     and lower(p_last) = any (regexp_split_to_array(lower(regexp_replace(coalesce(m.name, ''), '[''’.]', '', 'g')), '[^a-z0-9]+'))
+     and public.app_member_is_eligible(m)
+   limit 50
+$$;
+
 create or replace function public.app_info_rate_check(p_hits jsonb)
 returns text language sql stable security definer set search_path = ''
 as $$
@@ -393,14 +422,14 @@ end $$;
 
 -- ── Who may call what ────────────────────────────────────────
 revoke all on function
-  public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int),
+  public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int, text),
   public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge(),
-  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb)
+  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb), public.app_info_find_by_name(text)
   from public, anon, authenticated;
 grant execute on function
-  public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int),
+  public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int, text),
   public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge(),
-  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb)
+  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb), public.app_info_find_by_name(text)
   to service_role;
 revoke all on function public.member_update_review(uuid, boolean) from public, anon;
 grant execute on function public.member_update_review(uuid, boolean) to authenticated;

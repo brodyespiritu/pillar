@@ -6,7 +6,8 @@ import { PHOTO_MAX, labelOf, showValue } from '../../supabase/functions/_shared/
  * The Information Update campaign (user, 2026-12-08): members check and correct what Pillar has on them
  * at bethesda.rsvp/update, and staff approve each set of changes on Pillar's home page.
  *
- *   the public page → the member-info-update function (a text code, then their record, then Submit)
+ *   the public page → the member-info-update function (their number, or their name when the church doesn't
+ *                     have it, a question or two, then their record, then Submit)
  *   Pillar's home   → member_update_requests (read) and member_update_review (Approve / Decline)
  *
  * supabase/member-info-update.sql and supabase/functions/member-info-update hold the rest.
@@ -42,16 +43,20 @@ export async function photoFromFile(file) {
 
 /* ── Pillar's home page ── */
 
-const COLUMNS = 'id,changes,photo,note,submitted_at,member:church_members(id,name,photo_url)';
+const COLUMNS = 'id,changes,photo,note,submitted_at,via,member:church_members(id,name,photo_url)';
+/* before member-info-update.sql has added "via" (found by name), the same list without it */
+const COLUMNS_BEFORE_VIA = COLUMNS.replace(',via', '');
 
 /** What's waiting, oldest first. null when member-info-update.sql hasn't been run yet. */
 export async function fetchInfoUpdates({ limit = 100 } = {}) {
-  const { data, error } = await supabase
+  const read = (columns) => supabase
     .from('member_update_requests')
-    .select(COLUMNS)
+    .select(columns)
     .eq('status', 'pending')
     .order('submitted_at', { ascending: true })
     .limit(limit);
+  let { data, error } = await read(COLUMNS);
+  if (error && (error.code === '42703' || /\bvia\b/.test(error.message || ''))) ({ data, error } = await read(COLUMNS_BEFORE_VIA));
   if (error) {
     if (error.code === '42P01' || error.code === 'PGRST205' || /member_update_requests/.test(error.message || '')) return null;
     throw error;

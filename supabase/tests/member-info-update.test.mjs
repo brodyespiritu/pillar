@@ -103,6 +103,7 @@ async function rightAnswers(memberId, questions) {
     if (q.id === 'family') out.family = q.options.find((o) => family.includes(o));
     if (q.id === 'street') out.street = q.options.find((o) => (m.address || '').includes(o));
     if (q.id === 'month') out.month = m.born && MONTH_NAMES[Number(m.born.slice(5, 7)) - 1];
+    if (q.id === 'year') out.year = m.born && m.born.slice(0, 4);
   }
   return out;
 }
@@ -162,13 +163,14 @@ const sStranger = await info({ action: 'start', phone: '(706) 312-0999' }, '198.
 const sInactive = await info({ action: 'start', phone: '(706) 312-0140' }, '198.51.100.3');
 const shape = (x) => x.status === 200 && Object.keys(x.json).join() === 'names' && x.json.names.length === 5
   && x.json.names.every((n) => typeof n === 'string' && n) && [...x.json.names].sort((a, b) => a.localeCompare(b)).join() === x.json.names.join();
-ok(shape(sMember) && shape(sStranger) && shape(sInactive), 'a member, a stranger and an inactive record each get five first names, A to Z',
-  JSON.stringify([sMember.json, sStranger.json, sInactive.json]));
+ok(shape(sMember), 'a member’s number gets five first names, A to Z', JSON.stringify(sMember.json));
 ok(sMember.json.names.includes('Alice'), 'the member’s own first name is one of them');
-ok(!sInactive.json.names.includes('Tim'), 'an inactive record is never offered');
+/* a number the church doesn't have asks their name (user, 2026-12-08); an inactive record's number is one of those */
+ok(JSON.stringify(sStranger.json) === '{"ask_name":true}' && JSON.stringify(sInactive.json) === '{"ask_name":true}',
+  'a number the church doesn’t have (or only an inactive record has) → ask their name', JSON.stringify([sStranger.json, sInactive.json]));
 ok(sMember.ms >= 590 && sStranger.ms >= 590, 'every reply takes at least the floor');
-r = await info({ action: 'start', phone: '706.312.0999' }, '198.51.100.4');
-ok(r.json.names.join() === sStranger.json.names.join(), 'asking again shows the same names');
+r = await info({ action: 'start', phone: '(706) 312-0101' }, '198.51.100.4');
+ok(r.json.names.join() === sMember.json.names.join(), 'asking again shows the same names');
 await settle();   // the audit trail is written after the reply
 const events = JSON.stringify((await db.query(`select * from member_auth_events`)).rows);
 ok(/info_start/.test(events), 'each look-up is in the audit trail');
@@ -254,7 +256,7 @@ for (const o of r.json.questions[0].options) {
 ok(!opened, '…that no answer passes (they are asked to call the church office)');
 await db.query(`update church_members set phone = '706-312-0150' where id = $1`, [M.kid]);
 r = await info({ action: 'start', phone: '706-312-0150' });
-ok(!r.json.names.includes('Kit'), 'a child is never offered');
+ok(JSON.stringify(r.json) === '{"ask_name":true}', 'a number only a child has is not offered (it asks a name, and a child is never found by one)', JSON.stringify(r.json));
 await clearLimits();
 
 // ── Sending changes ──────────────────────────────────────────────────────────
@@ -307,6 +309,8 @@ for (const [role, claims, label] of [['anon', {}, 'the public'], ['authenticated
   ok(q.error, `${label} can’t read what the questions are made from`, JSON.stringify(q));
   q = await as(role, claims, `select public.app_info_rate_check('[]'::jsonb)`);
   ok(q.error, `${label} can’t look at the limits`);
+  q = await as(role, claims, `select * from public.app_info_find_by_name('adams')`);
+  ok(q.error, `${label} can’t look people up by name`, JSON.stringify(q));
 }
 let q = await as('authenticated', staffClaims(STAFF), `select count(*)::int n from member_update_requests where status = 'pending'`);
 ok(!q.error && q.rows[0].n === 2, 'staff read what is waiting', JSON.stringify(q));
@@ -354,6 +358,90 @@ ok((await one(`select count(*)::int n from member_update_requests where member_i
 await db.query(`update member_update_sessions set expires_at = now() - interval '1 second'`);
 r = await info({ action: 'submit', session: john.session, values: { address: '5 Elm St' } });
 ok(r.status === 400 && r.json.error_code === 'session_expired', 'after an hour the visit is over');
+
+// ── Found by name: a number the church doesn't have ──────────────────────────
+section('found by name');
+await clearLimits();
+const NEW = '(706) 312-0777';
+r = await info({ action: 'start', phone: NEW });
+ok(r.status === 200 && JSON.stringify(r.json) === '{"ask_name":true}' && r.ms >= 590, 'a number the church doesn’t have → their name', JSON.stringify(r.json));
+r = await info({ action: 'find', phone: NEW, first: 'Alice', last: '' });
+ok(r.status === 400 && r.json.error_code === 'name_needed', 'both names are needed', JSON.stringify(r.json));
+r = await info({ action: 'find', phone: NEW, first: 'alice', last: 'ADAMS' });
+const byNameQs = r.json.questions;
+ok(r.status === 200 && byNameQs.length === 2 && byNameQs.every((q) => Object.keys(q).join() === 'id,label,options') && r.ms >= 590,
+  'two questions, and the answers are never sent', JSON.stringify(r.json));
+ok(byNameQs[0].id === 'family' && byNameQs[0].options.length === 8 && byNameQs[0].options.filter((o) => ['Al', 'Kit'].includes(o)).length === 1
+  && ['street', 'month'].includes(byNameQs[1].id), 'someone in her family, then her street or birthday month', JSON.stringify(byNameQs));
+ok(!JSON.stringify(byNameQs).match(/deacon|Gary/i), 'never her deacon');
+r = await info({ action: 'find', phone: '(706) 312-0888', first: 'Alice', last: 'Adams' });
+ok(JSON.stringify(r.json.questions) === JSON.stringify(byNameQs), 'the same questions whatever number is typed');
+const nameRight = await rightAnswers(M.alice, byNameQs);
+const nameWrong = { ...nameRight, [byNameQs[1].id]: byNameQs[1].options.find((o) => o !== nameRight[byNameQs[1].id]) };
+r = await info({ action: 'confirm', phone: NEW, first: 'Alice', last: 'Adams', answers: nameWrong });
+ok(r.status === 400 && r.json.error_code === 'wrong_answer' && /answers/.test(r.json.error) && r.ms >= 890, 'one wrong → doesn’t match', JSON.stringify(r.json));
+r = await info({ action: 'confirm', phone: NEW, first: 'Alice', last: 'Adams', answers: nameRight });
+ok(r.status === 200 && r.json.status === 'ready' && r.json.via === 'name' && r.json.profile.member_id === M.alice, 'both right → her record', JSON.stringify(r.json).slice(0, 200));
+ok((await one(`select via from member_update_sessions order by created_at desc limit 1`)).via === 'name', 'the visit is marked as found by name');
+r = await info({ action: 'submit', session: r.json.session, values: { phone: NEW } });
+ok(r.json.status === 'saved', 'she sends the number she typed as her mobile');
+q = await as('authenticated', staffClaims(STAFF), `select via, changes from member_update_requests where member_id = $1 and status = 'pending'`, [M.alice]);
+ok(!q.error && q.rows[0].via === 'name' && q.rows[0].changes[0].field === 'phone' && q.rows[0].changes[0].after === '(706) 312-0777',
+  'staff see the new mobile, marked found by name', JSON.stringify(q));
+
+await clearLimits();
+for (const [first, last] of [['Alice', 'Adams'], ['ALICE', 'adams'], ['alice', 'Adams Jr.']]) {
+  r = await info({ action: 'confirm', phone: '(706) 312-0999', first, last, answers: nameWrong });
+}
+ok(r.status === 429 && r.json.error_code === 'too_many_attempts', 'three wrong for her, however her name is typed, pauses it', JSON.stringify(r.json));
+r = await info({ action: 'confirm', phone: NEW, first: 'Alice', last: 'Adams', answers: nameRight });
+ok(r.status === 429, '…even for the right answers');
+await clearLimits();
+
+M.sam1 = await member({ name: 'Sam Lee', birthday: '1970-01-01' });
+M.sam2 = await member({ name: 'Sam Lee', birthday: '1980-02-02' });
+const neverOpens = async (first, last, ids, label) => {
+  const f = await info({ action: 'find', phone: NEW, first, last });
+  let opened = false;
+  for (const id of ids) {
+    await clearLimits();
+    const x = await info({ action: 'confirm', phone: NEW, first, last, answers: await rightAnswers(id, f.json.questions) });
+    if (x.json?.status === 'ready') opened = true;
+  }
+  for (const pick of [0, 1]) {
+    await clearLimits();
+    const x = await info({ action: 'confirm', phone: NEW, first, last, answers: Object.fromEntries(f.json.questions.map((q) => [q.id, q.options[pick]])) });
+    if (x.json?.status === 'ready') opened = true;
+  }
+  ok(f.json.questions.length === 2 && !opened, label);
+};
+await neverOpens('Nobody', 'Here', [], 'a name nobody has gets two questions that nothing passes');
+await neverOpens('Sam', 'Lee', [M.sam1, M.sam2], 'a name two people share opens neither (they call the office)');
+await neverOpens('Kit', 'Adams', [M.kid], 'a child is never found by name');
+await neverOpens('Tim', 'Inactive', [M.tim], 'nor an inactive record');
+await clearLimits();
+
+// ── Before member-info-update.sql is re-run ──────────────────────────────────
+section('a new function on the old database');
+await db.exec(`
+  drop function public.app_info_session_create(text, uuid, timestamptz, int, text);
+  create function public.app_info_session_create(p_token_hash text, p_member_id uuid, p_code_created_at timestamptz, p_ttl_seconds int)
+  returns boolean language plpgsql volatile security definer set search_path = '' as $$
+  begin
+    insert into public.member_update_sessions (token_hash, member_id, code_created_at, expires_at)
+    select p_token_hash, m.id, p_code_created_at, now() + make_interval(secs => least(greatest(p_ttl_seconds, 60), 7200))
+      from public.church_members m
+     where m.id = p_member_id and coalesce(m.app_not_before, '-infinity'::timestamptz) < p_code_created_at
+       and public.app_member_is_eligible(m);
+    return found;
+  end $$;
+`);
+stub.forgetSignatures();
+const johnQs = (await info({ action: 'questions', phone: '706-312-0120', name: 'John' })).json.questions;
+r = await info({ action: 'answer', phone: '706-312-0120', name: 'John', answers: await rightAnswers(M.john, johnQs) });
+ok(r.status === 200 && r.json.status === 'ready' && r.json.profile?.member_id === M.john,
+  'a number visit still opens before the SQL is re-run', JSON.stringify(r.json).slice(0, 200));
+await clearLimits();
 
 await settle();
 const kinds = (await db.query(`select event, count(*)::int n from member_auth_events where event like 'info_%' group by event order by event`)).rows;

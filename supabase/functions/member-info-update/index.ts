@@ -12,11 +12,14 @@
 // Needs:   supabase/member-app-auth.sql, then supabase/member-info-update.sql; the MEMBER_AUTH_KEY secret app sign-in
 //          uses. Off switch: app_auth_settings.info_update_enabled.
 //
-// POST { action: 'start', phone }              → 200 { names: [5 first names] }   on file or not, it looks the same
+// POST { action: 'start', phone }              → 200 { names: [5 first names] } · { ask_name: true } (not on file)
 // POST { action: 'questions', phone, name }    → 200 { questions: [{ id, label, options }] }
 // POST { action: 'answer', phone, name, answers: { id: choice } }
 //      → 200 { status: 'ready', session, profile }
 //      → 400 { error_code: 'wrong_answer' } · 429 { error_code: 'too_many_attempts' }
+// A number the church doesn't have (or "My name isn't here"): their name, then two questions (user, 2026-12-08):
+// POST { action: 'find', phone, first, last }  → 200 { questions: [two] }   a name not on file looks the same
+// POST { action: 'confirm', phone, first, last, answers } → as 'answer'; the visit is marked 'name'
 // POST { action: 'submit', session, values: { line: value }, photo, note }
 //      → 200 { status: 'saved' | 'nothing' | 'withdrawn' }
 //      → 400 { error_code: 'invalid', fields: { line: message } }
@@ -39,7 +42,10 @@ import {
   type AuthConfig,
 } from '../_shared/memberAuthServer.ts';
 import { cleanValues, NOTE_MAX, photoOk } from '../_shared/infoUpdate.ts';
-import { answersMatch, fakeQuestions, forPage, nameChoices, nameLabels, questionsFor, type Facts } from '../_shared/infoQuestions.ts';
+import {
+  answersMatch, fakeNameQuestions, fakeQuestions, forPage, nameChoices, nameKey, nameLabels, nameQuestionsFor, nameWords,
+  questionsFor, sameName, type Facts,
+} from '../_shared/infoQuestions.ts';
 import type { MemberKeys } from '../_shared/memberCrypto.ts';
 
 const REPLY_FLOOR_MS = 600;
@@ -51,6 +57,8 @@ const MSG = {
   off: "Updating your info isn't available right now. Please try again later.",
   busy: 'This is busy right now. Please try again in a few minutes.',
   wrong: "That doesn't match what we have. Check your answer and try again.",
+  wrongTwo: "That doesn't match what we have. Check your answers and try again.",
+  name: 'Type your first and last name.',
   locked: "That didn't match a few times, so this number is paused for now. Please call the church office and we'll help.",
   network: 'Too many tries from this network. Please wait a few minutes.',
 };
@@ -84,13 +92,21 @@ Deno.serve(async (req) => {
   try {
     if (action === 'submit') return await submit(ctx, body);
     const contact = parseContact(body?.phone, 'phone');
-    if (!contact || !['start', 'questions', 'answer'].includes(action)) {
+    if (!contact || !['start', 'questions', 'answer', 'find', 'confirm'].includes(action)) {
       if (!isOn(await cfgP)) return unavailable(started);
       return contact ? json({ error: 'Unknown action.' }, 400)
         : floor(started, REPLY_FLOOR_MS, json({ error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' }, 400));
     }
     if (action === 'start') return await start(ctx, keys, contact);
     if (action === 'questions') return await questions(ctx, keys, contact, String(body?.name ?? ''));
+    if (action === 'find' || action === 'confirm') {
+      const first = String(body?.first ?? '').slice(0, 60), last = String(body?.last ?? '').slice(0, 60);
+      if (!nameWords(first).length || !nameWords(last).length) {
+        if (!isOn(await cfgP)) return unavailable(started);
+        return floor(started, REPLY_FLOOR_MS, json({ error_code: 'name_needed', error: MSG.name }, 400));
+      }
+      return action === 'find' ? await find(ctx, keys, first, last) : await confirm(ctx, keys, contact, first, last, body?.answers);
+    }
     return await answer(ctx, keys, contact, String(body?.name ?? ''), body?.answers);
   } catch (e) {
     if (!isOn(await cfgP)) return unavailable(started);
@@ -143,8 +159,10 @@ async function start({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, cont
     return floor(started, REPLY_FLOOR_MS, json({ error_code: 'too_many_requests', error: MSG.network, retry_after: 600 }, 429));
   }
   if (Math.random() < 0.05) background(admin.rpc('app_auth_purge').then(() => admin.rpc('app_info_update_purge')));
-  background(logEvent(admin, { event: 'info_start', contactId, ipId }));
-  return floor(started, REPLY_FLOOR_MS, json({ names: n.names }));
+  background(logEvent(admin, { event: 'info_start', contactId, ipId, outcome: n.byName.size ? 'on_file' : 'ask_name' }));
+  /* a number the church doesn't have: ask their name (user: "If someone types in a phone number that we don't have,
+     ask them their name") */
+  return floor(started, REPLY_FLOOR_MS, json(n.byName.size ? { names: n.names } : { ask_name: true }));
 }
 
 // ── 2. The question for the name they picked ──────────────────────────────────
@@ -184,7 +202,7 @@ async function answer({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, con
   if (!n.names.some((x) => x.toLowerCase() === name.toLowerCase())) return floor(started, FAIL_FLOOR_MS, startOver());
 
   const { person, qs } = await questionsOf(keys, contact, n, name);
-  if (person && answersMatch(qs, answers)) return await open(admin, person.memberId, contactId, ipId);
+  if (person && answersMatch(qs, answers)) return await open(admin, person.memberId, contactId, ipId, 'phone');
 
   // wrong: counted for this number, and toward the breaker app sign-in shares
   const [, tripped] = await Promise.all([
@@ -203,18 +221,93 @@ async function answer({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, con
   return floor(started, FAIL_FLOOR_MS, nowFull ? locked() : json({ error_code: 'wrong_answer', error: MSG.wrong }, 400));
 }
 
+// ── By name: a number the church doesn't have ──────────────────────────────────
+type Found = { memberId: string | null; facts: Facts | null; seed: string; key: string };
+
+/** The one adult whose name is the one typed, and what their questions are made from. A name nobody has, or that two
+    people share, finds no one (and gets questions nothing passes). */
+async function findByName(admin: Admin, keys: MemberKeys, first: string, last: string): Promise<Found> {
+  const words = nameWords(last);
+  const { data: rows, error } = await admin.rpc('app_info_find_by_name', { p_last: words[words.length - 1] });
+  if (error) throw new Error('find');
+  const matches = ((rows ?? []) as { member_id: string; name: string }[]).filter((m) => sameName(first, last, m.name));
+  const memberId = matches.length === 1 ? matches[0].member_id : null;
+  // asked even when no one matched, so the reply takes as long either way
+  const { data: facts, error: fErr } = await admin.rpc('app_info_question_facts', { p_member_ids: memberId ? [memberId] : [] });
+  if (fErr) throw new Error('facts');
+  const key = nameKey(first, last);
+  return {
+    memberId,
+    facts: memberId ? ((facts ?? []) as Facts[])[0] ?? null : null,
+    seed: await macHex(keys.contact, `info-name-q:${key}`),
+    /* wrong answers count against the person (however their name is typed), or the name when it is no one's */
+    key: await macHex(keys.contact, memberId ? `info-name-member:${memberId}` : `info-name:${key}`),
+  };
+}
+const nameQuestionsOf = (f: Found) => (f.memberId && f.facts ? nameQuestionsFor(f.facts, f.seed) : fakeNameQuestions(f.seed));
+const nameWrongBuckets = (key: string) => [{ bucket: 'info-name-wrong-30d', key, limit: 3, window_seconds: 30 * DAY }];
+
+async function find({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, first: string, last: string) {
+  const [cfg, refused, f] = await Promise.all([cfgP, rateHit(admin, [
+    { bucket: 'info-find-ip-10m', key: ipId,  limit: 30,   window_seconds: 600 },
+    { bucket: 'info-find-ip-1d',  key: ipId,  limit: 150,  window_seconds: DAY },
+    { bucket: 'info-find-all-1h', key: 'all', limit: 1000, window_seconds: 3600 },
+  ]), findByName(admin, keys, first, last)]);
+  if (!isOn(cfg)) return unavailable(started);
+  if (refused) return floor(started, REPLY_FLOOR_MS, json({ error_code: 'too_many_requests', error: MSG.network, retry_after: 600 }, 429));
+  background(logEvent(admin, { event: 'info_find', ipId, outcome: f.memberId ? 'found' : 'none' }));
+  return floor(started, REPLY_FLOOR_MS, json({ questions: forPage(nameQuestionsOf(f)) }));
+}
+
+async function confirm({ started, admin, cfgP, ipId }: Ctx, keys: MemberKeys, contact: Contact, first: string, last: string,
+  answers: unknown) {
+  const contactId = await macHex(keys.contact, contact.key);
+  const [cfg, refused, f] = await Promise.all([cfgP, rateHit(admin, [
+    { bucket: 'info-confirm-ip-10m', key: ipId, limit: 20, window_seconds: 600 },
+    { bucket: 'info-confirm-ip-1d',  key: ipId, limit: 60, window_seconds: DAY },
+  ]), findByName(admin, keys, first, last)]);
+  if (!isOn(cfg)) return unavailable(started);
+  if (breakerOpen(cfg!)) return floor(started, FAIL_FLOOR_MS, busy());
+  if (refused) return floor(started, FAIL_FLOOR_MS, json({ error_code: 'too_many_attempts', error: MSG.network }, 429));
+  const wrong = nameWrongBuckets(f.key);
+  const { data: full, error: lErr } = await admin.rpc('app_info_rate_check', { p_hits: wrong });
+  if (lErr) throw new Error('rate check');
+  if (full) {
+    background(logEvent(admin, { event: 'info_name_locked', contactId, ipId, outcome: String(full) }));
+    return floor(started, FAIL_FLOOR_MS, locked());
+  }
+  if (f.memberId && answersMatch(nameQuestionsOf(f), answers)) return await open(admin, f.memberId, contactId, ipId, 'name');
+
+  const [, tripped] = await Promise.all([
+    rateHit(admin, wrong),
+    rateHit(admin, [
+      { bucket: 'verify-fail-1h', key: 'all', limit: cfg!.breaker_fails_hour, window_seconds: 3600 },
+      { bucket: 'verify-fail-1d', key: 'all', limit: cfg!.breaker_fails_day, window_seconds: DAY },
+    ]),
+  ]);
+  if (tripped) {
+    await admin.rpc('app_breaker_open', { p_minutes: 60 });
+    background(logEvent(admin, { event: 'breaker_open', outcome: tripped }));
+  }
+  background(logEvent(admin, { event: 'info_name_wrong', contactId, ipId }));
+  const { data: nowFull } = await admin.rpc('app_info_rate_check', { p_hits: wrong });
+  return floor(started, FAIL_FLOOR_MS, nowFull ? locked() : json({ error_code: 'wrong_answer', error: MSG.wrongTwo }, 400));
+}
+
 /** A confirmed visit: the page keeps the token for an hour; only its hash is stored. */
-async function open(admin: Admin, memberId: string, contactId: string, ipId: string) {
+async function open(admin: Admin, memberId: string, contactId: string, ipId: string, via: 'phone' | 'name') {
   const session = randomToken(32);
   const hash = await sha256Hex(session);
-  const { data: made, error } = await admin.rpc('app_info_session_create', {
-    p_token_hash: hash, p_member_id: memberId, p_code_created_at: new Date().toISOString(), p_ttl_seconds: SESSION_TTL_SECONDS,
-  });
+  const args = { p_token_hash: hash, p_member_id: memberId, p_code_created_at: new Date().toISOString(), p_ttl_seconds: SESSION_TTL_SECONDS };
+  let { data: made, error } = await admin.rpc('app_info_session_create', { ...args, p_via: via });
+  // Before member-info-update.sql is re-run the database has the old four-argument version: a number
+  // visit still opens. (The name path can't get here then: app_info_find_by_name isn't there either.)
+  if (error?.code === 'PGRST202' && via === 'phone') ({ data: made, error } = await admin.rpc('app_info_session_create', args));
   if (error || made !== true) throw new Error('session');
   const { data: profile, error: pErr } = await admin.rpc('app_info_profile', { p_token_hash: hash });
   if (pErr || !profile) throw new Error('profile');
-  background(logEvent(admin, { event: 'info_opened', contactId, ipId, memberId }));
-  return json({ status: 'ready', session, profile, expires_in: SESSION_TTL_SECONDS });
+  background(logEvent(admin, { event: 'info_opened', contactId, ipId, memberId, outcome: via }));
+  return json({ status: 'ready', session, profile, via, expires_in: SESSION_TTL_SECONDS });
 }
 
 // ── 4. Their changes ──────────────────────────────────────────────────────────

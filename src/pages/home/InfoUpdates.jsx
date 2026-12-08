@@ -42,6 +42,13 @@ function Detail({ req, busy, error, onApprove, onDecline, onCancel }) {
           <button type="button" className="iuh-x" onClick={onCancel} aria-label="Close"><Icon d={P.close} size={18} /></button>
         </div>
 
+        {req.via === 'name' ? (
+          <div className="iuh-note">
+            <p className="iuh-note-label">Found by name</p>
+            <p className="iuh-note-text">The church didn't have the number they used, so they typed their name and answered two questions about their record. Check with them before approving a new mobile.</p>
+          </div>
+        ) : null}
+
         {req.photo ? (
           <div className="iuh-photos">
             <figure className="iuh-photo">
@@ -133,7 +140,7 @@ export default function InfoUpdates() {
             <Face src={r.photo || r.member?.photo_url} name={r.member?.name} />
             <span className="iuh-main">
               <span className="iuh-name">{r.member?.name || 'A member'}</span>
-              <span className="iuh-sum">{summary(r.changes, !!r.photo, !!r.note)}</span>
+              <span className="iuh-sum">{summary(r.changes, !!r.photo, !!r.note)}{r.via === 'name' ? ' · Found by name' : ''}</span>
             </span>
             <span className="iuh-since">{sinceLabel(r.submitted_at)}</span>
           </button>

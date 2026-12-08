@@ -22,6 +22,10 @@ import './infoupdate.css';
  *   2. "Before we begin": their first name, then one question from their record, as a dropdown, in place of
  *      a texted code (user, 2026-12-08: "ask them a question about their account but only in dropdown box
  *      form"; "question only but dont do deacon question") — the member-info-update function builds and checks them
+ *   2b. a number the church doesn't have, or "My name isn't here": their first and last name, then two questions
+ *      (user, 2026-12-08: "If someone types in a phone number that we don't have, ask them their name ... ask
+ *      questions about their family (if they have) (If not, then their account like DOB)"); the number they typed
+ *      is filled in as their mobile
  *   3. everything Pillar has on them, photo first; Edit beside each line changes it in place; Submit
  * Submit changes nothing on their record: staff approve it on Pillar's home page.
  */
@@ -186,10 +190,15 @@ function Kept({ label, children }) {
 }
 
 export default function InfoUpdatePage() {
-  const [step, setStep] = useState('phone');      // phone · check · review · done
+  const [step, setStep] = useState('phone');      // phone · check · name · namecheck · review · done
   const [phone, setPhone] = useState('');
   const [names, setNames] = useState([]);         // the first dropdown
   const [name, setName] = useState('');
+  /* a number the church doesn't have (or "My name isn't here"): they type their name instead */
+  const [notOnFile, setNotOnFile] = useState(false);
+  const [first, setFirst] = useState('');
+  const [last, setLast] = useState('');
+  const [via, setVia] = useState('phone');
   const [questions, setQuestions] = useState(null);
   const [answers, setAnswers] = useState({});
   const [locked, setLocked] = useState(false);
@@ -219,8 +228,9 @@ export default function InfoUpdatePage() {
     setBusy(true); setError('');
     try {
       const r = await infoCall({ action: 'start', phone });
-      setNames(r.names || []);
       setName(''); setQuestions(null); setAnswers({}); setLocked(false);
+      if (r.ask_name) { setNames([]); toName(true); return; }
+      setNames(r.names || []);
       go('check');
     } catch (err) {
       setError(err.message);
@@ -241,16 +251,53 @@ export default function InfoUpdatePage() {
     } finally { setBusy(false); }
   }
 
+  /* 2b. Found by name: a number the church doesn't have, or someone whose name isn't on the number */
+  function toName(missing) {
+    setNotOnFile(missing);
+    setQuestions(null); setAnswers({}); setLocked(false);
+    go('name');
+  }
+  async function findMe(e) {
+    e?.preventDefault();
+    if (busy) return;
+    if (!first.trim() || !last.trim()) { setError('Type your first and last name.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await infoCall({ action: 'find', phone, first, last });
+      setQuestions(r.questions || []); setAnswers({}); setLocked(false);
+      go('namecheck');
+    } catch (err) {
+      setError(err.message);
+    } finally { setBusy(false); }
+  }
+  async function confirmByName(e) {
+    e?.preventDefault();
+    if (busy || locked) return;
+    if (!questions?.length || questions.some(q => !answers[q.id])) { setError('Please answer each question.'); return; }
+    setBusy(true); setError('');
+    try {
+      opened(await infoCall({ action: 'confirm', phone, first, last, answers }));
+    } catch (err) {
+      if (err.code === 'too_many_attempts') setLocked(true);
+      setError(err.message);
+    } finally { setBusy(false); }
+  }
+
   /* A verified visit: their record, with whatever they sent before and haven't had looked at yet put back in. */
   function opened(r) {
     const p = r.profile || {};
     const again = profile && profile.member_id === p.member_id;   // back after a long pause: keep what they did
     setSession(r.session);
     setProfile(p);
+    setVia(r.via === 'name' ? 'name' : 'phone');
     if (!again) {
       const pending = p.pending || null;
       const fromBefore = {};
       for (const c of pending?.changes || []) if (!sameValue(c.field, p[c.field], c.after)) fromBefore[c.field] = c.after;
+      /* found by name: the number they typed goes in as their mobile, ready to Submit (user: "to get them into their
+         profile to set up a phone number") */
+      const typed = cleanValue('phone', phone).value;
+      if (r.via === 'name' && typed && !sameValue('phone', p.phone, typed)) fromBefore.phone = typed;
       setEdits(fromBefore);
       setPhoto(pending?.photo || null);
       setNote(pending?.note || '');
@@ -384,6 +431,59 @@ export default function InfoUpdatePage() {
           {error && <p className="rsvp-error" role="alert">{error}</p>}
           <button className="rsvp-go" type="submit" disabled={busy || locked || !ready}>{busy && questions ? 'Checking…' : 'Continue'}</button>
           <div className="iu-row">
+            <button type="button" className="iu-btn" onClick={() => toName(false)}>My name isn't here</button>
+            <button type="button" className="iu-btn" onClick={() => go('phone')}>Use a different number</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  /* ── 2b. Their name, when the number isn't the church's ── */
+  if (step === 'name') {
+    return (
+      <div className="rsvp-wrap" ref={topRef}>
+        <form className="rsvp-card" onSubmit={findMe} noValidate>
+          <h1 className="rsvp-title">Let's find <em>you</em></h1>
+          <p className="rsvp-sub">
+            {notOnFile ? "We don't have that number yet. Type your name the way the church has it." : 'Type your name the way the church has it.'}
+          </p>
+          <div className="rsvp-field">
+            <label className="rsvp-label" htmlFor="iu-first">First name</label>
+            <input id="iu-first" className="rsvp-input" autoComplete="given-name" autoCapitalize="words" value={first}
+              onChange={e => { setFirst(e.target.value); setError(''); }} autoFocus />
+          </div>
+          <div className="rsvp-field">
+            <label className="rsvp-label" htmlFor="iu-last">Last name</label>
+            <input id="iu-last" className="rsvp-input" autoComplete="family-name" autoCapitalize="words" enterKeyHint="go" value={last}
+              onChange={e => { setLast(e.target.value); setError(''); }} />
+          </div>
+          {error && <p className="rsvp-error" role="alert">{error}</p>}
+          <button className="rsvp-go" type="submit" disabled={busy}>{busy ? 'One moment…' : 'Continue'}</button>
+          <div className="iu-row">
+            <button type="button" className="iu-btn" onClick={() => go('phone')}>Use a different number</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  /* ── 2c. Two questions, found by name ── */
+  if (step === 'namecheck') {
+    const ready = questions?.length && questions.every(q => answers[q.id]);
+    return (
+      <div className="rsvp-wrap" ref={topRef}>
+        <form className="rsvp-card" onSubmit={confirmByName} noValidate>
+          <h1 className="rsvp-title">Before we <em>begin</em></h1>
+          <p className="rsvp-sub">Let's make sure it's you, {first.trim()}. Pick the answers that match your church record.</p>
+          {(questions || []).map(q => (
+            <Pick key={q.id} id={`iu-nq-${q.id}`} label={q.label} placeholder="Choose one" value={answers[q.id] || ''} options={q.options}
+              disabled={locked} onChange={v => { setAnswers(a => ({ ...a, [q.id]: v })); if (!locked) setError(''); }} />
+          ))}
+          {error && <p className="rsvp-error" role="alert">{error}</p>}
+          <button className="rsvp-go" type="submit" disabled={busy || locked || !ready}>{busy ? 'Checking…' : 'Continue'}</button>
+          <div className="iu-row">
+            <button type="button" className="iu-btn" onClick={() => go('name')}>Change your name</button>
             <button type="button" className="iu-btn" onClick={() => go('phone')}>Use a different number</button>
           </div>
         </form>
@@ -425,6 +525,9 @@ export default function InfoUpdatePage() {
       <form className="rsvp-card iu-card" onSubmit={submit} noValidate>
         <h1 className="rsvp-title">Hi, <em>{firstName(p.name) || 'friend'}</em></h1>
         <p className="rsvp-sub">This is what the church has for you. Tap Edit to change a line, then Submit.</p>
+        {via === 'name' && 'phone' in edits && (
+          <p className="iu-pending">We put in the number you typed as your mobile. Look everything over, then Submit.</p>
+        )}
 
         {p.pending && (
           <p className="iu-pending">
