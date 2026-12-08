@@ -368,6 +368,30 @@ function texting() {
   return { church_members: directory, sms_contacts: contacts, sms_groups: groups, sms_group_members: members, sms_library: library };
 }
 
+/*
+ * Info updates (supabase/member-info-update.sql): two sets of changes from the sample directory waiting for staff on
+ * Home — one with a new photo — so the card and Approve / Decline can be tried here. Test Member 3 opening
+ * /update (number (202) 555-0103, code 123456) finds theirs filled in.
+ */
+function infoUpdates() {
+  const face = (seed) => pic(`face-${seed}`, 400, 400);
+  return [
+    { id: uid(40, 1), member_id: uid(10, 3), status: 'pending', reviewed_by: null, reviewed_at: null, submitted_at: stamp(-0.2),
+      changes: [
+        // a new name rather than a new number: the sample numbers are all 555s, which no real form would accept
+        { field: 'name', before: 'Test Member 3', after: 'Test Member 3 Sample' },
+        { field: 'email', before: null, after: 'test.member3@example.org' },
+        { field: 'marital_status', before: 'Single', after: 'Married' },
+      ],
+      photo: face(3), note: null,
+      member: { id: uid(10, 3), name: 'Test Member 3', photo_url: null } },
+    { id: uid(40, 2), member_id: uid(10, 6), status: 'pending', reviewed_by: null, reviewed_at: null, submitted_at: stamp(-1.5),
+      changes: [{ field: 'address', before: null, after: '12 Sample Street, Sampletown, GA 30000' }],
+      photo: null, note: 'Our new grandson lives with us now. (sample)',
+      member: { id: uid(10, 6), name: 'Test Member 6', photo_url: null } },
+  ];
+}
+
 /** Every table the harness knows, fresh. Tables not listed here start empty. */
 export function tableSeed() {
   const s = sermons();
@@ -436,5 +460,7 @@ export function tableSeed() {
     // …and one of them also gets each update as it happens (right_away)
     care_email_settings: [{ id: 1, enabled: false, group_name: null, updated_by: null, updated_at: stamp(-30),
       right_away: ['sample.care2@example.org'], right_away_through: stamp(0) }],
+    // Info updates members sent from bethesda.rsvp/update (supabase/member-info-update.sql), waiting on Home
+    member_update_requests: infoUpdates(),
   };
 }

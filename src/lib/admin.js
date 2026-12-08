@@ -132,6 +132,8 @@ export async function fetchChangeLog() {
 export const ACTION_COLORS = {
   Created: '#10B981', Updated: '#3B82F6', Deleted: '#E5484D',
   Merged: '#8B5CF6', 'Contact Logged': '#14B8A6',
+  /* Info updates members sent from bethesda.rsvp/update (supabase/member-info-update.sql). */
+  'Info update approved': '#10B981',
 };
 
 /* ── Emulation (localStorage) ── */

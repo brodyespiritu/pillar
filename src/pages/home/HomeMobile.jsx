@@ -7,6 +7,7 @@ import { useCountUp } from '../../lib/useCountUp';
 import { upcomingBirthdays, namesLine } from '../../lib/birthdays';
 import { tapSelect } from '../../lib/haptics';
 import MemberRequests from './MemberRequests';
+import InfoUpdates from './InfoUpdates';
 import PrayerRequests from './PrayerRequests';
 // TESTING — delete this line and the <AppReports /> below when the app's test kit goes
 import AppReports from './AppReports';
@@ -112,6 +113,7 @@ export default function HomeMobile({ greeting, firstName, profile, today, care, 
         {/* What members asked for from their profile in the app, prayer requests
             sent from the app, and testers' reports — each only while one waits. */}
         <div className="hm-requests"><MemberRequests /></div>
+        <div className="hm-requests"><InfoUpdates /></div>
         <div className="hm-requests"><PrayerRequests /></div>
         {/* TESTING — delete with AppReports.jsx/.css when the app's test kit goes */}
         <div className="hm-requests"><AppReports /></div>

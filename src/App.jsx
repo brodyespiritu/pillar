@@ -5,6 +5,7 @@ import LoginPage from './pages/auth/LoginPage';
 import RsvpPage from './pages/rsvp/RsvpPage';
 import RsvpHome from './pages/rsvp/RsvpHome';
 import PublicForm from './pages/rsvp/PublicForm';
+import InfoUpdatePage from './pages/rsvp/InfoUpdatePage';
 import RsvpFormsPage from './pages/rsvp/RsvpFormsPage';
 import MobileNav from './components/MobileNav';
 import PINPage   from './pages/auth/PINPage';
@@ -116,6 +117,8 @@ export default function App() {
       <Route path="/rsvp/:token" element={<RsvpPage />} />
       <Route path="/dinner" element={<RsvpPage />} />
       <Route path="/form/:slug" element={<PublicForm />} />
+      {/* members check and correct their own record (user, 2026-12-08) */}
+      <Route path="/update" element={<InfoUpdatePage />} />
       <Route path="/"     element={isRsvpHost ? <RsvpHome /> : <LoginPage />} />
       <Route path="*"     element={<LoginPage />} />
     </Routes>

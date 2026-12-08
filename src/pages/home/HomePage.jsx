@@ -19,6 +19,7 @@ import HomeMobile from './HomeMobile';
 // TESTING — delete this line and AppReports.jsx/.css when the app's test kit goes
 import AppReports from './AppReports';
 import MemberRequests from './MemberRequests';
+import InfoUpdates from './InfoUpdates';
 import PrayerRequests from './PrayerRequests';
 import './HomePage.css';
 
@@ -211,6 +212,9 @@ export default function HomePage() {
 
           {/* what members asked for from their profile in the app — only when something is waiting */}
           <MemberRequests />
+
+          {/* what members sent from bethesda.rsvp/update, for staff to approve (user, 2026-12-08) */}
+          <InfoUpdates />
 
           {/* prayer requests sent from the app (user, 2026-09-22) — the same, only while one waits */}
           <PrayerRequests />

@@ -1,0 +1,110 @@
+/* Info updates on Home — what members sent from bethesda.rsvp/update. The card metrics are the Cares
+   cards' (.mc, CaresPage.css): large padding, radius-lg, a soft border, no stripes or divider lines. */
+
+.iuh {
+  width: 100%; max-width: 720px; margin: 28px auto 0; text-align: left;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 28px 28px 20px;
+}
+.iuh-head { display: flex; align-items: baseline; gap: 12px; padding: 0 4px 14px; }
+.iuh-title {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 24px; font-weight: 500;
+  letter-spacing: -0.02em; color: var(--text);
+}
+.iuh-count { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--text-3); }
+
+.iuh-list { display: flex; flex-direction: column; gap: 4px; }
+.iuh-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 12px;
+  border: none; border-radius: 18px; background: transparent; text-align: left; cursor: pointer;
+  transition: background 0.12s;
+}
+.iuh-row:hover { background: var(--surface-2); }
+.iuh-row:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0, 107, 255, 0.2); }
+.iuh-main { flex: 1; min-width: 0; display: block; }
+.iuh-name { display: block; font-size: 16px; font-weight: 700; color: var(--text); }
+.iuh-sum {
+  display: block; margin-top: 2px; font-size: 14px; color: var(--text-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.iuh-since { flex-shrink: 0; font-size: 13px; color: var(--text-3); }
+.iuh-err { margin: 10px 8px 4px; font-size: 14px; color: var(--red, #B42318); }
+
+.iuh-face {
+  flex: none; width: var(--s, 44px); height: var(--s, 44px); border-radius: 50%; overflow: hidden;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #DCE8FF; color: var(--text); font-size: calc(var(--s, 44px) * 0.34); font-weight: 700;
+}
+.iuh-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── One member's changes ── */
+.iuh-scrim {
+  position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(8, 20, 34, 0.45);
+}
+.iuh-card {
+  width: 100%; max-width: 620px; max-height: 88vh; overflow-y: auto; text-align: left;
+  background: var(--surface); border-radius: 28px; padding: 28px 30px 26px;
+  box-shadow: 0 24px 60px rgba(8, 20, 34, 0.3);
+}
+.iuh-card-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.iuh-card-who { flex: 1; min-width: 0; }
+.iuh-who {
+  margin: 0; font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 28px; font-weight: 500;
+  line-height: 1.1; letter-spacing: -0.03em; color: var(--text);
+}
+.iuh-when { margin: 4px 0 0; font-size: 14px; color: var(--text-3); }
+.iuh-x {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; border: none; background: #E8ECF1;
+  color: var(--text-2); cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.iuh-x:hover { background: #DFE5EC; }
+
+.iuh-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 20px; }
+.iuh-photo {
+  margin: 0; padding: 20px; border-radius: 20px; background: #F5F6F8;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.iuh-photo img, .iuh-photo-none {
+  width: 132px; height: 132px; border-radius: 50%; object-fit: cover; display: flex;
+  align-items: center; justify-content: center; background: #E8ECF1; color: var(--text-3); font-size: 14px;
+}
+.iuh-photo figcaption { font-size: 14px; font-weight: 600; color: var(--text-2); }
+
+/* Was and New side by side, a row a line */
+.iuh-table { display: flex; flex-direction: column; gap: 6px; margin: 0 0 20px; }
+.iuh-tr {
+  display: grid; grid-template-columns: 120px 1fr 1fr; gap: 14px; align-items: baseline;
+  padding: 14px 16px; border-radius: 16px; background: #F5F6F8;
+}
+.iuh-th { padding-top: 0; padding-bottom: 2px; background: none; font-size: 12.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
+.iuh-field { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.iuh-old { font-size: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+.iuh-new { font-size: 16px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.iuh-old.none, .iuh-new.none { font-weight: 500; color: var(--text-3); }
+
+.iuh-note { margin: 0 0 20px; padding: 18px 20px; border-radius: 18px; background: #F5F6F8; }
+.iuh-note-label { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.iuh-note-text { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.iuh-actions { display: flex; gap: 10px; }
+.iuh-btn {
+  min-height: 48px; padding: 0 24px; border-radius: 999px; border: none;
+  background: #E8ECF1; color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.iuh-btn:hover:not(:disabled) { background: #DFE5EC; }
+.iuh-btn.primary { background: #1F5EFF; color: #fff; }
+.iuh-btn.primary:hover:not(:disabled) { background: #1A50DB; }
+.iuh-btn:disabled { opacity: 0.55; cursor: default; }
+.iuh-fine { margin: 16px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--text-3); }
+
+@media (max-width: 560px) {
+  .iuh { padding: 22px 16px 14px; }
+  .iuh-card { padding: 24px 20px 22px; border-radius: 24px; }
+  .iuh-tr { grid-template-columns: 1fr 1fr; }
+  .iuh-th span:first-child { display: none; }
+  .iuh-field { grid-column: 1 / -1; }
+  .iuh-photos { gap: 10px; }
+  .iuh-photo { min-width: 0; padding: 16px 10px; }
+  .iuh-photo img, .iuh-photo-none { width: 96px; height: 96px; }
+}
