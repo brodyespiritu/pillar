@@ -422,9 +422,10 @@ export function tableSeed() {
     ],
     app_refresh: [{ part: 'home', changed_at: stamp(0) }],
     // the Care List's emails (Cares → Email Prayer List, Care emails): a few people in care, a group to
-    // send to, and the care emails at 8 AM and 4 PM switched off (supabase/care-emails.sql)
+    // send to, and the care emails at 8 AM and 4 PM switched off (supabase/care-emails.sql). The third is
+    // confidential (supabase/care-confidential.sql): a lock by the name, and never on the Prayer List.
     care_members: [1, 2, 3].map((n) => ({ id: uid(9, n), full_name: `Sample Member ${n}`, category: 'Other', priority: 'Medium',
-      status: 'Active', created_at: stamp(-n), updated_at: stamp(-n) })),
+      status: 'Active', confidential: n === 3, created_at: stamp(-n), updated_at: stamp(-n) })),
     // Care Team is the only group the care emails go to; the Prayer List is here to show it is never offered
     email_groups: [{ id: uid(9, 10), name: 'Care Team', created_at: stamp(-30) }, { id: uid(9, 20), name: 'Prayer List', created_at: stamp(-30) }],
     email_config: [

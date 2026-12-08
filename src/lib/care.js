@@ -127,7 +127,24 @@ export async function fetchMembers() {
  */
 export { describeChanges };
 
+/*
+ * Confidential (MemberForm's last step) needs care-confidential.sql. Until that
+ * has run, a record that isn't confidential still saves without it, and one
+ * that is says so rather than quietly saving it as not confidential.
+ */
+const noConfidentialColumn = (error) => /confidential/i.test(error?.message || '')
+  && /column|schema cache/i.test(error?.message || '');
+const CONFIDENTIAL_SQL = 'Confidential can’t be saved until care-confidential.sql has been run in Supabase.';
+
 export async function saveMember(member, before = null) {
+  const first = await saveMemberOnce(member, before);
+  if (!noConfidentialColumn(first.error)) return first;
+  if (member.confidential) return { data: null, error: { message: CONFIDENTIAL_SQL } };
+  const { confidential, ...rest } = member;   // eslint-disable-line no-unused-vars
+  return saveMemberOnce(rest, before);
+}
+
+async function saveMemberOnce(member, before) {
   const payload = { ...member };
   delete payload.contact_logs;
   // strip empty date strings → null

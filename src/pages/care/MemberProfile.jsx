@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { LOG_TYPES, CATEGORIES, addLog, deleteLog, saveMember } from '../../lib/care';
 import { flashSaved } from '../../lib/flash';
 import PillMenu from '../sms/PillMenu';
+import ConfidentialLock from './ConfidentialLock';
 import './Modal.css';
 
 const LOG_ICON = {
@@ -83,7 +84,7 @@ export default function MemberProfile({ member, startLogging, onClose, onEdit, o
           * what a reader needs before anything else.
           */}
         <header className="mp-hero">
-          <h2>{member.full_name}</h2>
+          <h2>{member.full_name}<ConfidentialLock member={member} /></h2>
           {member.care_notes && <p className="mp-hero-report">{member.care_notes}</p>}
           <button className="modal-x" onClick={onClose} aria-label="Close"><Icon d={P.close} size={20} /></button>
         </header>

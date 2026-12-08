@@ -24,7 +24,7 @@
  */
 
 import {
-  matchDeacon, cadenceByPhone, DEFAULT_CADENCE, addedAlert, updateAlert, loadDirectory,
+  matchDeacon, cadenceByPhone, DEFAULT_CADENCE, addedAlert, updateAlert, loadDirectory, confidentialCareIds,
 } from '../_shared/deacons.ts';
 import { deaconAlertText } from '../_shared/careWriter.ts';
 import { openCareWriter } from '../_shared/careAi.ts';
@@ -67,6 +67,7 @@ Deno.serve(async (req) => {
 
     /* The one record this fired for. */
     let care: any = null;
+    let careId = '';
     let alert: { header: string; lines: string[] };
     if (kind === 'added') {
       const { data } = await supabase.from('care_members')
@@ -74,16 +75,21 @@ Deno.serve(async (req) => {
         .eq('id', id).single();
       if (!data) return json({ ok: true, skipped: 'care record not found' });
       care = data;
+      careId = String(data.id);
       alert = addedAlert(data);
     } else {
       const { data } = await supabase.from('contact_logs')
-        .select('id, notes, type, logged_by_name, care_members(full_name, phone)')
+        .select('id, notes, type, logged_by_name, member_id, care_members(full_name, phone)')
         .eq('id', id).single();
       const cm = (data as any)?.care_members;
       if (!cm || !String(data?.notes || '').trim()) return json({ ok: true, skipped: 'nothing to report' });
       care = cm;
+      careId = String((data as any).member_id);
       alert = updateAlert(cm.full_name, data!.notes);
     }
+
+    /* Confidential: deacons are never told (_shared/deacons.ts). */
+    if ((await confidentialCareIds(supabase)).has(careId)) return json({ ok: true, skipped: 'confidential' });
 
     /* Who can be reached: deacons in the directory who are also on the texting group. */
     const { phones: deaconPhones, error: rosterErr } = await verifiedDeaconPhones(supabase);

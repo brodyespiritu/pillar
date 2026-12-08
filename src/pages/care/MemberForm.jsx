@@ -22,6 +22,7 @@ const BLANK = {
   insurance_carrier: '', insurance_policy: '', insurance_group: '',
   insurance_member_id: '', insurance_plan_type: '',
   care_notes: '',
+  confidential: false,
 };
 
 const CATEGORY_ICONS = {
@@ -35,13 +36,14 @@ const CATEGORY_ICONS = {
    showed a bare number. */
 const STEP_LABELS = {
   who: 'Who', reach: 'Reach', contact: 'Contact', type: 'Type', notes: 'Notes',
-  procedure: 'Surgery', where: 'Hospital', stay: 'Stay', room: 'Room',
+  procedure: 'Surgery', where: 'Hospital', stay: 'Stay', room: 'Room', private: 'Confidential',
 };
 const STEP_QUESTIONS = {
   who: 'Who needs care?', reach: 'How do we reach them?', contact: 'Where do they live?',
   type: 'What kind of care?', notes: 'Care notes', procedure: 'Surgery details',
   where: 'Which hospital?',
   stay: 'Where are they staying?', room: 'Whereabouts in the building?',
+  private: 'Is this confidential?',
 };
 
 export default function MemberForm({ member, onClose, onSaved }) {
@@ -70,12 +72,15 @@ export default function MemberForm({ member, onClose, onSaved }) {
   /*
    * Steps appear and disappear with the flow, and none carries more than two
    * fields — three at a time meant the last one sat under the keyboard on a
-   * phone, which is where people stopped filling the form in.
+   * phone, which is where people stopped filling the form in. Confidential is
+   * always the last (user, 2026-12-08: "add a last step to toggle whether this
+   * is confidential or not. After notes").
    */
   const KEYS = useMemo(() => [
     'who', 'reach', 'contact', 'type', 'notes',
     ...(surgeryFlow ? ['procedure', 'where'] : []),
     ...(medicalFlow ? ['stay', 'room'] : []),
+    'private',
   ], [surgeryFlow, medicalFlow]);
   const key = KEYS[Math.min(step, KEYS.length - 1)];
   const isLast = step >= KEYS.length - 1;
@@ -284,6 +289,10 @@ export default function MemberForm({ member, onClose, onSaved }) {
             </Row>
           )}
 
+          {key === 'private' && (
+            <ConfidentialChoice on={!!form.confidential} onChange={v => set('confidential', v)} />
+          )}
+
 
           {error && <p className="modal-error">{error}</p>}
         </form>
@@ -297,6 +306,48 @@ export default function MemberForm({ member, onClose, onSaved }) {
             : <button className="btn-primary" onClick={next}>Next</button>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/*
+ * Confidential or not, as two choices that each say who sees it (user,
+ * 2026-12-08, of a single switch: "Make this more clear. its confusing right
+ * now"). Confidential: off the Prayer List and no deacon told (prayerList.js,
+ * _shared/deacons.ts); the care team and staff still see them. Choosing it
+ * closes its lock's shackle and turns it the dark grey the person's card will
+ * be; choosing the other lifts it open again. Once per change, no bounce (the
+ * user asked for the lock to move); still for anyone who asks for less motion
+ * (Modal.css).
+ */
+const CHOICES = [
+  { value: false, title: 'Not confidential', says: 'On the Prayer List, and their deacon is told.' },
+  { value: true, title: 'Confidential', says: 'Care team and staff only. Off the Prayer List, and no deacon is told.' },
+];
+
+function ConfidentialChoice({ on, onChange }) {
+  return (
+    <div className="cp-privacy" role="radiogroup" aria-label="Is this confidential?">
+      {CHOICES.map(c => {
+        const picked = on === c.value;
+        return (
+          <button key={c.title} type="button" role="radio" aria-checked={picked}
+            className={`cp-pv${picked ? ' on' : ''}${c.value ? ' secret' : ''}`} onClick={() => onChange(c.value)}>
+            <span className={`cp-lock${c.value && picked ? ' shut' : ''}`} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <path className="cp-lock-shackle" d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+                <rect className="cp-lock-body" x="4.5" y="10.5" width="15" height="11" rx="3" />
+                <circle className="cp-lock-hole" cx="12" cy="16" r="1.6" />
+              </svg>
+            </span>
+            <span className="cp-pv-text">
+              <span className="cp-pv-title">{c.title}</span>
+              <span className="cp-pv-says">{c.says}</span>
+            </span>
+            <span className="cp-pv-dot" aria-hidden="true">{picked && <Icon d={P.check} size={14} />}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -15,10 +15,11 @@ const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
    (care-prayer-notes.sql). */
 export const PRAYER_NOTE_MAX = 1000;
 
-/* Everyone currently in care, alphabetical. */
+/* Everyone currently in care, alphabetical. Never anyone marked confidential (MemberForm's last
+   step, user 2026-12-08): they aren't listed or left off here, so they can't be put back on. */
 export function prayerPeople(members = []) {
   return members
-    .filter(m => (m.status || 'Active') === 'Active')
+    .filter(m => (m.status || 'Active') === 'Active' && !m.confidential)
     .map(m => ({ id: m.id, name: clean(m.full_name) || 'Unnamed' }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }

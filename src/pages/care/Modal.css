@@ -480,6 +480,59 @@
 
 .cp-surg-hint { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: #8B5CF6; }
 
+/* ── Confidential, the last step (MemberForm's ConfidentialChoice) ──
+   Two choices, one under the other, each saying who sees it. The one picked is
+   ringed with a tick; Confidential, picked, is the dark grey its card will be
+   (CaresPage.css .mc.private) and its lock's shackle closes. Once per change,
+   eased in, no bounce (user, 2026-12-08: "add a lock animation"). */
+.cp-privacy { display: flex; flex-direction: column; gap: 10px; }
+.cp-pv {
+  display: flex; align-items: center; gap: 16px; width: 100%; box-sizing: border-box;
+  min-height: 84px; padding: 18px 20px; border: none; border-radius: 22px;
+  background: #F5F6F8; color: var(--text); text-align: left; cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.cp-pv:hover { background: #EEF1F5; }
+.cp-pv.on { background: #EEF3FF; box-shadow: inset 0 0 0 2px var(--accent); }
+.cp-pv.secret.on { background: #5B6068; box-shadow: none; color: #FFFFFF; }
+.cp-pv:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp-lock {
+  flex: none; width: 48px; height: 48px; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center;
+  background: #FFFFFF; color: var(--text-2);
+}
+.cp-pv.on .cp-lock { color: var(--accent); }
+.cp-pv.secret.on .cp-lock { background: rgba(255, 255, 255, 0.14); color: #FFFFFF; }
+.cp-lock svg { overflow: visible; }
+.cp-lock-body { fill: currentColor; }
+.cp-lock-hole { fill: #FFFFFF; }
+.cp-pv.secret.on .cp-lock-hole { fill: #5B6068; }
+.cp-lock-shackle {
+  fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round;
+  transform-box: view-box; transform-origin: 8px 11px;
+  transform: translateY(-2.5px) rotate(-28deg);
+  transition: transform 0.42s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.cp-lock.shut .cp-lock-shackle { transform: none; }
+.cp-pv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cp-pv-title { font-size: 16px; font-weight: 700; }
+.cp-pv-says { font-size: 13.5px; font-weight: 500; line-height: 1.35; color: var(--text-2); }
+.cp-pv.secret.on .cp-pv-says { color: rgba(255, 255, 255, 0.78); }
+.cp-pv-dot {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #C9D2DD; color: #FFFFFF;
+}
+.cp-pv.on .cp-pv-dot { border: none; background: var(--accent); }
+.cp-pv.secret.on .cp-pv-dot { background: #FFFFFF; color: #5B6068; }
+@media (prefers-reduced-motion: reduce) {
+  .cp-lock-shackle, .cp-pv { transition: none; }
+}
+
+/* The lock beside a confidential person's name, wherever it shows (ConfidentialLock). Still. */
+.care-lock { display: inline-flex; margin-left: 0.3em; vertical-align: -0.06em; color: var(--text-2); }
+.care-lock svg { width: 0.72em; height: 0.72em; }
+
 /* ── Large in-flow date picker ── */
 .cdp-trigger {
   display: flex; align-items: center; gap: 10px; width: 100%;

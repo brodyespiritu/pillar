@@ -10,6 +10,7 @@ import {
 } from '../../lib/care';
 import { initials } from '../../lib/members';
 import MemberForm from './MemberForm';
+import ConfidentialLock from './ConfidentialLock';
 import MemberProfile from './MemberProfile';
 import BulkAddModal from './BulkAddModal';
 import { buildCareDoc } from './pdfExport';
@@ -489,10 +490,10 @@ function shortDate(d) {
 function MemberCard({ member, photos, delay = 0, onOpen, onEdit, onUpdate, onDelete }) {
   const lc = lastContacted(member);
   return (
-    <article className="mc" onClick={onOpen} style={{ '--cc': CATEGORY_COLORS[member.category] || '#6B7280', '--d': `${delay}ms` }}>
+    <article className={`mc${member.confidential ? ' private' : ''}`} onClick={onOpen} style={{ '--cc': CATEGORY_COLORS[member.category] || '#6B7280', '--d': `${delay}ms` }}>
       <div className="mc-top">
         <div className="mc-who">
-          <h3 className="mc-name">{member.full_name}</h3>
+          <h3 className="mc-name">{member.full_name}<ConfidentialLock member={member} /></h3>
           {member.family_member && <p className="mc-family">{member.family_member}</p>}
         </div>
         <CareAvatar name={member.full_name} photos={photos} size={44} />

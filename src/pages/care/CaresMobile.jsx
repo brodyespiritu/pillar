@@ -4,6 +4,7 @@ import { initials } from '../../lib/members';
 import { lastContacted, splitReason, upcomingCareEvents } from '../../lib/care';
 import { tapOpen, tapClose, tapSelect } from '../../lib/haptics';
 import { hasUnseen, markSeen, newestUpdate } from '../../lib/careSeen';
+import ConfidentialLock from './ConfidentialLock';
 import './CaresMobile.css';
 
 /*
@@ -105,8 +106,12 @@ const dayLabel = iso => {
 
 /* Inline because the palette is data, not a fixed set of classes — adding a
  * category should not mean adding a CSS rule. Categories with no colour fall
- * through to the stylesheet's grey. */
+ * through to the stylesheet's grey. Someone confidential is dark grey whatever
+ * their care type (user, 2026-12-08: "Make the card a dark grey if
+ * confidential"); the same grey as their card on a computer (CaresPage.css). */
+const CONFIDENTIAL_FILL = { background: '#5B6068', color: '#FFFFFF' };
 const fillStyle = m => {
+  if (m.confidential) return CONFIDENTIAL_FILL;
   const c = fillOf(m);
   return c ? { background: c, color: INK_ON[m.category] } : undefined;
 };
@@ -238,7 +243,7 @@ export default function CaresMobile({ members, loading, onAdd, onPrayerList, onL
                       <span className="cm-bub">{m.category}</span>
                       {hasUnseen(m) && <span className="cm-new" aria-label="New update" />}
                     </span>
-                    <span className="cm-name">{m.full_name}</span>
+                    <span className="cm-name">{m.full_name}<ConfidentialLock member={m} /></span>
                   </button>
                 ))}
               </div>
@@ -253,7 +258,7 @@ export default function CaresMobile({ members, loading, onAdd, onPrayerList, onL
                         {hasUnseen(m) && <span className="cm-new" aria-label="New update" />}
                       </span>
                       <span className="cm-ltxt">
-                        <span className="cm-lname">{m.full_name}</span>
+                        <span className="cm-lname">{m.full_name}<ConfidentialLock member={m} /></span>
                         <span className="cm-lsub">{note}</span>
                       </span>
                     </button>
@@ -389,7 +394,7 @@ function CareSheet({ member: m, onClose, onLogContact }) {
             <span className="cm-tag">{m.category || 'Care'}</span>
           </span>
 
-          <h2 className="cm-sheet-name">{m.full_name}</h2>
+          <h2 className="cm-sheet-name">{m.full_name}<ConfidentialLock member={m} /></h2>
 
           {/* Where they are, folded into one quiet line. It had a heading and a
               section of its own, which was a lot of furniture for six words. */}

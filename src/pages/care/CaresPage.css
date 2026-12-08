@@ -260,6 +260,15 @@
   background: var(--text); color: #fff; display: inline-flex; align-items: center; justify-content: center;
 }
 
+/* Confidential: the card in dark grey (user, 2026-12-08: "Make the card a dark grey if
+   confidential"), the same grey as the phone's tile (CaresMobile.jsx). */
+.mc.private { background: #5B6068; }
+.mc.private .mc-name { color: #FFFFFF; }
+.mc.private .mc-family { color: rgba(255, 255, 255, 0.72); }
+.mc.private .care-lock { color: rgba(255, 255, 255, 0.78); }
+.mc.private .mc-cat, .mc.private .mc-last:not(.none) { background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.88); }
+.mc.private .mc-view { background: #FFFFFF; color: #5B6068; }
+
 /* Priority badge */
 .pb { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; flex-shrink: 0; }
 .pb-high   { background: var(--red-soft);    color: var(--red); }

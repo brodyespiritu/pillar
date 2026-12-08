@@ -33,7 +33,7 @@ import {
 } from '../_shared/careDigest.ts';
 import {
   matchDeacon, cadenceByPhone, DEFAULT_CADENCE, addedAlert, updateAlert, alertText, alertParts,
-  dailyParts, dailyContent, loadDirectory, last10,
+  dailyParts, dailyContent, loadDirectory, last10, confidentialCareIds,
 } from '../_shared/deacons.ts';
 import { deaconAlertText, deaconSummaryText, staffDigestText, type CareText } from '../_shared/careWriter.ts';
 import { openCareWriter, mapLimit } from '../_shared/careAi.ts';
@@ -203,6 +203,8 @@ async function planDeaconAlerts(
   const cadence = cadenceByPhone(answers || []);
 
   const directory = await loadDirectory(supabase);
+  /* Confidential care records: never to a deacon, as it happens or in the summary. */
+  const confidentialIds = await confidentialCareIds(supabase);
 
   const since = new Date(sinceMs ?? nowMs - SWEEP_LOOKBACK_MS).toISOString();
   const { data: added, error: aErr } = await supabase.from('care_members')
@@ -234,10 +236,13 @@ async function planDeaconAlerts(
   };
 
   const events: { kind: string; ref: string; care: any; alert: any; at: string }[] = [];
-  for (const m of added || []) events.push({ kind: 'added', ref: m.id, care: m, alert: addedAlert(m), at: m.created_at });
+  for (const m of added || []) {
+    if (confidentialIds.has(String(m.id))) continue;
+    events.push({ kind: 'added', ref: m.id, care: m, alert: addedAlert(m), at: m.created_at });
+  }
   for (const l of logs || []) {
     const cm = (l as any).care_members;
-    if (!cm || !String(l.notes || '').trim()) continue;
+    if (!cm || !String(l.notes || '').trim() || confidentialIds.has(String(l.member_id))) continue;
     events.push({ kind: 'update', ref: l.id, care: cm, alert: updateAlert(cm.full_name, l.notes), at: l.created_at });
   }
   counts.events = events.length;
@@ -287,10 +292,10 @@ async function planDeaconAlerts(
       if (!byDeacon.has(m.phone)) byDeacon.set(m.phone, { deacon: m.deacon.name || '', lines: [] });
       byDeacon.get(m.phone)!.lines.push({ line, name: care.full_name || '' });
     };
-    for (const m of dAdded || []) push(m, m.created_at, alertText(addedAlert(m)));
+    for (const m of dAdded || []) if (!confidentialIds.has(String(m.id))) push(m, m.created_at, alertText(addedAlert(m)));
     for (const l of dLogs || []) {
       const cm = (l as any).care_members;
-      if (cm && String(l.notes || '').trim()) push(cm, l.created_at, alertText(updateAlert(cm.full_name, l.notes)));
+      if (cm && String(l.notes || '').trim() && !confidentialIds.has(String(l.member_id))) push(cm, l.created_at, alertText(updateAlert(cm.full_name, l.notes)));
     }
     for (const [phone, v] of byDeacon) {
       if (!v.lines.length) continue;

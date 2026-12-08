@@ -94,6 +94,17 @@ export async function loadDirectory(supabase: any) {
   }
 }
 
+/*
+ * Care records marked confidential (Add Care Member's last step; user, 2026-12-08): a deacon is
+ * never told about them, as it happens or in the morning summary. Read on their own, so a database
+ * that hasn't run care-confidential.sql yet hides nobody rather than stopping every alert.
+ */
+export async function confidentialCareIds(supabase: any): Promise<Set<string>> {
+  const { data, error } = await supabase.from('care_members').select('id').eq('confidential', true);
+  if (error) return new Set();
+  return new Set((data || []).map((r: any) => String(r.id)));
+}
+
 export type DeaconMatch =
   | { ok: true; deacon: any; phone: string; person: any }
   | { ok: false; why: 'unmatched' | 'ambiguous' | 'no deacon' | 'not a deacon' | 'unreachable' };
