@@ -3,17 +3,19 @@
 --  Run this in Supabase → SQL Editor, AFTER member-app-auth.sql
 -- ============================================================
 --
--- Members open bethesda.rsvp/update, type the mobile number on their church
--- record and get a code by text (user, 2026-12-08). Once the code checks out
--- they see everything Pillar has on them, photo included, can Edit any line,
--- and Submit. Nothing reaches church_members until staff Approve it on
--- Pillar's home page.
+-- Members open bethesda.rsvp/update and type the mobile number on their church
+-- record (user, 2026-12-08). Before anything shows, "Before we begin": their
+-- first name, then one question from their own record, as a dropdown, never
+-- their deacon (user: "question only but dont do deacon question"; "Just do one
+-- question for verification"). Then they
+-- see everything Pillar has on them, photo included, can Edit any line, and
+-- Submit. Nothing reaches church_members until staff Approve it on Pillar's
+-- home page. No text is sent.
 --
---   functions/member-info-update → the sign-in code machinery that already
---     exists (member-app-auth.sql: rate limits, app_login_candidates, codes,
---     "which one is you?" tickets), then app_info_session_create,
---     app_info_profile and app_info_submit below. Its codes and tickets sit
---     apart from app sign-in's, so a code for one never works for the other.
+--   functions/member-info-update → app_login_candidates (member-app-auth.sql:
+--     who is on a number) and app_info_question_facts below for the questions,
+--     the same rate limits, then app_info_session_create, app_info_profile and
+--     app_info_submit below.
 --   Pillar's home page → member_update_requests (read) and
 --     member_update_review (Approve or Decline).
 --
@@ -299,6 +301,36 @@ as $$
   delete from public.member_update_requests where status = 'replaced' and reviewed_at < now() - interval '30 days';
 $$;
 
+-- ── "Before we begin": what the questions are made from ───────
+-- Only what they need: each person's name, address and birthday, and the names
+-- of the others on their family record. The function turns these into
+-- dropdowns (functions/_shared/infoQuestions.ts) and keeps the answers itself.
+create or replace function public.app_info_question_facts(p_member_ids uuid[])
+returns table (member_id uuid, name text, address text, birthday text, family text[])
+language sql stable security definer set search_path = ''
+as $$
+  select m.id, m.name, m.address, m.birthday::text,
+         case when nullif(btrim(m.family_id::text), '') is null then '{}'::text[]
+              else array(select f.name from public.church_members f
+                          where f.family_id = m.family_id and f.id <> m.id and nullif(btrim(f.name), '') is not null
+                          order by f.name) end
+    from public.church_members m
+   where m.id = any(p_member_ids)
+$$;
+
+-- A limit looked at without counting this visit: wrong answers count only when
+-- they are wrong (app_rate_hit_many counts every call).
+create or replace function public.app_info_rate_check(p_hits jsonb)
+returns text language sql stable security definer set search_path = ''
+as $$
+  select x.bucket
+    from jsonb_to_recordset(p_hits) as x(bucket text, key text, "limit" int, window_seconds int)
+   where (select count(*) from public.app_rate_events e
+           where e.bucket = x.bucket and e.key_hash = x.key
+             and e.created_at > now() - make_interval(secs => x.window_seconds)) >= x."limit"
+   limit 1
+$$;
+
 -- ── Staff: Approve or Decline ────────────────────────────────
 -- Approve puts every changed line, and the new photo, on their record at once
 -- and records it in the Change Log. Decline only marks it. Either way it
@@ -362,11 +394,13 @@ end $$;
 -- ── Who may call what ────────────────────────────────────────
 revoke all on function
   public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int),
-  public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge()
+  public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge(),
+  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb)
   from public, anon, authenticated;
 grant execute on function
   public.app_info_session_member(text), public.app_info_session_create(text, uuid, timestamptz, int),
-  public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge()
+  public.app_info_profile(text), public.app_info_submit(text, jsonb, text, text), public.app_info_update_purge(),
+  public.app_info_question_facts(uuid[]), public.app_info_rate_check(jsonb)
   to service_role;
 revoke all on function public.member_update_review(uuid, boolean) from public, anon;
 grant execute on function public.member_update_review(uuid, boolean) to authenticated;

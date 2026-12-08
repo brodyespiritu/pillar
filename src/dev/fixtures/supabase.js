@@ -17,6 +17,7 @@
 // Everything lives in memory: a reload starts again from src/dev/fixtures/data.js.
 import { FX, FIXTURE_USER, PILLAR_FIXTURES, clone, pic, tableSeed, wait } from './data.js';
 import { cleanValues, diff, labelOf } from '../../../supabase/functions/_shared/infoUpdate.ts';
+import { answersMatch, fakeQuestions, forPage, nameChoices, nameLabels, questionsFor } from '../../../supabase/functions/_shared/infoQuestions.ts';
 
 export { PILLAR_FIXTURES };
 
@@ -562,13 +563,14 @@ function channel(topic) {
 }
 
 /*
- * bethesda.rsvp/update (the member-info-update function), here: any sample directory number "gets" a code, but no
- * text is ever sent — the code is always 123456. Everyone on a number is offered, so "Which one is you?" can be tried
- * (Test Members 17 and 18 share (202) 555-0117); the real function leaves children out. Submit saves a waiting set
- * for Home, replacing one already waiting, as the SQL does.
+ * bethesda.rsvp/update (the member-info-update function), here: "Before we begin" asks the same questions the real
+ * function would (one, as a dropdown), from the sample record (supabase/functions/_shared/infoQuestions.ts), seeded by the number instead
+ * of an HMAC. Everyone on a number is in the first dropdown (Test Members 17 and 18 share (202) 555-0117); the real
+ * function leaves children out. Three wrong answers pause the number. Submit saves a waiting set for Home, replacing
+ * one already waiting, as the SQL does. Nothing is texted.
  */
 const infoSessions = new Map();   // token → member id
-const infoTickets = new Map();    // ticket → the member ids offered
+const infoWrong = new Map();      // number → wrong answers
 const infoFail = (status, body) => ({ data: null, error: { name: 'FunctionsHttpError', message: body.error, context: { status, json: async () => body } } });
 function infoProfile(m) {
   const rows = rowsOf('church_members');
@@ -586,34 +588,43 @@ function infoProfile(m) {
 }
 function fakeInfoUpdate(b) {
   const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  const ready = (m) => {
-    const token = `fx${newId()}${newId()}`.replace(/-/g, '').slice(0, 43);
-    infoSessions.set(token, m.id);
-    return { data: { status: 'ready', session: token, profile: infoProfile(m), expires_in: 3600 }, error: null };
+  const num = digits(b.phone);
+  const onNumber = () => {
+    const rows = rowsOf('church_members');
+    const people = rows.filter((m) => digits(m.phone) && digits(m.phone) === num);
+    const labels = nameLabels(people.map((m) => m.name));
+    const byName = new Map(people.map((m, i) => [labels[i].toLowerCase(), m]));
+    return { names: nameChoices(`fx:${num}`, labels), byName, rows };
   };
-  if (b.action === 'request') {
-    if (digits(b.phone).length !== 10) return infoFail(400, { error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' });
-    return { data: { ok: true, expires_in: 600, resend_after: 60 }, error: null };
-  }
-  if (b.action === 'verify') {
-    if (String(b.code) !== '123456') return infoFail(400, { error_code: 'invalid_code', error: "That code didn't work. Check the text and try again." });
-    const people = rowsOf('church_members').filter((m) => digits(m.phone) && digits(m.phone) === digits(b.phone));
-    if (!people.length) return { data: { status: 'no_member' }, error: null };
-    if (people.length === 1) return ready(people[0]);
-    const ticket = `fx${newId()}${newId()}`.replace(/-/g, '').slice(0, 43);
-    infoTickets.set(ticket, people.map((m) => m.id));
-    return { data: { status: 'choose', ticket, people: people.map((m, i) => ({ choice: i + 1, name: m.name })) }, error: null };
-  }
-  if (b.action === 'choose') {
-    const ids = infoTickets.get(b.ticket);
-    infoTickets.delete(b.ticket);
-    const m = ids && rowsOf('church_members').find((x) => x.id === ids[Number(b.choice) - 1]);
-    return m ? ready(m) : infoFail(400, { error_code: 'ticket_expired', error: 'That took a little too long. Please start again.' });
+  const questionsOf = (n, name) => {
+    const m = n.byName.get(String(name).toLowerCase());
+    const seed = `fx:${num}:${String(name).toLowerCase()}`;
+    if (!m) return { m: null, qs: fakeQuestions(seed) };
+    const family = m.family_id ? n.rows.filter((f) => f.id !== m.id && f.family_id === m.family_id).map((f) => f.name) : [];
+    return { m, qs: questionsFor({ name: m.name, address: m.address || null, birthday: m.birthday || null, family }, seed) };
+  };
+  if (b.action === 'start' || b.action === 'questions' || b.action === 'answer') {
+    if (num.length !== 10) return infoFail(400, { error_code: 'invalid_phone', error: 'Type the 10-digit mobile number the church has for you.' });
+    const n = onNumber();
+    if (b.action === 'start') return { data: { names: n.names }, error: null };
+    if (!n.names.some((x) => x.toLowerCase() === String(b.name).toLowerCase())) return infoFail(400, { error_code: 'start_over', error: 'Please start again.' });
+    const { m, qs } = questionsOf(n, b.name);
+    if (b.action === 'questions') return { data: { questions: forPage(qs) }, error: null };
+    const paused = { error_code: 'too_many_attempts', error: "That didn't match a few times, so this number is paused for now. Please call the church office and we'll help." };
+    if ((infoWrong.get(num) || 0) >= 3) return infoFail(429, paused);
+    if (m && answersMatch(qs, b.answers)) {
+      const token = `fx${newId()}${newId()}`.replace(/-/g, '').slice(0, 43);
+      infoSessions.set(token, m.id);
+      return { data: { status: 'ready', session: token, profile: infoProfile(m), expires_in: 3600 }, error: null };
+    }
+    infoWrong.set(num, (infoWrong.get(num) || 0) + 1);
+    return infoWrong.get(num) >= 3 ? infoFail(429, paused)
+      : infoFail(400, { error_code: 'wrong_answer', error: "That doesn't match what we have. Check your answer and try again." });
   }
   if (b.action === 'submit') {
     const id = infoSessions.get(b.session);
     const m = id && rowsOf('church_members').find((x) => x.id === id);
-    if (!m) return infoFail(400, { error_code: 'session_expired', error: 'That took a little too long. Please confirm your number again.' });
+    if (!m) return infoFail(400, { error_code: 'session_expired', error: 'That took a little too long. Please start again.' });
     const { values, errors } = cleanValues(b.values);
     if (Object.keys(errors).length) return infoFail(400, { error_code: 'invalid', error: 'Please fix the lines marked in red.', fields: errors });
     const changes = diff(infoProfile(m), values);
@@ -642,7 +653,7 @@ export const supabase = {
   functions: {
     async invoke(name, options) {
       await wait();
-      // Update your info (bethesda.rsvp/update): the code is always 123456 and no text is sent
+      // Update your info (bethesda.rsvp/update): its questions come from the sample records; nothing is texted
       if (name === 'member-info-update') return fakeInfoUpdate(options?.body || {});
       return { data: null, error: { message: `Edge function "${name}" is off in fixtures — nothing was sent.` } };
     },

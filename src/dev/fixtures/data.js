@@ -371,7 +371,7 @@ function texting() {
 /*
  * Info updates (supabase/member-info-update.sql): two sets of changes from the sample directory waiting for staff on
  * Home — one with a new photo — so the card and Approve / Decline can be tried here. Test Member 3 opening
- * /update (number (202) 555-0103, code 123456) finds theirs filled in.
+ * /update (number (202) 555-0103, then their birthday month) finds theirs filled in.
  */
 function infoUpdates() {
   const face = (seed) => pic(`face-${seed}`, 400, 400);

@@ -1,5 +1,6 @@
-// The Information Update campaign (user, 2026-12-08: members confirm their number by text at bethesda.rsvp/update,
-// see everything Pillar has on them, Edit any line and Submit; staff approve on Pillar's home page).
+// The Information Update campaign (user, 2026-12-08: at bethesda.rsvp/update members type their number, answer
+// one "Before we begin" question from their record in a dropdown (no texted code, never their deacon), see everything
+// Pillar has on them, Edit any line and Submit; staff approve on Pillar's home page).
 // The shared rules the page, the function and the home card all use, and how the pieces are wired. The SQL and the
 // function run end to end in ../supabase/tests/member-info-update.test.mjs.
 import assert from 'node:assert';
@@ -10,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 const PILLAR = path.resolve(import.meta.dirname, '..');
 const read = (p) => fs.readFileSync(path.join(PILLAR, p), 'utf8');
 const rules = await import(pathToFileURL(path.join(PILLAR, 'supabase/functions/_shared/infoUpdate.ts')).href);
+const qz = await import(pathToFileURL(path.join(PILLAR, 'supabase/functions/_shared/infoQuestions.ts')).href);
 
 let ok = 0; const t = async (n, f) => { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n   ', e.message); process.exitCode = 1; } };
 
@@ -98,13 +100,20 @@ await t('the page is public: on the RSVP host, before any spinner, sign-in or PI
   }
 });
 
-await t('the page: a text code, then every line with Edit beside it, the photo first, one Submit', () => {
+await t('the page: their number, "Before we begin" in dropdowns (their name, one question), then every line with Edit beside it, one Submit', () => {
   const page = read('src/pages/rsvp/InfoUpdatePage.jsx');
-  assert.match(page, /action: 'request', phone/);
-  assert.match(page, /action: 'verify', phone, code/);
-  assert.match(page, /action: 'choose', phone, ticket, choice/);
+  assert.match(page, /action: 'start', phone/);
+  assert.match(page, /action: 'questions', phone, name: value/);
+  assert.match(page, /action: 'answer', phone, name, answers/);
   assert.match(page, /action: 'submit', session, values, photo, note/);
-  assert.match(page, /autoComplete="one-time-code"/);
+  assert.match(page, /Before we <em>begin<\/em>/);
+  assert.match(page, /<FloatingList anchor=\{fieldRef\} open className="iu-list" role="listbox"/, 'the answers are picked from Pillar’s own dropdown, not typed');
+  assert.doesNotMatch(page, /<select/, 'not the phone’s own picker');
+  assert.match(read('src/pages/rsvp/infoupdate.css'), /\.float-list\.iu-list \{[^}]*animation: none;/, 'the list opens without sliding');
+  assert.doesNotMatch(page, /one-time-code|action: 'verify'|action: 'request'/, 'no texted code');
+  const check = page.slice(page.indexOf("step === 'check'"), page.indexOf("step === 'done'"));
+  assert.ok(check.length > 200 && /<Pick/.test(check), 'the check step is found');
+  assert.doesNotMatch(check, /deacon/i, 'never asks about their deacon');
   assert.match(page, /FIELDS\.map\(f => \(\s*<Line/);
   assert.match(page, />Edit<\/button>/);
   assert.match(page, /'Submit'/);
@@ -115,14 +124,96 @@ await t('the page: a text code, then every line with Edit beside it, the photo f
   assert.match(page, /import '\.\/rsvp\.css';/, 'in the RSVP forms’ look');
 });
 
+const ALICE = { name: 'Alice Adams', address: '1 Oak St, Augusta, GA', birthday: '1960-03-15', family: ['Al Adams', 'Kit Adams'] };
+
+await t('one question: someone in their family, their street or their birthday month; never their deacon', () => {
+  const seen = new Set();
+  for (let i = 0; i < 60; i++) {
+    const qs = qz.questionsFor(ALICE, `s${i}`);
+    assert.strictEqual(qs.length, 1, 'just one');
+    const [q] = qs;
+    seen.add(q.id);
+    assert.ok(q.label === qz.LABELS[q.id] && !/deacon/i.test(q.label));
+    assert.ok(q.options.includes(q.answer));
+    if (q.id === 'family') {
+      assert.ok(['Al', 'Kit'].includes(q.answer) && q.options.length === 8);
+      assert.ok(!q.options.includes('Alice'), 'never their own name');
+      assert.strictEqual(q.options.filter((o) => ['Al', 'Kit'].includes(o)).length, 1, 'one relative among lookalikes');
+    }
+    if (q.id === 'street') assert.ok(q.answer === 'Oak St' && q.options.length === 8);
+    if (q.id === 'month') assert.ok(q.answer === 'March' && q.options.join() === qz.MONTHS.join());
+  }
+  assert.deepStrictEqual([...seen].sort(), ['family', 'month', 'street'], 'any of the three, whichever is on file');
+  assert.deepStrictEqual(Object.keys(qz.LABELS).sort(), ['family', 'month', 'street']);
+  const month = qz.questionsFor({ ...ALICE, family: [], address: null }, 'x');
+  assert.deepStrictEqual(month.map((q) => q.id), ['month'], 'with only a birthday: the month');
+  const familyOnly = qz.questionsFor({ ...ALICE, address: null, birthday: null }, 'x');
+  assert.deepStrictEqual(familyOnly.map((q) => q.id), ['family']);
+});
+
+await t('the same choices every time, and the answer never goes to the page', () => {
+  assert.deepStrictEqual(qz.questionsFor(ALICE, 'seed-1'), qz.questionsFor(ALICE, 'seed-1'));
+  assert.deepStrictEqual(qz.fakeQuestions('seed-1'), qz.fakeQuestions('seed-1'));
+  for (const q of qz.forPage(qz.questionsFor(ALICE, 'seed-1'))) assert.deepStrictEqual(Object.keys(q), ['id', 'label', 'options']);
+  assert.deepStrictEqual(qz.nameChoices('n', ['Alice']), qz.nameChoices('n', ['Alice']));
+});
+
+await t('only the right answer opens a record; a made-up name or a thin record never does', () => {
+  for (const seed of ['seed-1', 'seed-2', 'seed-3', 'seed-4']) {
+    const qs = qz.questionsFor(ALICE, seed);
+    const [q] = qs;
+    assert.ok(qz.answersMatch(qs, { [q.id]: q.answer }));
+    assert.ok(!qz.answersMatch(qs, { [q.id]: q.options.find((o) => o !== q.answer) }));
+    assert.ok(!qz.answersMatch(qs, {}), 'it must be answered');
+    assert.ok(!qz.answersMatch(qs, null));
+  }
+  const kinds = new Set();
+  for (const seed of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+    const fake = qz.fakeQuestions(seed);
+    assert.strictEqual(fake.length, 1);
+    kinds.add(fake[0].id);
+    assert.ok(fake[0].answer === null && fake[0].options.length >= 8);
+    for (const o of fake[0].options) assert.ok(!qz.answersMatch(fake, { [fake[0].id]: o }));
+  }
+  assert.strictEqual(kinds.size, 3, 'made-up questions come in each kind, like real ones');
+  const thin = qz.questionsFor({ name: 'Pat Thin', address: null, birthday: null, family: [] }, 'p');
+  assert.ok(thin.length === 1 && thin[0].answer === null, 'nothing on file: a question that looks the same, that nothing passes');
+});
+
+await t('the first dropdown: their name among lookalikes, never from the directory', () => {
+  const one = qz.nameChoices('n', ['Alice']);
+  assert.ok(one.length === 5 && one.includes('Alice'));
+  assert.deepStrictEqual(one, [...one].sort((a, b) => a.localeCompare(b)));
+  const two = qz.nameChoices('n', ['Jane', 'John']);
+  assert.ok(two.includes('Jane') && two.includes('John') && two.length === 5);
+  const none = qz.nameChoices('n', []);
+  assert.strictEqual(none.length, 5, 'a number not on file looks the same');
+  assert.deepStrictEqual(qz.nameLabels(['Test Member 17', 'Test Member 18']), ['Test Member 17', 'Test Member 18'], 'the same first name: full names');
+  const whole = qz.nameChoices('n', ['John Smith', 'John Smith Jr.']);
+  assert.strictEqual(whole.length, 5);
+  assert.ok(whole.every((x) => / Smith/.test(x)), `the made-up ones are whole names too, so the real ones don't stand out: ${whole}`);
+  assert.ok(whole.filter((x) => x.startsWith('John ')).length === 2, 'and none is another John');
+  assert.deepStrictEqual(qz.nameLabels(['JOHN SMITH', 'Mrs. Jane Smith']), ['John', 'Jane']);
+});
+
+await t('streets are read from an address the way people write them', () => {
+  const s = (a) => { const st = qz.streetOf(a); return st && [st.prefix, st.base, st.suffix, st.after].filter(Boolean).join(' '); };
+  assert.strictEqual(s('1 Oak St, Augusta, GA'), 'Oak St');
+  assert.strictEqual(s('1234 W Wheeler Pkwy Apt 4, Augusta GA 30909'), 'W Wheeler Pkwy');
+  assert.strictEqual(s('3920 Bobby Jones Expy, Augusta'), 'Bobby Jones Expy');
+  assert.strictEqual(s('PO Box 12, Augusta'), null);
+  assert.strictEqual(s(''), null);
+});
+
 await t('no emojis, and nothing moves', () => {
   const files = ['src/pages/rsvp/InfoUpdatePage.jsx', 'src/pages/rsvp/infoupdate.css', 'src/pages/home/InfoUpdates.jsx',
-    'src/pages/home/InfoUpdates.css', 'supabase/functions/_shared/infoUpdate.ts', 'supabase/functions/member-info-update/index.ts'];
+    'src/pages/home/InfoUpdates.css', 'supabase/functions/_shared/infoUpdate.ts', 'supabase/functions/_shared/infoQuestions.ts',
+    'supabase/functions/member-info-update/index.ts'];
   for (const f of files) {
     const s = read(f);
     assert.doesNotMatch(s, /\p{Extended_Pictographic}/u, `${f} has an emoji`);
     if (f.endsWith('.css')) {
-      assert.doesNotMatch(s, /@keyframes|animation\s*:/, `${f} animates`);
+      assert.doesNotMatch(s, /@keyframes|animation\s*:(?!\s*none;)/, `${f} animates`);
       assert.doesNotMatch(s, /(?<!text-)transform\s*:/, `${f} moves things`);
     }
   }
@@ -142,36 +233,49 @@ await t('Home shows what is waiting on desktop and phone; the card is the Cares 
   assert.match(read('src/lib/infoUpdate.js'), /rpc\('member_update_review'/);
 });
 
-await t('the function keeps its codes apart from app sign-in, and never writes the record', () => {
+await t('the function texts nothing, keeps its choices apart from app sign-in, and never writes the record', () => {
   const fn = read('supabase/functions/member-info-update/index.ts');
-  assert.match(fn, /macHex\(keys\.contact, `info-update:\$\{contact\.key\}`\)/);
+  assert.doesNotMatch(fn, /sendSms|telnyx/i, 'no text is sent');
+  assert.match(fn, /macHex\(keys\.contact, `info-names:\$\{contact\.key\}`\)/);
+  assert.match(fn, /macHex\(keys\.contact, `info-q:\$\{contact\.key\}:/);
+  assert.match(fn, /bucket: 'info-wrong-contact-30d', key: contactId, limit: 3,/, 'three wrong answers in a month, fewer than any dropdown’s wrong choices');
   assert.doesNotMatch(fn, /from\('church_members'\)/);
   assert.match(fn, /--no-verify-jwt/);
+  const sql = read('supabase/member-info-update.sql');
+  assert.match(sql, /function public\.app_info_question_facts/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('function public.app_info_question_facts'), sql.indexOf('function public.app_info_rate_check')), /deacon/i);
 });
 
-/* The fixtures stand-in, driven the way the page drives it: no text is sent, the code is 123456. */
+/* The fixtures stand-in, driven the way the page drives it: nothing is texted; the answers come from the sample record. */
 await t('fixtures: a sample member can go from number to Submit, and staff can approve it', async () => {
   const { supabase } = await import(pathToFileURL(path.join(PILLAR, 'src/dev/fixtures/supabase.js')).href);
   const fn = (body) => supabase.functions.invoke('member-info-update', { body });
-  let r = await fn({ action: 'request', phone: '(202) 555-0101' });
-  assert.strictEqual(r.data.ok, true);
-  r = await fn({ action: 'verify', phone: '(202) 555-0101', code: '000000' });
-  assert.strictEqual((await r.error.context.json()).error_code, 'invalid_code');
-  r = await fn({ action: 'verify', phone: '(202) 555-0101', code: '123456' });
+  const phone = '(202) 555-0103';
+  let r = await fn({ action: 'start', phone });
+  assert.ok(r.data.names.includes('Test') && r.data.names.length === 5, JSON.stringify(r.data));
+  r = await fn({ action: 'questions', phone, name: 'Test' });
+  const qs = r.data.questions;
+  assert.deepStrictEqual(qs.map((q) => q.id), ['month'], JSON.stringify(qs));
+  const wrong = await fn({ action: 'answer', phone, name: 'Test', answers: { month: 'May' } });
+  assert.strictEqual((await wrong.error.context.json()).error_code, 'wrong_answer');
+  r = await fn({ action: 'answer', phone, name: 'Test', answers: { month: 'April' } });
   assert.strictEqual(r.data.status, 'ready');
-  assert.strictEqual(r.data.profile.name, 'Test Member 1');
+  assert.strictEqual(r.data.profile.name, 'Test Member 3');
   const session = r.data.session;
-  r = await fn({ action: 'submit', session, values: { email: 'test.member1@example.org' }, photo: null, note: '' });
+  r = await fn({ action: 'submit', session, values: { email: 'test.member3@example.org' }, photo: null, note: '' });
   assert.strictEqual(r.data.status, 'saved');
   const { data: waiting } = await supabase.from('member_update_requests').select('*').eq('status', 'pending');
-  const mine = waiting.find((x) => x.member?.name === 'Test Member 1');
-  assert.ok(mine && mine.changes[0].after === 'test.member1@example.org');
+  const mine = waiting.find((x) => x.member?.name === 'Test Member 3');
+  assert.ok(mine && mine.changes[0].after === 'test.member3@example.org');
   r = await supabase.rpc('member_update_review', { p_id: mine.id, p_approve: true });
   assert.strictEqual(r.data.status, 'approved');
-  const { data: m } = await supabase.from('church_members').select('*').eq('name', 'Test Member 1').single();
-  assert.strictEqual(m.email, 'test.member1@example.org');
-  r = await fn({ action: 'verify', phone: '(202) 555-0117', code: '123456' });
-  assert.strictEqual(r.data.status, 'choose', 'Test Members 17 and 18 share a number');
+  const { data: m } = await supabase.from('church_members').select('*').eq('name', 'Test Member 3').single();
+  assert.strictEqual(m.email, 'test.member3@example.org');
+  r = await fn({ action: 'start', phone: '(202) 555-0117' });
+  assert.ok(r.data.names.includes('Test Member 17') && r.data.names.includes('Test Member 18'), 'Test Members 17 and 18 share a number');
+  for (const month of ['May', 'June']) await fn({ action: 'answer', phone: '(202) 555-0199', name: (await fn({ action: 'start', phone: '(202) 555-0199' })).data.names[0], answers: { month } });
+  r = await fn({ action: 'answer', phone: '(202) 555-0199', name: (await fn({ action: 'start', phone: '(202) 555-0199' })).data.names[0], answers: {} });
+  assert.strictEqual((await r.error.context.json()).error_code, 'too_many_attempts', 'three misses pause the number');
 });
 
 /* A member who opens the page while a set is waiting gets it filled in, and Submit sends it again: the sample sets

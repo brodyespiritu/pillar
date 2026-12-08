@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { P, Icon } from '../../lib/icons';
+import FloatingList from '../../components/FloatingList';
 import { formatAsTyped } from '../../lib/phone';
 import { infoCall, photoFromFile } from '../../lib/infoUpdate';
 import {
@@ -17,8 +18,10 @@ import './infoupdate.css';
  * approve the changes.").
  *
  * Public, no sign-in, in the RSVP forms' look: one card, large type, one thing to do at a time.
- *   1. their mobile number → a code by text (the member-info-update function)
- *   2. the code (and, when a family shares the number, which one of them it is)
+ *   1. their mobile number
+ *   2. "Before we begin": their first name, then one question from their record, as a dropdown, in place of
+ *      a texted code (user, 2026-12-08: "ask them a question about their account but only in dropdown box
+ *      form"; "question only but dont do deacon question") — the member-info-update function builds and checks them
  *   3. everything Pillar has on them, photo first; Edit beside each line changes it in place; Submit
  * Submit changes nothing on their record: staff approve it on Pillar's home page.
  */
@@ -96,6 +99,80 @@ function Line({ f, original, value, changed, editing, draft, err, onEdit, onDraf
   );
 }
 
+/* A dropdown on "Before we begin", in Pillar's own design (user, 2026-12-08: "make sure we use our own dropdown
+   design"): a field-sized button with one arrow, and the choices in Pillar's floating list (components/FloatingList,
+   as on Reports), large enough for a thumb. Nothing slides or turns as it opens. Arrow keys move through the
+   choices, Escape closes. */
+function Pick({ id, label, placeholder, value, options, disabled, onChange }) {
+  const [open, setOpen] = useState(false);
+  const fieldRef = useRef(null);
+  const buttonRef = useRef(null);
+  const listRef = useRef(null);
+  const optionRefs = useRef([]);
+  const focusOnShow = useRef(false);
+
+  /* The list is placed a moment after it opens; when it shows, the picked choice (or the first) takes focus, so the
+     keys work at once. */
+  const listShown = el => {
+    listRef.current = el;
+    if (!el || !focusOnShow.current) return;
+    focusOnShow.current = false;
+    const it = optionRefs.current[Math.max(0, options.indexOf(value))];
+    it?.focus({ preventScroll: true });
+    it?.scrollIntoView({ block: 'nearest' });
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = e => {
+      if (!fieldRef.current?.contains(e.target) && !listRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const close = () => { setOpen(false); buttonRef.current?.focus(); };
+  const choose = o => { close(); onChange(o); };
+  const onListKey = e => {
+    const i = optionRefs.current.indexOf(document.activeElement);
+    const go = n => { e.preventDefault(); optionRefs.current[Math.max(0, Math.min(options.length - 1, n))]?.focus(); };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(options.length - 1);
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Tab') setOpen(false);
+  };
+
+  return (
+    <div className="rsvp-field">
+      <span className="rsvp-label" id={`${id}-label`}>{label}</span>
+      <div ref={fieldRef}>
+        <button ref={buttonRef} type="button" id={id} disabled={disabled}
+          className={`rsvp-input iu-pick${open ? ' open' : ''}${value ? '' : ' empty'}`}
+          aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${id}-label ${id}`}
+          onClick={() => { focusOnShow.current = !open; setOpen(!open); }}
+          onKeyDown={e => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); focusOnShow.current = true; setOpen(true); } }}>
+          <span className="iu-pick-text">{value || placeholder}</span>
+          <Icon d={P.chevron} size={28} className="iu-pick-arrow" />
+        </button>
+      </div>
+      {open && (
+        <FloatingList anchor={fieldRef} open className="iu-list" role="listbox" aria-labelledby={`${id}-label`} maxHeight={380}>
+          <div ref={listShown} onKeyDown={onListKey}>
+            {options.map((o, i) => (
+              <button key={o} type="button" role="option" aria-selected={o === value} ref={el => { optionRefs.current[i] = el; }}
+                className={`iu-opt${o === value ? ' selected' : ''}`} onClick={() => choose(o)}>
+                {o}
+              </button>
+            ))}
+          </div>
+        </FloatingList>
+      )}
+    </div>
+  );
+}
+
 /* A line the church office keeps: shown, never edited here. */
 function Kept({ label, children }) {
   return (
@@ -109,11 +186,13 @@ function Kept({ label, children }) {
 }
 
 export default function InfoUpdatePage() {
-  const [step, setStep] = useState('phone');      // phone · code · choose · review · done
+  const [step, setStep] = useState('phone');      // phone · check · review · done
   const [phone, setPhone] = useState('');
-  const [code, setCode] = useState('');
-  const [people, setPeople] = useState([]);
-  const [ticket, setTicket] = useState('');
+  const [names, setNames] = useState([]);         // the first dropdown
+  const [name, setName] = useState('');
+  const [questions, setQuestions] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [locked, setLocked] = useState(false);
   const [session, setSession] = useState('');
   const [profile, setProfile] = useState(null);
   const [edits, setEdits] = useState({});         // line → its new value (only lines that differ)
@@ -123,31 +202,41 @@ export default function InfoUpdatePage() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [canResend, setCanResend] = useState(false);
   const [done, setDone] = useState('');           // saved · withdrawn
   const fileRef = useRef(null);
-  const resendTimer = useRef(null);
   const topRef = useRef(null);
 
-  useEffect(() => () => clearTimeout(resendTimer.current), []);
   /* each step starts at the top of the page */
   useEffect(() => { topRef.current?.scrollTo?.({ top: 0 }); }, [step]);
 
   const go = (s) => { setError(''); setStep(s); };
 
-  async function sendCode(e) {
+  /* 1 → 2: their number, then the first dropdown */
+  async function begin(e) {
     e?.preventDefault();
     if (busy) return;
     if (String(phone).replace(/\D/g, '').length < 10) { setError('Type the 10-digit mobile number the church has for you.'); return; }
     setBusy(true); setError('');
     try {
-      const r = await infoCall({ action: 'request', phone });
-      setCode('');
-      setCanResend(false);
-      clearTimeout(resendTimer.current);
-      resendTimer.current = setTimeout(() => setCanResend(true), (r?.resend_after || 60) * 1000);
-      go('code');
+      const r = await infoCall({ action: 'start', phone });
+      setNames(r.names || []);
+      setName(''); setQuestions(null); setAnswers({}); setLocked(false);
+      go('check');
     } catch (err) {
+      setError(err.message);
+    } finally { setBusy(false); }
+  }
+
+  /* their name picked: the question for it */
+  async function pickName(value) {
+    setName(value); setQuestions(null); setAnswers({}); setError('');
+    if (!value) return;
+    setBusy(true);
+    try {
+      const r = await infoCall({ action: 'questions', phone, name: value });
+      setQuestions(r.questions || []);
+    } catch (err) {
+      if (err.code === 'start_over') go('phone');
       setError(err.message);
     } finally { setBusy(false); }
   }
@@ -171,28 +260,16 @@ export default function InfoUpdatePage() {
     go('review');
   }
 
-  async function checkCode(e) {
+  async function confirm(e) {
     e?.preventDefault();
-    if (busy) return;
-    if (code.replace(/\D/g, '').length !== 6) { setError('Type the 6-digit code from the text.'); return; }
+    if (busy || locked) return;
+    if (!name || !questions?.length || questions.some(q => !answers[q.id])) { setError('Please pick your name and an answer.'); return; }
     setBusy(true); setError('');
     try {
-      const r = await infoCall({ action: 'verify', phone, code });
-      if (r.status === 'ready') opened(r);
-      else if (r.status === 'choose') { setTicket(r.ticket); setPeople(r.people || []); go('choose'); }
-      else setError("We couldn't find a church record we can update with this number. Please call the church office.");
+      opened(await infoCall({ action: 'answer', phone, name, answers }));
     } catch (err) {
-      setError(err.message);
-    } finally { setBusy(false); }
-  }
-
-  async function choose(choice) {
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      opened(await infoCall({ action: 'choose', phone, ticket, choice }));
-    } catch (err) {
-      if (err.code === 'ticket_expired') { setCode(''); go('phone'); }
+      if (err.code === 'start_over') go('phone');
+      if (err.code === 'too_many_attempts') setLocked(true);
       setError(err.message);
     } finally { setBusy(false); }
   }
@@ -260,7 +337,7 @@ export default function InfoUpdatePage() {
       setDone(r.status);
       go('done');
     } catch (err) {
-      if (err.code === 'session_expired') { setCode(''); go('phone'); setError(err.message); return; }
+      if (err.code === 'session_expired') { go('phone'); setError(err.message); return; }
       if (err.fields) {
         /* a line the server refused opens again, with what's wrong under it */
         const keys = Object.keys(err.fields).filter(k => FIELDS.some(f => f.key === k));
@@ -275,61 +352,41 @@ export default function InfoUpdatePage() {
   if (step === 'phone') {
     return (
       <div className="rsvp-wrap" ref={topRef}>
-        <form className="rsvp-card" onSubmit={sendCode} noValidate>
+        <form className="rsvp-card" onSubmit={begin} noValidate>
           <h1 className="rsvp-title">Update your <em>info</em></h1>
-          <p className="rsvp-sub">Type the mobile number the church has for you. We'll text you a code.</p>
+          <p className="rsvp-sub">Type the mobile number the church has for you.</p>
           <div className="rsvp-field">
             <label className="rsvp-label" htmlFor="iu-phone">Mobile number</label>
-            <input id="iu-phone" className="rsvp-input" type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="send"
+            <input id="iu-phone" className="rsvp-input" type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="go"
               placeholder="(000) 000-0000" value={phone} onChange={e => setPhone(formatAsTyped(e.target.value))} autoFocus />
           </div>
           {error && <p className="rsvp-error" role="alert">{error}</p>}
-          <button className="rsvp-go" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Text me a code'}</button>
-          <p className="iu-fine">One text with a code. Message and data rates may apply.</p>
+          <button className="rsvp-go" type="submit" disabled={busy}>{busy ? 'One moment…' : 'Continue'}</button>
         </form>
       </div>
     );
   }
 
-  /* ── 2. The code ── */
-  if (step === 'code') {
+  /* ── 2. Before we begin ── */
+  if (step === 'check') {
+    const ready = name && questions?.length && questions.every(q => answers[q.id]);
     return (
       <div className="rsvp-wrap" ref={topRef}>
-        <form className="rsvp-card" onSubmit={checkCode} noValidate>
-          <h1 className="rsvp-title">Enter your <em>code</em></h1>
-          <p className="rsvp-sub">We texted a 6-digit code to <strong className="iu-strong">{phone}</strong>.</p>
-          <div className="rsvp-field">
-            <label className="rsvp-label" htmlFor="iu-code">Code</label>
-            <input id="iu-code" className="rsvp-input iu-code" type="text" inputMode="numeric" autoComplete="one-time-code"
-              pattern="[0-9]*" maxLength={6} enterKeyHint="go" value={code} autoFocus
-              onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          </div>
+        <form className="rsvp-card" onSubmit={confirm} noValidate>
+          <h1 className="rsvp-title">Before we <em>begin</em></h1>
+          <p className="rsvp-sub">Let's make sure it's you. Pick your name, then the answer that matches your church record.</p>
+          <Pick id="iu-name" label="Your first name" placeholder="Choose your name" value={name} options={names}
+            disabled={busy && !questions} onChange={pickName} />
+          {(questions || []).map(q => (
+            <Pick key={q.id} id={`iu-q-${q.id}`} label={q.label} placeholder="Choose one" value={answers[q.id] || ''} options={q.options}
+              disabled={locked} onChange={v => { setAnswers(a => ({ ...a, [q.id]: v })); if (!locked) setError(''); }} />
+          ))}
           {error && <p className="rsvp-error" role="alert">{error}</p>}
-          <button className="rsvp-go" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
+          <button className="rsvp-go" type="submit" disabled={busy || locked || !ready}>{busy && questions ? 'Checking…' : 'Continue'}</button>
           <div className="iu-row">
-            <button type="button" className="iu-btn" onClick={sendCode} disabled={!canResend || busy}>Send a new code</button>
-            <button type="button" className="iu-btn" onClick={() => { setCode(''); go('phone'); }}>Use a different number</button>
+            <button type="button" className="iu-btn" onClick={() => go('phone')}>Use a different number</button>
           </div>
-          <p className="iu-fine">No text after a few minutes? The church may not have this number for you. Please call the church office.</p>
         </form>
-      </div>
-    );
-  }
-
-  /* ── 2b. A family that shares the number ── */
-  if (step === 'choose') {
-    return (
-      <div className="rsvp-wrap" ref={topRef}>
-        <main className="rsvp-card">
-          <h1 className="rsvp-title">Which one is <em>you</em>?</h1>
-          <p className="rsvp-sub">This number is on more than one person's record.</p>
-          <div className="iu-people">
-            {people.map(p => (
-              <button type="button" key={p.choice} className="iu-person" disabled={busy} onClick={() => choose(p.choice)}>{p.name}</button>
-            ))}
-          </div>
-          {error && <p className="rsvp-error" role="alert">{error}</p>}
-        </main>
       </div>
     );
   }

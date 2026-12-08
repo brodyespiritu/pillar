@@ -119,8 +119,8 @@ export function background(p: Promise<unknown>) {
 // ── Sending ───────────────────────────────────────────────────────────────────
 export type SendResult = { ok: boolean; providerCode: string | null };
 
-/** `text` replaces the sign-in wording (member-info-update sends its own); it must carry the code. */
-export async function sendSms(to: string, code: string, text = `${code} is your Bethesda Baptist Church app sign-in code. It expires in 5 minutes. Never share it.`): Promise<SendResult> {
+export async function sendSms(to: string, code: string): Promise<SendResult> {
+  const text = `${code} is your Bethesda Baptist Church app sign-in code. It expires in 5 minutes. Never share it.`;
   const attempt = () => fetch('https://api.telnyx.com/v2/messages', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.telnyxKey}`, 'Content-Type': 'application/json' },

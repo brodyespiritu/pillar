@@ -1,6 +1,7 @@
 // End-to-end: the Information Update form (bethesda.rsvp/update) — the member-info-update Edge Function
 // running on Node with the REAL SQL (member-app-auth.sql, then member-info-update.sql) in PGlite, and
-// staff approving on Pillar's home page (member_update_review). Telnyx is a test double: nothing is texted.
+// staff approving on Pillar's home page (member_update_review). "Before we begin" asks one question from the record
+// (no texted code); Telnyx is a test double that must never be called.
 //
 // Run:   cd supabase/tests && node member-info-update.test.mjs
 // Node 23.5+ (module.registerHooks, TypeScript type stripping). Takes ~1 minute: replies have floors.
@@ -68,7 +69,7 @@ globalThis.fetch = async (url, init) => {
   throw new Error(`unexpected fetch ${url}`);
 };
 
-for (const name of ['member-info-update', 'member-verify-code']) {
+for (const name of ['member-info-update']) {
   current = name;
   await import(pathToFileURL(path.join(SUPA, 'functions', name, 'index.ts')).href);
 }
@@ -86,20 +87,31 @@ async function call(fn, body, ip) {
   return { status: res.status, json, ms: Date.now() - t0 };
 }
 const info = (body, ip) => call('member-info-update', body, ip);
-const lastCode = () => { const m = /\b(\d{6})\b/.exec(sent[sent.length - 1]?.text || ''); return m && m[1]; };
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const staffClaims = (id) => ({ sub: id, role: 'authenticated' });
-/** A code for this number, straight from a fresh request (limits cleared between steps). */
-async function codeFor(phone) {
-  await db.query(`delete from app_rate_events where bucket like 'info-%'`);
-  const before = sent.length;
-  const r = await info({ action: 'request', phone }, `198.51.100.${++ipCounter}`);
-  await settle();
-  return r.status === 200 && sent.length > before ? lastCode() : null;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const clearLimits = () => db.query(`delete from app_rate_events where bucket like 'info-%'`);
+
+/** The right answers, read from their record the way they would know them (not from the function's own code). */
+async function rightAnswers(memberId, questions) {
+  const m = await one(`select address, birthday::text as born, family_id from church_members where id = $1`, [memberId]);
+  const family = m.family_id
+    ? (await db.query(`select name from church_members where family_id = $1 and id <> $2`, [m.family_id, memberId])).rows.map((r) => r.name.split(' ')[0])
+    : [];
+  const out = {};
+  for (const q of questions) {
+    if (q.id === 'family') out.family = q.options.find((o) => family.includes(o));
+    if (q.id === 'street') out.street = q.options.find((o) => (m.address || '').includes(o));
+    if (q.id === 'month') out.month = m.born && MONTH_NAMES[Number(m.born.slice(5, 7)) - 1];
+  }
+  return out;
 }
-async function openFor(phone) {
-  const code = await codeFor(phone);
-  return info({ action: 'verify', phone, code }, `198.51.100.${++ipCounter}`);
+/** Number → their name → the right answer: what a member does, with the limits cleared first. */
+async function confirmAs(phone, name, memberId) {
+  await clearLimits();
+  const ip = `198.51.100.${++ipCounter}`;
+  const q = await info({ action: 'questions', phone, name }, ip);
+  return info({ action: 'answer', phone, name, answers: await rightAnswers(memberId, q.json.questions) }, ip);
 }
 
 // ── Seed ─────────────────────────────────────────────────────────────────────
@@ -118,8 +130,10 @@ M.alice = await member({ name: 'Alice Adams', email: 'alice@example.com', phone:
 await db.query(`update church_members set photo_updated_at = null where id = $1`, [M.alice]);
 M.al    = await member({ name: 'Al Adams', email: 'al@example.com', family_id: 'H1', family_position: 'Spouse' });
 M.kid   = await member({ name: 'Kit Adams', family_id: 'H1', family_position: 'Child', birthday: '2015-01-01' });
-M.john  = await member({ name: 'John Smith', phone: '706-312-0120', family_id: 'H2', family_position: 'Head' });
-M.jane  = await member({ name: 'Jane Smith', phone: '706 312 0120', family_id: 'H2', family_position: 'Spouse' });
+M.john  = await member({ name: 'John Smith', phone: '706-312-0120', family_id: 'H2', family_position: 'Head', address: '9 Elm St, Augusta, GA' });
+M.jane  = await member({ name: 'Jane Smith', phone: '706 312 0120', family_id: 'H2', family_position: 'Spouse', birthday: '1975-07-04' });
+// on file with nothing to ask about: no family, address or birthday
+M.pat   = await member({ name: 'Pat Thin', phone: '706-312-0160' });
 M.tim   = await member({ name: 'Tim Inactive', phone: '706-312-0140', status: 'Inactive' });
 const STAFF = (await one(`insert into auth.users (email, email_confirmed_at) values ('pastor@church.test', now()) returning id`)).id;
 await db.query(`insert into staff (id, name, active) values ($1, 'Pastor Paul', true)`, [STAFF]);
@@ -129,51 +143,71 @@ await db.query(`update app_auth_settings set sms_enabled = true`);   // so app s
 // ── Switched off ─────────────────────────────────────────────────────────────
 section('the off switch');
 await db.query(`update app_auth_settings set info_update_enabled = false`);
-let r = await info({ action: 'request', phone: '7063120101' });
-ok(r.status === 503 && r.json.error_code === 'unavailable' && sent.length === 0, 'switched off: refused, and nothing is texted', JSON.stringify(r.json));
+let r = await info({ action: 'start', phone: '7063120101' });
+ok(r.status === 503 && r.json.error_code === 'unavailable', 'switched off: refused', JSON.stringify(r.json));
 await db.query(`update app_auth_settings set info_update_enabled = true`);
 /* the function can go out before member-info-update.sql has run: with no switch yet, it stays off */
 await db.query(`alter table app_auth_settings drop column info_update_enabled`);
-r = await info({ action: 'request', phone: '7063120101' });
-ok(r.status === 503 && r.json.error_code === 'unavailable' && sent.length === 0, 'before the SQL has run: refused, and nothing is texted', JSON.stringify(r.json));
+r = await info({ action: 'start', phone: '7063120101' });
+ok(r.status === 503 && r.json.error_code === 'unavailable', 'before the SQL has run: refused', JSON.stringify(r.json));
 await db.exec(SQL);
 ok((await one(`select info_update_enabled from app_auth_settings`)).info_update_enabled === true, 'running the SQL turns it on');
 
-// ── Asking for a code ────────────────────────────────────────────────────────
-section('asking for a code');
-r = await info({ action: 'request', phone: '706-312-0101 ext 4' });
+// ── Their number ─────────────────────────────────────────────────────────────
+section('their number');
+r = await info({ action: 'start', phone: '706-312-0101 ext 4' });
 ok(r.status === 400 && r.json.error_code === 'invalid_phone' && r.ms >= 590, 'not a mobile number → 400, at the same pace', JSON.stringify(r));
-const rMember = await info({ action: 'request', phone: '(706) 312-0101' }, '198.51.100.1');
-const rStranger = await info({ action: 'request', phone: '(706) 312-0999' }, '198.51.100.2');
-const rInactive = await info({ action: 'request', phone: '(706) 312-0140' }, '198.51.100.3');
-await settle();
-ok(rMember.status === 200 && JSON.stringify(rMember.json) === JSON.stringify(rStranger.json) && JSON.stringify(rMember.json) === JSON.stringify(rInactive.json),
-  'a member, a stranger and an inactive record get the same reply', JSON.stringify([rMember.json, rStranger.json]));
-ok(rMember.ms >= 590 && rStranger.ms >= 590, 'every reply takes at least the floor');
-ok(sent.length === 1 && sent[0].to === '+17063120101', 'only the member on file is texted', JSON.stringify(sent));
-ok(/^\d{6} is your Bethesda Baptist Church code to update your info\. It expires in 10 minutes\. Never share it\.$/.test(sent[0].text), 'the text says what the code is for', sent[0].text);
-ok(rMember.json.expires_in === 600 && rMember.json.resend_after === 60, 'codes last 10 minutes; another after a minute');
-const aliceCode = lastCode();
+const sMember = await info({ action: 'start', phone: '(706) 312-0101' }, '198.51.100.1');
+const sStranger = await info({ action: 'start', phone: '(706) 312-0999' }, '198.51.100.2');
+const sInactive = await info({ action: 'start', phone: '(706) 312-0140' }, '198.51.100.3');
+const shape = (x) => x.status === 200 && Object.keys(x.json).join() === 'names' && x.json.names.length === 5
+  && x.json.names.every((n) => typeof n === 'string' && n) && [...x.json.names].sort((a, b) => a.localeCompare(b)).join() === x.json.names.join();
+ok(shape(sMember) && shape(sStranger) && shape(sInactive), 'a member, a stranger and an inactive record each get five first names, A to Z',
+  JSON.stringify([sMember.json, sStranger.json, sInactive.json]));
+ok(sMember.json.names.includes('Alice'), 'the member’s own first name is one of them');
+ok(!sInactive.json.names.includes('Tim'), 'an inactive record is never offered');
+ok(sMember.ms >= 590 && sStranger.ms >= 590, 'every reply takes at least the floor');
+r = await info({ action: 'start', phone: '706.312.0999' }, '198.51.100.4');
+ok(r.json.names.join() === sStranger.json.names.join(), 'asking again shows the same names');
 const events = JSON.stringify((await db.query(`select * from member_auth_events`)).rows);
-ok(!/7063120|alice|example\.com/i.test(events) && !events.includes(aliceCode), 'the audit trail holds no numbers or codes');
-r = await info({ action: 'request', phone: '706.312.0101' }, '198.51.100.4');
-ok(r.status === 429 && r.json.error_code === 'too_many_requests' && r.json.retry_after === 60, 'again within a minute → wait', JSON.stringify(r.json));
+ok(!/7063120|alice|example\.com/i.test(events), 'the audit trail holds no numbers or names');
 
-// ── Its codes are its own ────────────────────────────────────────────────────
-section('a code for this form never signs anyone in to the app');
-r = await call('member-verify-code', { identifier: '7063120101', mode: 'phone', code: aliceCode }, '198.51.100.5');
-ok(r.status === 400 && r.json.error_code === 'invalid_code', 'the form’s code is refused by app sign-in', JSON.stringify(r.json));
-ok((await one(`select count(*)::int n from church_members where auth_user_id is not null`)).n === 0, 'no app login was made');
-
-// ── The code ─────────────────────────────────────────────────────────────────
-section('checking the code');
-const wrong = aliceCode === '000000' ? '111111' : '000000';
-r = await info({ action: 'verify', phone: '7063120101', code: wrong }, '198.51.100.6');
-ok(r.status === 400 && r.json.error_code === 'invalid_code' && r.ms >= 890, 'a wrong code → invalid_code, slowly');
-r = await info({ action: 'verify', phone: '7063120999', code: '123456' }, '198.51.100.6');
-ok(r.status === 400 && r.json.error_code === 'invalid_code', 'a number that never got a code looks the same');
-r = await info({ action: 'verify', phone: '(706) 312-0101', code: aliceCode }, '198.51.100.6');
-ok(r.status === 200 && r.json.status === 'ready' && typeof r.json.session === 'string' && r.json.session.length >= 40, 'the right code opens their record', JSON.stringify(r.json).slice(0, 200));
+// ── Before we begin ──────────────────────────────────────────────────────────
+section('before we begin');
+r = await info({ action: 'questions', phone: '7063120101', name: 'Alice' });
+const aliceQs = r.json.questions;
+ok(r.status === 200 && aliceQs.length === 1 && Object.keys(aliceQs[0]).join() === 'id,label,options',
+  'one question, and the answer is never sent', JSON.stringify(r.json));
+const aq = aliceQs[0];
+ok(aq.id === 'family' ? aq.options.length === 8 && aq.options.filter((o) => ['Al', 'Kit'].includes(o)).length === 1 && !aq.options.includes('Alice')
+  : aq.id === 'street' ? aq.options.length === 8 && aq.options.includes('Oak St')
+  : aq.id === 'month' && aq.options.length === 12, 'someone in their family, their street or their birthday month', JSON.stringify(aq));
+ok(!JSON.stringify(aliceQs).match(/deacon|Gary/i), 'never their deacon');
+r = await info({ action: 'questions', phone: '7063120101', name: 'Alice' });
+ok(JSON.stringify(r.json.questions) === JSON.stringify(aliceQs), 'the same choices every time');
+r = await info({ action: 'questions', phone: '7063120101', name: 'Mallory' });
+ok(r.status === 400 && r.json.error_code === 'start_over', 'a name that isn’t in the list → start again');
+const decoy = sMember.json.names.find((n) => n !== 'Alice');
+r = await info({ action: 'questions', phone: '7063120101', name: decoy });
+ok(r.status === 200 && r.json.questions.length === 1 && r.json.questions[0].options.length >= 8, 'a name that isn’t theirs gets a question that looks the same', JSON.stringify(r.json));
+r = await info({ action: 'answer', phone: '7063120101', name: decoy, answers: { [r.json.questions[0].id]: r.json.questions[0].options[0] } });
+ok(r.status === 400 && r.json.error_code === 'wrong_answer' && r.ms >= 890, '…and no answer to them opens anything, slowly', JSON.stringify(r.json));
+await clearLimits();
+const aliceRight = await rightAnswers(M.alice, aliceQs);
+const aliceWrong = { [aq.id]: aq.options.find((o) => o !== aliceRight[aq.id]) };
+r = await info({ action: 'answer', phone: '7063120101', name: 'Alice', answers: aliceWrong });
+ok(r.status === 400 && r.json.error_code === 'wrong_answer', 'a wrong answer → doesn’t match', JSON.stringify(r.json));
+r = await info({ action: 'answer', phone: '7063120101', name: 'Alice', answers: {} });
+ok(r.status === 400 && r.json.error_code === 'wrong_answer', 'no answer doesn’t match either');
+r = await info({ action: 'answer', phone: '7063120101', name: 'Alice', answers: aliceWrong });
+ok(r.status === 429 && r.json.error_code === 'too_many_attempts', 'the third wrong answer pauses the number', JSON.stringify(r.json));
+r = await info({ action: 'answer', phone: '7063120101', name: 'Alice', answers: aliceRight });
+ok(r.status === 429 && r.json.error_code === 'too_many_attempts', '…even for the right answer, for a month', JSON.stringify(r.json));
+const wrongEvents = (await db.query(`select count(*)::int n from app_rate_events where bucket = 'info-wrong-contact-30d'`)).rows[0].n;
+ok(wrongEvents === 3, '…counting only wrong answers', String(wrongEvents));
+await clearLimits();
+r = await info({ action: 'answer', phone: '(706) 312-0101', name: 'alice', answers: aliceRight }, '198.51.100.6');
+ok(r.status === 200 && r.json.status === 'ready' && typeof r.json.session === 'string' && r.json.session.length >= 40, 'the right answer opens their record', JSON.stringify(r.json).slice(0, 200));
 const alice = r.json;
 const p = alice.profile;
 ok(p.member_id === M.alice && p.name === 'Alice Adams' && p.phone === '(706) 312-0101' && p.email === 'alice@example.com'
@@ -188,24 +222,38 @@ const flat = JSON.stringify(alice);
 ok(!flat.includes('PASTORAL-SECRET') && !('notes' in p) && !('tags' in p) && !('status' in p) && !('app_login_email' in p),
   'never notes, raw tags, status or sign-in details');
 ok(!('grant' in alice) && !('token_hash' in alice), 'no app sign-in token in the reply');
-r = await info({ action: 'verify', phone: '7063120101', code: aliceCode }, '198.51.100.6');
-ok(r.status === 400 && r.json.error_code === 'invalid_code', 'a code works once');
+ok((await one(`select count(*)::int n from church_members where auth_user_id is not null`)).n === 0, 'no app login is made');
 const sess = await one(`select token_hash, expires_at - now() > interval '50 minutes' as long_enough from member_update_sessions`);
 ok(sess && /^[0-9a-f]{64}$/.test(sess.token_hash) && sess.token_hash !== alice.session && sess.long_enough, 'only the session’s hash is kept, for an hour');
 
 // ── A family that shares a number ────────────────────────────────────────────
-section('which one is you?');
-r = await openFor('706-312-0120');
-ok(r.status === 200 && r.json.status === 'choose' && r.json.people.length === 2 && r.json.people.map((x) => x.name).join() === 'Jane Smith,John Smith',
-  'two adults on one number are asked which one', JSON.stringify(r.json));
-const ticket = r.json.ticket;
-r = await info({ action: 'choose', phone: '706-312-0120', ticket, choice: 1 });
-ok(r.status === 200 && r.json.status === 'ready' && r.json.profile.member_id === M.jane, 'choosing opens that record');
+section('a family that shares a number');
+r = await info({ action: 'start', phone: '706-312-0120' });
+ok(r.json.names.includes('Jane') && r.json.names.includes('John') && r.json.names.length === 5, 'both are in the first dropdown, among lookalikes', JSON.stringify(r.json));
+r = await info({ action: 'questions', phone: '706-312-0120', name: 'Jane' });
+const jq = r.json.questions;
+ok(jq.length === 1 && (jq[0].id === 'family' ? jq[0].options.includes('John') : jq[0].id === 'month'), 'Jane is asked about John or her birthday (she has no address on file)', JSON.stringify(r.json));
+r = await confirmAs('706-312-0120', 'Jane', M.jane);
+ok(r.status === 200 && r.json.status === 'ready' && r.json.profile.member_id === M.jane, 'her answer opens her record, not John’s');
 const jane = r.json;
-r = await info({ action: 'choose', phone: '706-312-0120', ticket, choice: 2 });
-ok(r.status === 400 && r.json.error_code === 'ticket_expired', 'a choice is made once');
-r = await call('member-verify-code', { identifier: '7063120120', mode: 'phone', ticket, choice: 2 });
-ok(r.status === 400, 'and its ticket is no use to app sign-in');
+
+// ── Records that can't be opened here ────────────────────────────────────────
+section('records that can’t be opened here');
+r = await info({ action: 'start', phone: '706-312-0160' });
+ok(r.json.names.includes('Pat'), 'someone with little on file is still in the first dropdown');
+r = await info({ action: 'questions', phone: '706-312-0160', name: 'Pat' });
+ok(r.json.questions.length === 1, 'and gets a question like anyone…');
+let opened = false;
+for (const o of r.json.questions[0].options) {
+  await clearLimits();
+  const x = await info({ action: 'answer', phone: '706-312-0160', name: 'Pat', answers: { [r.json.questions[0].id]: o } });
+  if (x.json?.status === 'ready') opened = true;
+}
+ok(!opened, '…that no answer passes (they are asked to call the church office)');
+await db.query(`update church_members set phone = '706-312-0150' where id = $1`, [M.kid]);
+r = await info({ action: 'start', phone: '706-312-0150' });
+ok(!r.json.names.includes('Kit'), 'a child is never offered');
+await clearLimits();
 
 // ── Sending changes ──────────────────────────────────────────────────────────
 section('submitting');
@@ -231,7 +279,7 @@ ok(r.status === 200 && r.json.status === 'saved', 'sending again is fine');
 const counts = await one(`select count(*) filter (where status = 'pending')::int pending, count(*) filter (where status = 'replaced')::int replaced
                             from member_update_requests where member_id = $1`, [M.alice]);
 ok(counts.pending === 1 && counts.replaced === 1, 'the newer set replaces the one waiting', JSON.stringify(counts));
-r = await openFor('7063120101');
+r = await confirmAs('7063120101', 'Alice', M.alice);
 ok(r.json.status === 'ready' && r.json.profile.pending && r.json.profile.pending.changes.length === 2 && r.json.profile.pending.photo === NEW_PHOTO,
   'coming back, they see what is still waiting', JSON.stringify(r.json.profile?.pending).slice(0, 200));
 
@@ -253,6 +301,10 @@ for (const [role, claims, label] of [['anon', {}, 'the public'], ['authenticated
   ok(q.error, `${label} can’t call the function’s SQL`);
   q = await as(role, claims, `select public.member_update_review($1, true)`, [req.id]);
   ok(q.error, `${label} can’t approve`, JSON.stringify(q));
+  q = await as(role, claims, `select * from public.app_info_question_facts($1::uuid[])`, [`{${M.alice}}`]);
+  ok(q.error, `${label} can’t read what the questions are made from`, JSON.stringify(q));
+  q = await as(role, claims, `select public.app_info_rate_check('[]'::jsonb)`);
+  ok(q.error, `${label} can’t look at the limits`);
 }
 let q = await as('authenticated', staffClaims(STAFF), `select count(*)::int n from member_update_requests where status = 'pending'`);
 ok(!q.error && q.rows[0].n === 2, 'staff read what is waiting', JSON.stringify(q));
@@ -290,8 +342,7 @@ ok((await db.query(`select * from change_log`)).rows.length === 1, 'and leaves n
 
 // ── Ends of a visit ──────────────────────────────────────────────────────────
 section('ends of a visit');
-r = await openFor('706-312-0120');
-r = await info({ action: 'choose', phone: '706-312-0120', ticket: r.json.ticket, choice: 2 });
+r = await confirmAs('706-312-0120', 'John', M.john);
 const john = r.json;
 r = await info({ action: 'submit', session: john.session, values: { address: '5 Elm St' } });
 ok(r.json.status === 'saved', 'John sends a change');
@@ -302,10 +353,7 @@ await db.query(`update member_update_sessions set expires_at = now() - interval 
 r = await info({ action: 'submit', session: john.session, values: { address: '5 Elm St' } });
 ok(r.status === 400 && r.json.error_code === 'session_expired', 'after an hour the visit is over');
 
-// a child on a shared number is never offered, and an inactive record never opens
-await db.query(`update church_members set phone = '706-312-0150' where id = $1`, [M.kid]);
-ok(await codeFor('706-312-0150') === null, 'no code goes to a number only a child has');
-ok(await codeFor('706-312-0140') === null, 'or one only an inactive record has');
+ok(sent.length === 0, 'nothing was ever texted', JSON.stringify(sent));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
